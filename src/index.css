@@ -87,20 +87,20 @@ html, body, #root {
   scrollbar-width: none;
 }
 
-/* Chatarsis (WhatsApp Web) subtle wallpaper pattern */
+/* Chatarsis (2026 WhatsApp Web redesign) subtle doodle wallpaper */
 .wa-wallpaper-dark {
-  background-color: #0b141a;
+  background-color: #161717;
   background-image:
-    radial-gradient(circle at 20px 20px, rgba(255, 255, 255, 0.028) 1.5px, transparent 0),
-    radial-gradient(circle at 60px 60px, rgba(0, 168, 132, 0.03) 1.5px, transparent 0),
-    linear-gradient(135deg, rgba(255, 255, 255, 0.012) 25%, transparent 25%);
-  background-size: 80px 80px, 80px 80px, 40px 40px;
+    radial-gradient(circle at 22px 22px, rgba(255, 255, 255, 0.026) 1.5px, transparent 0),
+    radial-gradient(circle at 64px 58px, rgba(33, 192, 99, 0.024) 1.5px, transparent 0),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.01) 25%, transparent 25%);
+  background-size: 84px 84px, 84px 84px, 42px 42px;
 }
 .wa-wallpaper-light {
-  background-color: #efeae2;
+  background-color: #f5f1eb;
   background-image:
-    radial-gradient(circle at 18px 18px, rgba(17, 27, 33, 0.045) 1.5px, transparent 0),
-    radial-gradient(circle at 54px 54px, rgba(0, 168, 132, 0.05) 1.5px, transparent 0);
+    radial-gradient(circle at 18px 18px, rgba(17, 27, 33, 0.04) 1.5px, transparent 0),
+    radial-gradient(circle at 54px 54px, rgba(33, 192, 99, 0.04) 1.5px, transparent 0);
   background-size: 72px 72px;
 }
 

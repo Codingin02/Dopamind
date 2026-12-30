@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  MessageSquare, CircleDashed, Users, Search, Paperclip, Smile, Send, Check, CheckCheck,
-  Pin, MoreVertical, Info, X, Plus, Reply, Film, Camera, Cpu, Sun, Moon, Sparkles, Clock,
+  MessageSquare, CircleDashed, Users, Search, Smile, Send, Check, CheckCheck,
+  Pin, MoreVertical, Info, X, Plus, Reply, Film, Camera, Settings, Sun, Moon,
+  Clock, Radio, Video, Phone, Mic,
 } from 'lucide-react';
 import { api, countdownLabel, formatClock, timeAgo, uploadMediaFile } from '../../lib/api';
 import type { AppKey, AppStateOverview, ChatMessage, ChatThread, Persona, Story } from '../../lib/types';
@@ -177,24 +178,24 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
   const findMessage = (id: string | null) => (id ? messages.find((m) => m.id === id) : null);
 
   return (
-    <div className={`flex h-screen w-screen overflow-hidden ${isDark ? 'bg-[#111b21] text-[#e9edef]' : 'bg-[#f0f2f5] text-[#111b21]'}`}>
-      {/* WhatsApp Web Left Mini Icon Rail */}
+    <div className={`flex h-screen w-screen overflow-hidden ${isDark ? 'bg-[#161717] text-[#fafafa]' : 'bg-[#f7f5f3] text-[#0a0a0a]'}`}>
+      {/* 2026 WhatsApp Web Far-Left Icon Rail (64px, #1D1F1F dark / #F7F5F3 light) */}
       <nav
-        className={`flex w-[60px] shrink-0 flex-col items-center justify-between border-r py-3 ${
-          isDark ? 'border-white/10 bg-[#202c33]' : 'border-zinc-200 bg-[#f0f2f5]'
+        className={`flex w-[64px] shrink-0 flex-col items-center justify-between border-r py-3 ${
+          isDark ? 'border-white/[0.08] bg-[#1d1f1f]' : 'border-zinc-200 bg-[#f7f5f3]'
         }`}
       >
         <div className="flex flex-col items-center gap-2">
           <button
             onClick={() => setPaneTab('chats')}
-            title="Obrolan"
+            title="Chats"
             className={`relative flex h-10 w-10 items-center justify-center rounded-full transition ${
-              paneTab === 'chats' ? (isDark ? 'bg-white/12 text-[#00a884]' : 'bg-emerald-100 text-emerald-700') : 'text-zinc-400 hover:bg-white/5'
+              paneTab === 'chats' ? (isDark ? 'bg-[#2e2f2f] text-white' : 'bg-[#e7e5e2] text-zinc-900') : 'text-zinc-400 hover:bg-white/[0.06]'
             }`}
           >
-            <MessageSquare className="h-5 w-5" />
+            <MessageSquare className={`h-5 w-5 ${paneTab === 'chats' ? 'fill-current' : ''}`} />
             {state.counts.unread_chats > 0 && (
-              <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#00a884] px-1 text-[9px] font-bold text-[#111b21]">
+              <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#21c063] px-1 text-[9px] font-bold text-black">
                 {state.counts.unread_chats}
               </span>
             )}
@@ -203,120 +204,136 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
             onClick={() => setPaneTab('status')}
             title="Status"
             className={`flex h-10 w-10 items-center justify-center rounded-full transition ${
-              paneTab === 'status' ? (isDark ? 'bg-white/12 text-[#00a884]' : 'bg-emerald-100 text-emerald-700') : 'text-zinc-400 hover:bg-white/5'
+              paneTab === 'status' ? (isDark ? 'bg-[#2e2f2f] text-white' : 'bg-[#e7e5e2] text-zinc-900') : 'text-zinc-400 hover:bg-white/[0.06]'
             }`}
           >
             <CircleDashed className="h-5 w-5" />
           </button>
           <button
+            onClick={() => setPaneTab('status')}
+            title="Channels"
+            className="flex h-10 w-10 items-center justify-center rounded-full text-zinc-400 hover:bg-white/[0.06] hover:text-white"
+          >
+            <Radio className="h-5 w-5" />
+          </button>
+          <button
             onClick={() => setShowNewGroup(true)}
-            title="Buat Grup Refleksi"
-            className="flex h-10 w-10 items-center justify-center rounded-full text-zinc-400 hover:bg-white/5 hover:text-white"
+            title="Communities / New group"
+            className="flex h-10 w-10 items-center justify-center rounded-full text-zinc-400 hover:bg-white/[0.06] hover:text-white"
           >
             <Users className="h-5 w-5" />
           </button>
+
+          <div className={`my-1 h-px w-6 ${isDark ? 'bg-white/10' : 'bg-zinc-300'}`} />
+
+          {/* Meta AI-style ring shortcut directly to Tama */}
           <button
-            onClick={() => onOpenCommand('mcp')}
-            title="MCP & Cermin Ego"
-            className="relative flex h-10 w-10 items-center justify-center rounded-full text-cyan-400 hover:bg-white/5"
+            onClick={() => onSelectThread('thread_antigravity')}
+            title="Tama"
+            className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-white/[0.06]"
           >
-            <Cpu className="h-5 w-5" />
-            {state.counts.pending_mcp > 0 && (
-              <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-cyan-400 px-1 text-[9px] font-bold text-black">
-                {state.counts.pending_mcp}
-              </span>
-            )}
+            <span className="h-6 w-6 rounded-full bg-gradient-to-tr from-[#2563eb] via-[#a855f7] to-[#22d3ee] p-[3px]">
+              <span className={`block h-full w-full rounded-full ${isDark ? 'bg-[#1d1f1f]' : 'bg-[#f7f5f3]'}`} />
+            </span>
           </button>
         </div>
 
         <div className="flex flex-col items-center gap-2">
           <button
             onClick={() => onSwitchApp('tiktoxin')}
-            title="Buka TikToxin"
-            className="flex h-9 w-9 items-center justify-center rounded-xl bg-rose-500/15 text-[#fe2c55] hover:bg-rose-500/25"
+            title="TikToxin"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-zinc-400 hover:bg-white/[0.06] hover:text-white"
           >
-            <Film className="h-4 w-4" />
+            <Film className="h-[18px] w-[18px]" />
           </button>
           <button
             onClick={() => onSwitchApp('miragram')}
-            title="Buka Miragram"
-            className="flex h-9 w-9 items-center justify-center rounded-xl bg-fuchsia-500/15 text-fuchsia-400 hover:bg-fuchsia-500/25"
+            title="Miragram"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-zinc-400 hover:bg-white/[0.06] hover:text-white"
           >
-            <Camera className="h-4 w-4" />
+            <Camera className="h-[18px] w-[18px]" />
           </button>
           <button
             onClick={onToggleTheme}
-            title="Ganti tema"
-            className="flex h-9 w-9 items-center justify-center rounded-full text-zinc-400 hover:bg-white/5"
+            title="Theme"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-zinc-400 hover:bg-white/[0.06] hover:text-white"
           >
-            {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            {isDark ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
           </button>
-          <Avatar initials={state.user_profile.avatar_initials} gradient={state.user_profile.avatar_color} size="xs" />
+          <button
+            onClick={() => onOpenCommand('settings')}
+            title="Settings"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-zinc-400 hover:bg-white/[0.06] hover:text-white"
+          >
+            <Settings className="h-[18px] w-[18px]" />
+          </button>
+          <Avatar initials={state.user_profile.avatar_initials} gradient={state.user_profile.avatar_color} size="xs" className="!h-8 !w-8 !text-[10px]" />
         </div>
       </nav>
 
-      {/* Chat List / Status Pane */}
+      {/* 2026 WhatsApp Web Chat List Pane (380px, #161717 neutral dark) */}
       <aside
-        className={`flex w-[356px] shrink-0 flex-col border-r ${
-          isDark ? 'border-white/10 bg-[#111b21]' : 'border-zinc-200 bg-white'
+        className={`flex w-[380px] shrink-0 flex-col border-r ${
+          isDark ? 'border-white/[0.08] bg-[#161717]' : 'border-zinc-200 bg-white'
         }`}
       >
         {paneTab === 'chats' ? (
           <>
             {/* Header */}
-            <div className="flex items-center justify-between px-4 pt-3.5 pb-2">
-              <div>
-                <h1 className="text-[20px] font-bold tracking-tight text-[#00a884]">Chatarsis</h1>
-                <p className="text-[10px] text-zinc-500">Ruang obrolan reflektif & katarsis</p>
-              </div>
+            <div className="flex items-center justify-between px-5 pt-4 pb-3">
+              <h1 className={`text-[22px] font-bold tracking-tight ${isDark ? 'text-white' : 'text-[#21c063]'}`}>
+                Chatarsis
+              </h1>
               <div className="flex items-center gap-1">
                 <button
                   onClick={() => setShowNewGroup(true)}
-                  className="rounded-full p-2 text-zinc-400 hover:bg-white/10 hover:text-white"
-                  title="Grup Baru"
+                  className="rounded-full p-2 text-zinc-300 hover:bg-white/[0.08]"
+                  title="New chat / group"
                 >
                   <Plus className="h-5 w-5" />
                 </button>
                 <button
-                  onClick={() => onOpenCommand('personas')}
-                  className="rounded-full p-2 text-zinc-400 hover:bg-white/10 hover:text-white"
-                  title="Daftar Spesialis"
+                  onClick={() => onOpenCommand('mcp')}
+                  className="rounded-full p-2 text-zinc-300 hover:bg-white/[0.08]"
+                  title="Menu"
                 >
                   <MoreVertical className="h-4 w-4" />
                 </button>
               </div>
             </div>
 
-            {/* Search */}
-            <div className="px-3 pb-2">
-              <div className={`flex items-center gap-2 rounded-lg px-3 py-1.5 ${isDark ? 'bg-[#202c33]' : 'bg-[#f0f2f5]'}`}>
+            {/* Rounded-full Search Pill (#242626 dark) */}
+            <div className="px-4 pb-2.5">
+              <div className={`flex h-[40px] items-center gap-2.5 rounded-full px-4 ${isDark ? 'bg-[#242626]' : 'bg-[#f0f2f5]'}`}>
                 <Search className="h-4 w-4 text-zinc-400" />
                 <input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Cari obrolan atau pikiran..."
-                  className="w-full bg-transparent text-xs outline-none placeholder-zinc-500"
+                  placeholder="Search or start a new chat"
+                  className="w-full bg-transparent text-[13.5px] outline-none placeholder-zinc-400"
                 />
               </div>
             </div>
 
-            {/* Filter Chips */}
-            <div className="flex gap-1.5 overflow-x-auto px-3 pb-2.5 no-scrollbar">
+            {/* Filter Pills: All / Unread / Favorites / Groups */}
+            <div className="flex gap-1.5 overflow-x-auto px-4 pb-3 no-scrollbar">
               {[
-                { id: 'all', label: 'Semua' },
-                { id: 'unread', label: 'Belum dibaca' },
-                { id: 'group', label: 'Grup' },
-                { id: 'direct', label: 'Spesialis' },
+                { id: 'all', label: 'All' },
+                { id: 'unread', label: 'Unread' },
+                { id: 'direct', label: 'Favorites' },
+                { id: 'group', label: 'Groups' },
               ].map((f) => (
                 <button
                   key={f.id}
                   onClick={() => setFilter(f.id as any)}
-                  className={`shrink-0 rounded-full px-3 py-1 text-xs font-medium transition ${
+                  className={`shrink-0 rounded-full border px-3 py-1 text-[12.5px] font-medium transition ${
                     filter === f.id
-                      ? 'bg-[#00a884]/20 text-[#00a884]'
+                      ? isDark
+                        ? 'border-[#103529] bg-[#103529] text-[#21c063]'
+                        : 'border-[#d9fdd3] bg-[#d9fdd3] text-[#15803d]'
                       : isDark
-                        ? 'bg-[#202c33] text-zinc-400 hover:text-white'
-                        : 'bg-[#f0f2f5] text-zinc-600'
+                        ? 'border-white/[0.1] bg-transparent text-zinc-300 hover:bg-white/[0.05]'
+                        : 'border-zinc-200 text-zinc-600'
                   }`}
                 >
                   {f.label}
@@ -324,23 +341,21 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
               ))}
             </div>
 
-            {/* Thread List */}
-            <div className="flex-1 overflow-y-auto">
+            {/* Thread List (rounded row highlight matching 2026 WA Web) */}
+            <div className="flex-1 overflow-y-auto px-2 pb-3 space-y-0.5">
               {filteredThreads.map((t) => {
                 const active = selectedThread?.id === t.id;
                 return (
                   <button
                     key={t.id}
                     onClick={() => onSelectThread(t.id)}
-                    className={`flex w-full items-center gap-3 border-b px-3.5 py-3 text-left transition ${
-                      isDark ? 'border-white/[0.04]' : 'border-zinc-100'
-                    } ${
+                    className={`flex w-full items-center gap-3 rounded-[12px] px-3 py-3 text-left transition ${
                       active
                         ? isDark
-                          ? 'bg-[#2a3942]'
+                          ? 'bg-[#2e2f2f]'
                           : 'bg-[#f0f2f5]'
                         : isDark
-                          ? 'hover:bg-[#202c33]/70'
+                          ? 'hover:bg-[#202222]'
                           : 'hover:bg-zinc-50'
                     }`}
                   >
@@ -348,38 +363,37 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                       initials={t.initials}
                       gradient={t.avatar_gradient}
                       size="md"
-                      verified={Boolean(t.persona?.verified)}
-                      online={t.persona_id === 'antigravity'}
+                      className="!h-[48px] !w-[48px]"
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
-                        <p className="truncate text-[14px] font-semibold">{t.title}</p>
-                        <span className={`shrink-0 text-[11px] ${t.unread_count > 0 ? 'text-[#00a884] font-semibold' : 'text-zinc-500'}`}>
+                        <p className="truncate text-[15px] font-semibold">{t.title}</p>
+                        <span className={`shrink-0 text-[11px] ${t.unread_count > 0 ? 'font-semibold text-[#21c063]' : 'text-zinc-400'}`}>
                           {t.last_message ? formatClock(t.last_message.created_at) : ''}
                         </span>
                       </div>
                       <div className="mt-0.5 flex items-center justify-between gap-2">
-                        <p className="truncate text-xs text-zinc-400">
+                        <p className="truncate text-[13px] text-zinc-400">
                           {t.typing_persona ? (
-                            <span className="font-medium text-[#00a884]">
-                              {t.typing_persona.display_name} sedang mengetik...
+                            <span className="font-medium text-[#21c063]">
+                              {t.typing_persona.display_name} typing...
                             </span>
                           ) : t.last_message ? (
                             <>
                               {t.last_message.sender_type === 'user' && (
-                                <CheckCheck className={`mr-1 inline h-3.5 w-3.5 ${t.last_message.tick_status === 'read' ? 'text-sky-400' : 'text-zinc-500'}`} />
+                                <CheckCheck className={`mr-1 inline h-3.5 w-3.5 ${t.last_message.tick_status === 'read' ? 'text-[#53bdeb]' : 'text-zinc-400'}`} />
                               )}
                               {t.last_message.persona && t.kind === 'group' ? `${t.last_message.persona.display_name}: ` : ''}
                               {t.last_message.body}
                             </>
                           ) : (
-                            'Belum ada pesan'
+                            'Start a conversation'
                           )}
                         </p>
                         <div className="flex shrink-0 items-center gap-1">
-                          {t.pinned ? <Pin className="h-3 w-3 text-zinc-500" /> : null}
+                          {t.pinned ? <Pin className="h-3.5 w-3.5 text-zinc-500" /> : null}
                           {t.unread_count > 0 && (
-                            <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#00a884] px-1 text-[10px] font-bold text-[#111b21]">
+                            <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#21c063] px-1 text-[10px] font-bold text-black">
                               {t.unread_count}
                             </span>
                           )}
@@ -444,10 +458,10 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {selectedThread ? (
           <>
-            {/* Chat Header */}
+            {/* Chat Header (64px, #161717 dark, Video/Phone/Search/Info like 2026 WA Web) */}
             <header
-              className={`flex h-[60px] shrink-0 items-center justify-between border-b px-4 ${
-                isDark ? 'border-white/10 bg-[#202c33]' : 'border-zinc-200 bg-[#f0f2f5]'
+              className={`flex h-[64px] shrink-0 items-center justify-between border-b px-5 ${
+                isDark ? 'border-white/[0.08] bg-[#161717]' : 'border-zinc-200 bg-white'
               }`}
             >
               <button onClick={() => setShowInfo((v) => !v)} className="flex min-w-0 items-center gap-3 text-left">
@@ -455,15 +469,14 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                   initials={selectedThread.initials}
                   gradient={selectedThread.avatar_gradient}
                   size="sm"
-                  verified={Boolean(selectedThread.persona?.verified)}
-                  online={selectedThread.persona_id === 'antigravity'}
+                  className="!h-[40px] !w-[40px]"
                 />
-                <div className="min-w-0">
-                  <p className="truncate text-[15px] font-semibold">{selectedThread.title}</p>
-                  <p className="truncate text-[11px] text-zinc-400">
+                <div className="min-w-0 leading-tight">
+                  <p className="truncate text-[15.5px] font-semibold">{selectedThread.title}</p>
+                  <p className="truncate text-[12px] text-zinc-400">
                     {selectedThread.typing_persona ? (
-                      <span className="font-medium text-[#00a884]">
-                        {selectedThread.kind === 'group' ? `${selectedThread.typing_persona.display_name} ` : ''}sedang mengetik...
+                      <span className="font-medium text-[#21c063]">
+                        {selectedThread.kind === 'group' ? `${selectedThread.typing_persona.display_name} ` : ''}typing...
                       </span>
                     ) : selectedThread.kind === 'group' ? (
                       selectedThread.member_ids
@@ -475,26 +488,26 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                   </p>
                 </div>
               </button>
-              <div className="flex items-center gap-1">
-                {state.spoiler_tags && pendingMcp > 0 && (
-                  <button
-                    onClick={() => onOpenCommand('mcp')}
-                    className="mr-1 inline-flex items-center gap-1 rounded-full bg-cyan-500/15 px-2.5 py-1 text-[11px] font-semibold text-cyan-300"
-                  >
-                    <Sparkles className="h-3 w-3" /> {pendingMcp} antri MCP
-                  </button>
-                )}
+              <div className="flex items-center gap-1.5">
+                <button className="rounded-full p-2 text-zinc-300 hover:bg-white/[0.08]" title="Video call">
+                  <Video className="h-[19px] w-[19px]" />
+                </button>
+                <button className="rounded-full p-2 text-zinc-300 hover:bg-white/[0.08]" title="Voice call">
+                  <Phone className="h-[18px] w-[18px]" />
+                </button>
                 <button
                   onClick={() => setChatSearchOpen((v) => !v)}
-                  className="rounded-full p-2 text-zinc-400 hover:bg-white/10 hover:text-white"
+                  className="rounded-full p-2 text-zinc-300 hover:bg-white/[0.08]"
+                  title="Search"
                 >
-                  <Search className="h-4 w-4" />
+                  <Search className="h-[18px] w-[18px]" />
                 </button>
                 <button
                   onClick={() => setShowInfo((v) => !v)}
-                  className="rounded-full p-2 text-zinc-400 hover:bg-white/10 hover:text-white"
+                  className="rounded-full p-2 text-zinc-300 hover:bg-white/[0.08]"
+                  title="Info"
                 >
-                  <Info className="h-4 w-4" />
+                  <Info className="h-[18px] w-[18px]" />
                 </button>
               </div>
             </header>
@@ -533,11 +546,11 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                         className={`rounded-xl px-3 py-2 shadow-sm ${
                           isUser
                             ? isDark
-                              ? 'rounded-br-sm bg-[#005c4b] text-[#e9edef]'
-                              : 'rounded-br-sm bg-[#d9fdd3] text-[#111b21]'
+                              ? 'rounded-tr-sm bg-[#144d37] text-[#fafafa]'
+                              : 'rounded-tr-sm bg-[#d9fdd3] text-[#111b21]'
                             : isDark
-                              ? 'rounded-bl-sm bg-[#202c33] text-[#e9edef]'
-                              : 'rounded-bl-sm bg-white text-[#111b21]'
+                              ? 'rounded-tl-sm bg-[#242626] text-[#fafafa]'
+                              : 'rounded-tl-sm bg-white text-[#111b21]'
                         }`}
                       >
                         {!isUser && m.persona && (selectedThread.kind === 'group' || state.spoiler_tags) && (
@@ -685,50 +698,63 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
               </div>
             )}
 
-            {/* Composer */}
+            {/* 2026 Floating Pill Composer (#242626 dark, + / Emoji / Type a message / vibrant #21C063 Send or Mic) */}
             <form
               onSubmit={sendMessage}
-              className={`flex items-center gap-2 border-t px-4 py-2.5 ${
-                isDark ? 'border-white/10 bg-[#202c33]' : 'border-zinc-200 bg-[#f0f2f5]'
-              }`}
+              className={`px-4 py-3 ${isDark ? 'wa-wallpaper-dark' : 'wa-wallpaper-light'}`}
             >
-              <button
-                type="button"
-                onClick={() => setShowEmoji((v) => !v)}
-                className="rounded-full p-2 text-zinc-400 hover:text-white"
-              >
-                <Smile className="h-5 w-5" />
-              </button>
-              <input
-                ref={fileRef}
-                type="file"
-                accept="image/*,video/*,audio/*"
-                className="hidden"
-                onChange={(e) => sendMedia(e.target.files?.[0])}
-              />
-              <button
-                type="button"
-                onClick={() => fileRef.current?.click()}
-                className="rounded-full p-2 text-zinc-400 hover:text-white"
-                title="Lampirkan foto/video"
-              >
-                <Paperclip className="h-5 w-5" />
-              </button>
-              <input
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                placeholder="Luapkan isi pikiran jujurmu di sini..."
-                className={`flex-1 rounded-xl px-4 py-2.5 text-sm outline-none ${
-                  isDark ? 'bg-[#2a3942] text-[#e9edef] placeholder-zinc-400' : 'bg-white text-zinc-900'
+              <div
+                className={`flex h-[52px] items-center gap-2 rounded-full px-2.5 shadow-lg ${
+                  isDark ? 'bg-[#242626] text-white' : 'bg-white text-zinc-900'
                 }`}
-              />
-              <button
-                type="submit"
-                disabled={!draft.trim()}
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-[#00a884] text-[#111b21] transition hover:bg-[#06cf9c] disabled:opacity-40"
               >
-                <Send className="h-4 w-4" />
-              </button>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/*,video/*,audio/*"
+                  className="hidden"
+                  onChange={(e) => sendMedia(e.target.files?.[0])}
+                />
+                <button
+                  type="button"
+                  onClick={() => fileRef.current?.click()}
+                  className="flex h-9 w-9 items-center justify-center rounded-full text-zinc-300 hover:bg-white/[0.08]"
+                  title="Attach photo or video"
+                >
+                  <Plus className="h-5 w-5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowEmoji((v) => !v)}
+                  className="flex h-9 w-9 items-center justify-center rounded-full text-zinc-300 hover:bg-white/[0.08]"
+                  title="Emoji"
+                >
+                  <Smile className="h-5 w-5" />
+                </button>
+                <input
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  placeholder="Type a message"
+                  className="flex-1 bg-transparent px-1 text-[14.5px] outline-none placeholder-zinc-400"
+                />
+                {draft.trim() ? (
+                  <button
+                    type="submit"
+                    className="flex h-10 w-10 items-center justify-center rounded-full bg-[#21c063] text-black transition hover:brightness-110"
+                    title="Send"
+                  >
+                    <Send className="h-4 w-4" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="flex h-10 w-10 items-center justify-center rounded-full text-zinc-300 hover:bg-white/[0.08]"
+                    title="Voice message"
+                  >
+                    <Mic className="h-5 w-5" />
+                  </button>
+                )}
+              </div>
             </form>
           </>
         ) : null}
