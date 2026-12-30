@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   MessageSquare, CircleDashed, Users, Search, Smile, Send, Check, CheckCheck,
   Pin, MoreVertical, Info, X, Plus, Reply, Film, Camera, Settings, Sun, Moon,
-  Clock, Radio, Video, Phone, Mic,
+  Clock, Radio, Video, Phone, Mic, Archive, Lock, ChevronDown,
 } from 'lucide-react';
 import { api, countdownLabel, formatClock, timeAgo, uploadMediaFile } from '../../lib/api';
 import type { AppKey, AppStateOverview, ChatMessage, ChatThread, Persona, Story } from '../../lib/types';
@@ -213,6 +213,13 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
             )}
           </button>
           <button
+            onClick={() => {}}
+            title="Calls"
+            className="flex h-10 w-10 items-center justify-center rounded-full text-zinc-400 hover:bg-white/[0.06] hover:text-white"
+          >
+            <Phone className="h-[18px] w-[18px]" />
+          </button>
+          <button
             onClick={() => setPaneTab('status')}
             title="Status"
             className={`flex h-10 w-10 items-center justify-center rounded-full transition ${
@@ -291,25 +298,27 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
       >
         {paneTab === 'chats' ? (
           <>
-            {/* Header */}
+            {/* Header — 2026 WA Web style (title left, 3-dots + solid white circular + button right!) */}
             <div className="flex items-center justify-between px-5 pt-4 pb-3">
               <h1 className={`text-[22px] font-bold tracking-tight ${isDark ? 'text-white' : 'text-[#21c063]'}`}>
                 Chatarsis
               </h1>
-              <div className="flex items-center gap-1">
-                <button
-                  onClick={() => setShowNewGroup(true)}
-                  className="rounded-full p-2 text-zinc-300 hover:bg-white/[0.08]"
-                  title="New chat / group"
-                >
-                  <Plus className="h-5 w-5" />
-                </button>
+              <div className="flex items-center gap-2">
                 <button
                   onClick={() => onOpenCommand('mcp')}
                   className="rounded-full p-2 text-zinc-300 hover:bg-white/[0.08]"
                   title="Menu"
                 >
-                  <MoreVertical className="h-4 w-4" />
+                  <MoreVertical className="h-[18px] w-[18px]" />
+                </button>
+                <button
+                  onClick={() => setShowNewGroup(true)}
+                  className={`flex h-8 w-8 items-center justify-center rounded-full transition ${
+                    isDark ? 'bg-white text-black hover:bg-zinc-200' : 'bg-[#21c063] text-white'
+                  }`}
+                  title="New chat / group"
+                >
+                  <Plus className="h-4 w-4 stroke-[2.5]" />
                 </button>
               </div>
             </div>
@@ -351,6 +360,12 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                   {f.label}
                 </button>
               ))}
+            </div>
+
+            {/* Archived row (exact 2026 WhatsApp Web layout) */}
+            <div className="flex items-center gap-4 px-6 py-2 text-[14px] text-zinc-300">
+              <Archive className="h-4 w-4 text-zinc-400" />
+              <span className="font-medium">Archived</span>
             </div>
 
             {/* Thread List (rounded row highlight matching 2026 WA Web) */}
@@ -500,12 +515,10 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                   </p>
                 </div>
               </button>
-              <div className="flex items-center gap-1.5">
-                <button className="rounded-full p-2 text-zinc-300 hover:bg-white/[0.08]" title="Video call">
-                  <Video className="h-[19px] w-[19px]" />
-                </button>
-                <button className="rounded-full p-2 text-zinc-300 hover:bg-white/[0.08]" title="Voice call">
-                  <Phone className="h-[18px] w-[18px]" />
+              <div className="flex items-center gap-1">
+                <button className="inline-flex h-9 items-center gap-1 rounded-full px-3 text-zinc-300 hover:bg-white/[0.08]" title="Video / Voice call">
+                  <Video className="h-[18px] w-[18px]" />
+                  <ChevronDown className="h-3.5 w-3.5 opacity-70" />
                 </button>
                 <button
                   onClick={() => setChatSearchOpen((v) => !v)}
@@ -517,9 +530,9 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                 <button
                   onClick={() => setShowInfo((v) => !v)}
                   className="rounded-full p-2 text-zinc-300 hover:bg-white/[0.08]"
-                  title="Info"
+                  title="Menu / Info"
                 >
-                  <Info className="h-[18px] w-[18px]" />
+                  <MoreVertical className="h-[18px] w-[18px]" />
                 </button>
               </div>
             </header>
@@ -537,7 +550,11 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
 
             {/* Chat Wallpaper Messages */}
             <div className={`flex-1 overflow-y-auto px-6 py-5 space-y-2.5 ${isDark ? 'wa-wallpaper-dark' : 'wa-wallpaper-light'}`}>
-              <div className="mx-auto mb-4 w-fit rounded-lg bg-[#182229]/90 px-3 py-1 text-[11px] text-amber-200/85 shadow">
+              <div className="mx-auto mb-1 w-fit rounded-lg bg-[#1d1f1f]/90 px-3 py-1 text-[11px] font-medium text-zinc-300 shadow">
+                Today
+              </div>
+              <div className="mx-auto mb-4 flex w-fit items-center gap-1.5 rounded-lg bg-[#1d1f1f]/90 px-3 py-1 text-[11px] text-zinc-400 shadow">
+                <Lock className="h-3 w-3 shrink-0" />
                 Pesan tersimpan secara lokal dan privat di perangkat ini.
               </div>
 

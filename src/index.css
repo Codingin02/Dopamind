@@ -87,21 +87,16 @@ html, body, #root {
   scrollbar-width: none;
 }
 
-/* Chatarsis (2026 WhatsApp Web redesign) subtle doodle wallpaper */
+/* Chatarsis (2026 WhatsApp Web redesign) authentic subtle line-art doodle wallpaper */
 .wa-wallpaper-dark {
   background-color: #161717;
-  background-image:
-    radial-gradient(circle at 22px 22px, rgba(255, 255, 255, 0.026) 1.5px, transparent 0),
-    radial-gradient(circle at 64px 58px, rgba(33, 192, 99, 0.024) 1.5px, transparent 0),
-    linear-gradient(135deg, rgba(255, 255, 255, 0.01) 25%, transparent 25%);
-  background-size: 84px 84px, 84px 84px, 42px 42px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180' fill='none' stroke='%23ffffff' stroke-opacity='0.048' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='14' y='16' width='22' height='16' rx='5'/%3E%3Cpath d='M18 32l-3 5 7-5'/%3E%3Ccircle cx='78' cy='28' r='10'/%3E%3Cpath d='M78 22v6l4 2'/%3E%3Cpath d='M124 22l12-6-4 18-4-7-4-5z'/%3E%3Cpath d='M154 44c0-5 8-5 8 0s-8 8-8 10c0-2-8-5-8-10s8-5 8 0z'/%3E%3Cpath d='M24 78h16v12a6 6 0 0 1-6 6h-4a6 6 0 0 1-6-6V78zM40 82h4a3 3 0 0 1 0 6h-4'/%3E%3Cpolyline points='66,94 76,82 84,88 96,74'/%3E%3Crect x='122' y='74' width='24' height='18' rx='4'/%3E%3Ccircle cx='134' cy='83' r='4'/%3E%3Cpath d='M160 112l3 6 6 1-4.5 4 1 6-5.5-3-5.5 3 1-6-4.5-4 6-1z'/%3E%3Cpath d='M18 134h18v14H18zM22 134v-4a5 5 0 0 1 10 0v4'/%3E%3Ccircle cx='76' cy='140' r='9'/%3E%3Cpath d='M72 138h0M80 138h0M72 144c2 2 6 2 8 0'/%3E%3Cpath d='M122 146a10 10 0 0 1 20 0v4h-4v-6M122 146v4h4v-6'/%3E%3Cpath d='M158 158l8-10 8 10'/%3E%3C/svg%3E");
+  background-size: 220px 220px;
 }
 .wa-wallpaper-light {
   background-color: #f5f1eb;
-  background-image:
-    radial-gradient(circle at 18px 18px, rgba(17, 27, 33, 0.04) 1.5px, transparent 0),
-    radial-gradient(circle at 54px 54px, rgba(33, 192, 99, 0.04) 1.5px, transparent 0);
-  background-size: 72px 72px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180' fill='none' stroke='%23111b21' stroke-opacity='0.06' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='14' y='16' width='22' height='16' rx='5'/%3E%3Cpath d='M18 32l-3 5 7-5'/%3E%3Ccircle cx='78' cy='28' r='10'/%3E%3Cpath d='M78 22v6l4 2'/%3E%3Cpath d='M124 22l12-6-4 18-4-7-4-5z'/%3E%3Cpath d='M24 78h16v12a6 6 0 0 1-6 6h-4a6 6 0 0 1-6-6V78zM40 82h4a3 3 0 0 1 0 6h-4'/%3E%3Cpolyline points='66,94 76,82 84,88 96,74'/%3E%3Crect x='122' y='74' width='24' height='18' rx='4'/%3E%3Ccircle cx='134' cy='83' r='4'/%3E%3Cpath d='M18 134h18v14H18zM22 134v-4a5 5 0 0 1 10 0v4'/%3E%3Ccircle cx='76' cy='140' r='9'/%3E%3Cpath d='M72 144c2 2 6 2 8 0'/%3E%3Cpath d='M122 146a10 10 0 0 1 20 0v4h-4v-6'/%3E%3C/svg%3E");
+  background-size: 220px 220px;
 }
 
 @keyframes dm-heart-pop {
