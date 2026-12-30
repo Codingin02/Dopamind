@@ -499,64 +499,84 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                 <div className="absolute inset-0 bg-black/35" />
               </div>
 
-              {/* Centered Vertical Video / Image / Text Stage */}
-              <div className="relative flex min-h-0 flex-1 items-center justify-center">
-                <div className="relative h-full aspect-[9/16] max-w-full overflow-hidden bg-black shadow-2xl">
-                  {currentPost.media_type === 'video' && currentPost.media_urls[0] ? (
-                    <video
-                      ref={videoRef}
-                      key={currentPost.media_urls[0]}
-                      src={currentPost.media_urls[0]}
-                      autoPlay
-                      loop={!autoScroll}
-                      muted={muted}
-                      playsInline
-                      preload="auto"
-                      onClick={togglePlay}
-                      onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
-                      onTimeUpdate={(e) => setCurTime(e.currentTarget.currentTime || 0)}
-                      onEnded={() => {
-                        if (autoScroll && activeIndex < filteredPosts.length - 1) {
-                          setActiveIndex((i) => i + 1);
-                        }
-                      }}
-                      className="h-full w-full cursor-pointer object-cover"
-                    />
-                  ) : currentPost.media_type === 'image' && currentPost.media_urls[0] ? (
-                    <img src={currentPost.media_urls[0]} alt={currentPost.title} className="h-full w-full object-cover" />
-                  ) : (
-                    <div
-                      className={`flex h-full w-full flex-col items-center justify-center bg-gradient-to-br p-8 text-center ${
-                        currentPost.bg_gradient || 'from-zinc-900 via-neutral-950 to-black'
-                      }`}
-                    >
-                      <span className="mb-3 text-[11px] font-semibold uppercase tracking-[0.22em] text-white/55">
-                        {currentPost.domain_label}
-                      </span>
-                      {currentPost.title && (
-                        <h2 className="text-2xl font-extrabold leading-tight tracking-tight text-white">
-                          {currentPost.title}
-                        </h2>
+              {/* Adaptive Theater Stage — supports Portrait (9:16, 4:5), Square (1:1), and Landscape (16:9, ultrawide) cleanly like real TikTok Web! */}
+              <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden">
+                {(() => {
+                  const ar = currentPost.aspect_ratio || 'auto';
+                  const ratioCls =
+                    ar === '1:1'
+                      ? 'aspect-square max-h-full max-w-full'
+                      : ar === '4:5'
+                        ? 'aspect-[4/5] max-h-full max-w-full'
+                        : ar === '9:16'
+                          ? 'aspect-[9/16] h-full max-w-full'
+                          : ar === '16:9'
+                            ? 'aspect-video w-full max-h-full'
+                            : 'h-full w-full';
+                  const mediaFit = ar === 'auto' ? 'h-full w-full cursor-pointer object-contain' : 'h-full w-full cursor-pointer object-cover';
+                  return (
+                    <div className={`relative flex items-center justify-center overflow-hidden ${ratioCls} ${ar !== 'auto' ? 'bg-black shadow-2xl' : ''}`}>
+                      {currentPost.media_type === 'video' && currentPost.media_urls[0] ? (
+                        <video
+                          ref={videoRef}
+                          key={currentPost.media_urls[0]}
+                          src={currentPost.media_urls[0]}
+                          autoPlay
+                          loop={!autoScroll}
+                          muted={muted}
+                          playsInline
+                          preload="auto"
+                          onClick={togglePlay}
+                          onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
+                          onTimeUpdate={(e) => setCurTime(e.currentTarget.currentTime || 0)}
+                          onEnded={() => {
+                            if (autoScroll && activeIndex < filteredPosts.length - 1) {
+                              setActiveIndex((i) => i + 1);
+                            }
+                          }}
+                          className={mediaFit}
+                        />
+                      ) : currentPost.media_type === 'image' && currentPost.media_urls[0] ? (
+                        <img
+                          src={currentPost.media_urls[0]}
+                          alt={currentPost.title}
+                          className={ar === 'auto' ? 'max-h-full max-w-full object-contain' : 'h-full w-full object-cover'}
+                        />
+                      ) : (
+                        <div
+                          className={`flex aspect-[9/16] h-full max-w-full flex-col items-center justify-center bg-gradient-to-br p-8 text-center ${
+                            currentPost.bg_gradient || 'from-zinc-900 via-neutral-950 to-black'
+                          }`}
+                        >
+                          <span className="mb-3 text-[11px] font-semibold uppercase tracking-[0.22em] text-white/55">
+                            {currentPost.domain_label}
+                          </span>
+                          {currentPost.title && (
+                            <h2 className="text-2xl font-extrabold leading-tight tracking-tight text-white">
+                              {currentPost.title}
+                            </h2>
+                          )}
+                          <p className="mt-4 text-[15px] leading-relaxed text-white/90">{currentPost.caption}</p>
+                        </div>
                       )}
-                      <p className="mt-4 text-[15px] leading-relaxed text-white/90">{currentPost.caption}</p>
-                    </div>
-                  )}
 
-                  {paused && currentPost.media_type === 'video' && (
-                    <button
-                      onClick={togglePlay}
-                      className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-black/50 p-5 text-white backdrop-blur-sm"
-                    >
-                      <Play className="h-9 w-9 fill-white" />
-                    </button>
-                  )}
+                      {paused && currentPost.media_type === 'video' && (
+                        <button
+                          onClick={togglePlay}
+                          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-black/50 p-5 text-white backdrop-blur-sm"
+                        >
+                          <Play className="h-9 w-9 fill-white" />
+                        </button>
+                      )}
 
-                  {heartPop && (
-                    <div className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
-                      <Heart className="h-24 w-24 animate-heart-pop fill-[#fe2c55] text-[#fe2c55]" />
+                      {heartPop && (
+                        <div className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
+                          <Heart className="h-24 w-24 animate-heart-pop fill-[#fe2c55] text-[#fe2c55]" />
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
+                  );
+                })()}
 
                 {/* Bottom-Left Creator Row & Caption (exact real TikTok position inside theater card!) */}
                 <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/35 to-transparent px-5 pt-16 pb-4">

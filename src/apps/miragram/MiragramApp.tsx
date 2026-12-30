@@ -605,17 +605,45 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                       </div>
                     </div>
 
-                    {/* Media Frame: 468px wide, 1px border #2B3036, 4px radius */}
+                    {/* Media Frame: 468px wide, supports Asli (natural 16:9 / 1:1 / 4:5 / 9:16), 1:1, 4:5, 9:16, 16:9 cleanly */}
                     <div
                       onDoubleClick={() => interact(post, 'like')}
-                      className="relative overflow-hidden rounded-[4px] border bg-black"
+                      className={`relative flex items-center justify-center overflow-hidden rounded-[4px] border bg-black ${
+                        post.aspect_ratio === '1:1'
+                          ? 'aspect-square'
+                          : post.aspect_ratio === '4:5'
+                            ? 'aspect-[4/5]'
+                            : post.aspect_ratio === '9:16'
+                              ? 'aspect-[9/16] max-h-[585px] mx-auto'
+                              : post.aspect_ratio === '16:9'
+                                ? 'aspect-video'
+                                : ''
+                      }`}
                       style={{ borderColor: 'var(--ig-separator)' }}
                     >
                       {post.media_type === 'video' && media ? (
-                        <video src={media} controls loop playsInline className="w-full max-h-[585px] object-cover" />
+                        <video
+                          src={media}
+                          controls
+                          loop
+                          playsInline
+                          className={
+                            !post.aspect_ratio || post.aspect_ratio === 'auto'
+                              ? 'max-h-[585px] w-full object-contain bg-black'
+                              : 'h-full w-full object-cover'
+                          }
+                        />
                       ) : (post.media_type === 'image' || post.media_type === 'carousel') && media ? (
-                        <div className="relative">
-                          <img src={media} alt={post.title} className="w-full object-cover" />
+                        <div className="relative flex w-full items-center justify-center">
+                          <img
+                            src={media}
+                            alt={post.title}
+                            className={
+                              !post.aspect_ratio || post.aspect_ratio === 'auto'
+                                ? 'max-h-[585px] w-full object-contain bg-black'
+                                : 'h-full w-full object-cover'
+                            }
+                          />
                           {post.media_urls.length > 1 && (
                             <>
                               <button
@@ -634,7 +662,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                           )}
                         </div>
                       ) : (
-                        <div className={`flex aspect-square flex-col items-center justify-center bg-gradient-to-br p-10 text-center ${post.bg_gradient}`}>
+                        <div className={`flex aspect-square w-full flex-col items-center justify-center bg-gradient-to-br p-10 text-center ${post.bg_gradient}`}>
                           {post.title && <h3 className="text-2xl font-bold text-white">{post.title}</h3>}
                           <p className="mt-3 text-sm leading-relaxed text-zinc-200">{post.caption}</p>
                         </div>

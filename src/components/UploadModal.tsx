@@ -30,9 +30,25 @@ const DOMAINS = [
   { id: 'daily_life', label: 'Keseharian' },
 ];
 
+const ASPECT_OPTIONS: { id: 'auto' | '1:1' | '4:5' | '9:16' | '16:9'; label: string }[] = [
+  { id: 'auto', label: 'Asli' },
+  { id: '1:1', label: '1:1' },
+  { id: '4:5', label: '4:5' },
+  { id: '9:16', label: '9:16' },
+  { id: '16:9', label: '16:9' },
+];
+
+const ASPECT_CSS: Record<string, string> = {
+  '1:1': 'aspect-square',
+  '4:5': 'aspect-[4/5]',
+  '9:16': 'aspect-[9/16]',
+  '16:9': 'aspect-video',
+};
+
 export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onClose, onCreated, theme }) => {
   const [app, setApp] = useState<'tiktoxin' | 'miragram'>(defaultApp);
   const [mode, setMode] = useState<'media' | 'text'>('media');
+  const [aspectRatio, setAspectRatio] = useState<'auto' | '1:1' | '4:5' | '9:16' | '16:9'>('auto');
   const [title, setTitle] = useState('');
   const [caption, setCaption] = useState('');
   const [musicTitle, setMusicTitle] = useState('');
@@ -100,6 +116,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onCl
           music_title: musicTitle.trim() || undefined,
           media_type: finalType,
           media_urls: mode === 'text' ? [] : mediaUrls,
+          aspect_ratio: aspectRatio,
           bg_gradient: bgGradient,
           request_agent_review: requestReview,
         }),
@@ -109,6 +126,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onCl
       setMusicTitle('');
       setMediaUrls([]);
       setMediaType('text');
+      setAspectRatio('auto');
       onCreated(res.post);
       onClose();
     } catch (err: any) {
@@ -227,32 +245,85 @@ export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onCl
                   <p className="mt-1 text-xs text-zinc-500">MP4, WebM, MOV, JPG, PNG, WebP (maks. 120MB, tersimpan lokal)</p>
                 </div>
               ) : (
-                <div className="space-y-2">
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                <div className="space-y-3">
+                  {/* Live Framed Preview respecting selected aspect ratio */}
+                  <div className="flex items-center justify-center rounded-xl border border-white/10 bg-black p-2">
+                    <div
+                      className={`relative flex max-h-[260px] w-full items-center justify-center overflow-hidden rounded-lg bg-black ${
+                        aspectRatio === 'auto' ? '' : `${ASPECT_CSS[aspectRatio]} mx-auto max-w-full`
+                      }`}
+                    >
+                      {/\.(mp4|webm|mov|m4v)$/i.test(mediaUrls[0]) ? (
+                        <video
+                          src={mediaUrls[0]}
+                          controls
+                          muted
+                          className={
+                            aspectRatio === 'auto'
+                              ? 'max-h-[250px] max-w-full object-contain'
+                              : 'h-full w-full object-cover'
+                          }
+                        />
+                      ) : (
+                        <img
+                          src={mediaUrls[0]}
+                          alt=""
+                          className={
+                            aspectRatio === 'auto'
+                              ? 'max-h-[250px] max-w-full object-contain'
+                              : 'h-full w-full object-cover'
+                          }
+                        />
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Aspect Ratio Selector (like Instagram's crop picker) */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="mr-1 text-[11px] font-medium text-zinc-400">Rasio:</span>
+                    {ASPECT_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setAspectRatio(opt.id)}
+                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                          aspectRatio === opt.id
+                            ? 'border-[#4a5df9] bg-[#4a5df9]/20 text-white'
+                            : isDark
+                              ? 'border-white/12 text-zinc-400 hover:text-white'
+                              : 'border-zinc-300 text-zinc-600'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
                     {mediaUrls.map((u, idx) => (
                       <div key={u} className="relative overflow-hidden rounded-xl border border-white/10 bg-black">
                         {/\.(mp4|webm|mov|m4v)$/i.test(u) ? (
-                          <video src={u} className="h-36 w-full object-cover" muted />
+                          <video src={u} className="h-24 w-full object-contain" muted />
                         ) : (
-                          <img src={u} alt="" className="h-36 w-full object-cover" />
+                          <img src={u} alt="" className="h-24 w-full object-contain" />
                         )}
                         <button
                           type="button"
                           onClick={() => setMediaUrls((prev) => prev.filter((_, i) => i !== idx))}
-                          className="absolute top-1.5 right-1.5 rounded-full bg-black/70 p-1 text-white hover:bg-rose-600"
+                          className="absolute top-1 right-1 rounded-full bg-black/75 p-1 text-white hover:bg-rose-600"
                         >
-                          <X className="h-3.5 w-3.5" />
+                          <X className="h-3 w-3" />
                         </button>
                       </div>
                     ))}
                     <button
                       type="button"
                       onClick={() => fileRef.current?.click()}
-                      className={`flex h-36 flex-col items-center justify-center rounded-xl border border-dashed text-xs ${
+                      className={`flex h-24 flex-col items-center justify-center rounded-xl border border-dashed text-[11px] ${
                         isDark ? 'border-white/15 text-zinc-400 hover:bg-white/5' : 'border-zinc-300 text-zinc-500'
                       }`}
                     >
-                      <Upload className="mb-1 h-5 w-5" />
+                      <Upload className="mb-1 h-4 w-4" />
                       Tambah
                     </button>
                   </div>

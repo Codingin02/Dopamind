@@ -406,18 +406,23 @@ app.post('/api/posts', async (req, res) => {
   const postId = uid(targetApp === 'tiktoxin' ? 'tt' : 'ig');
   const askAgents = body.request_agent_review !== false;
 
+  const aspectRatio = ['auto', '1:1', '4:5', '9:16', '16:9'].includes(body.aspect_ratio)
+    ? body.aspect_ratio
+    : 'auto';
+
   db.prepare(`
     INSERT INTO posts (
-      id, app, author_type, author_persona_id, media_type, media_urls_json, bg_gradient,
+      id, app, author_type, author_persona_id, media_type, media_urls_json, aspect_ratio, bg_gradient,
       title, caption, hashtags_json, music_title, domain, psych_patterns_json, ego_heat,
       likes_count, user_liked, saved, reposts_count, user_reposted, shares_count,
       views_count, target_views, mcp_status, is_seed, created_at
-    ) VALUES (?, ?, 'user', NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, 0, 0, 1, ?, ?, 0, ?)
+    ) VALUES (?, ?, 'user', NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, 0, 0, 1, ?, ?, 0, ?)
   `).run(
     postId,
     targetApp,
     mediaType,
     JSON.stringify(mediaUrls),
+    aspectRatio,
     body.bg_gradient || 'from-zinc-900 via-neutral-950 to-black',
     title,
     caption,

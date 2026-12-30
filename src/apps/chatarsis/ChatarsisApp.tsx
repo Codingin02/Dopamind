@@ -568,10 +568,10 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                         )}
 
                         {m.media_url && m.media_type === 'image' && (
-                          <img src={m.media_url} alt="" className="mb-1.5 max-h-64 rounded-lg object-cover" />
+                          <img src={m.media_url} alt="" className="mb-1.5 max-h-[320px] max-w-full w-auto rounded-lg object-contain bg-black/20" />
                         )}
                         {m.media_url && m.media_type === 'video' && (
-                          <video src={m.media_url} controls className="mb-1.5 max-h-64 rounded-lg" />
+                          <video src={m.media_url} controls className="mb-1.5 max-h-[320px] max-w-full w-auto rounded-lg bg-black" />
                         )}
 
                         <p className="whitespace-pre-wrap text-[13.5px] leading-relaxed">{m.body}</p>

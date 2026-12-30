@@ -66,6 +66,7 @@ function initSchema(db) {
       author_persona_id TEXT,
       media_type TEXT NOT NULL CHECK(media_type IN ('video', 'image', 'text', 'carousel')),
       media_urls_json TEXT NOT NULL DEFAULT '[]',
+      aspect_ratio TEXT NOT NULL DEFAULT 'auto',
       bg_gradient TEXT,
       title TEXT NOT NULL DEFAULT '',
       caption TEXT NOT NULL DEFAULT '',
@@ -300,6 +301,11 @@ function seedIfEmpty(db) {
       p.role_summary, p.voice_guide, p.accent_color, p.avatar_gradient, p.initials,
       p.bio, p.weight, p.min_delay_sec, p.max_delay_sec, p.reaction_bias, p.active, p.verified
     );
+  }
+
+  const hasAspect = db.prepare(`PRAGMA table_info(posts)`).all().some((col) => col.name === 'aspect_ratio');
+  if (!hasAspect) {
+    db.exec(`ALTER TABLE posts ADD COLUMN aspect_ratio TEXT NOT NULL DEFAULT 'auto';`);
   }
 
   // Seed initial world on a fresh database BEFORE running v1->v2 thread migration
