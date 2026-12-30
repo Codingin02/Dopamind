@@ -56,15 +56,18 @@ if /I "%OPT_MCP%"=="Y" (
   node -e "const fs=require('fs'),p=require('path'),os=require('os'); const dir=p.join(os.homedir(),'.gemini','config'); fs.mkdirSync(dir,{recursive:true}); const file=p.join(dir,'mcp_config.json'); let cfg={}; try{cfg=JSON.parse(fs.readFileSync(file,'utf8'));}catch{} cfg.mcpServers=cfg.mcpServers||{}; cfg.mcpServers.dopamind={command:'node',args:[p.resolve('mcp/index.mjs')]}; fs.writeFileSync(file,JSON.stringify(cfg,null,2)); console.log('  - MCP dopamind didaftarkan ke',file);"
 )
 
-set /p "OPT_FFMPEG=Pasang FFmpeg opsional (untuk olah video lokal via winget)? (Y/N): "
+set /p "OPT_FFMPEG=Pasang FFmpeg opsional (untuk olah video/audio lokal via winget)? (Y/N): "
 if /I "%OPT_FFMPEG%"=="Y" (
   winget install --id Gyan.FFmpeg -e --source winget
 )
 
 echo.
-echo [4/4] Info OmniRoute (Opsional):
-echo   Jika memakai OmniRoute lokal, aktifkan di Command Center ^> Pengaturan
-echo   dengan endpoint default: http://127.0.0.1:20128/v1 (model: auto)
+echo [4/4] Info OmniRoute ^& Fitur Suara (Opsional):
+echo   - Voice Note otomatis memakai Web Speech API Bahasa Indonesia (id-ID) di Edge/Chrome.
+echo   - Jika memakai OmniRoute lokal, aktifkan di Command Center ^> Pengaturan
+echo     dengan endpoint default: http://127.0.0.1:20128/v1 (model: auto)
+echo   - Untuk transkrip Whisper offline (opsional): uv tool install faster-whisper
+echo   - Panduan lengkap: docs\VOICE_AND_BRIDGE.md
 echo.
 set /p "RUN_NOW=Jalankan Dopamind sekarang? (Y/N): "
 if /I "%RUN_NOW%"=="Y" (

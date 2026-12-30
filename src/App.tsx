@@ -16,9 +16,11 @@ import { UploadModal } from './components/UploadModal';
 import { ShareModal } from './components/ShareModal';
 import { CommandCenter } from './components/CommandCenter';
 import { WeeklyWrapped } from './components/WeeklyWrapped';
+import { DopamindLogo } from './components/DopamindLogo';
+import { LauncherHub } from './components/LauncherHub';
 
 export const App: React.FC = () => {
-  const [activeApp, setActiveApp] = useState<AppKey>('tiktoxin');
+  const [activeApp, setActiveApp] = useState<AppKey>('hub');
   const [state, setState] = useState<AppStateOverview | null>(null);
   const [personas, setPersonas] = useState<Persona[]>([]);
   const [tiktoxinPosts, setTiktoxinPosts] = useState<Post[]>([]);
@@ -142,10 +144,8 @@ export const App: React.FC = () => {
 
   if (!state) {
     return (
-      <div className="flex h-screen w-screen flex-col items-center justify-center bg-black text-white gap-3">
-        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-[#25f4ee] via-emerald-400 to-[#fe2c55] text-xl font-black text-black">
-          D
-        </div>
+      <div className="flex h-screen w-screen flex-col items-center justify-center bg-[#0b0d10] text-white gap-3">
+        <DopamindLogo size="xl" />
         <p className="text-sm font-medium text-zinc-400">Menyiapkan cermin realitas...</p>
       </div>
     );
@@ -153,6 +153,23 @@ export const App: React.FC = () => {
 
   return (
     <>
+      {activeApp === 'hub' && (
+        <LauncherHub
+          state={state}
+          tiktoxinPosts={tiktoxinPosts}
+          miragramPosts={miragramPosts}
+          threads={threads}
+          notifications={notifications}
+          onLaunchApp={(app, threadId) => {
+            if (threadId) setActiveThreadId(threadId);
+            setActiveApp(app);
+          }}
+          onOpenCommand={(tab = 'mcp') => { setCommandTab(tab); setCommandOpen(true); }}
+          onOpenWrapped={() => setWrappedOpen(true)}
+          onToggleTheme={toggleTheme}
+        />
+      )}
+
       {activeApp === 'tiktoxin' && (
         <TikToxinApp
           posts={tiktoxinPosts}

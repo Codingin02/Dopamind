@@ -57,6 +57,21 @@ server.resource('personas-guide', 'dopamind://guide/personas', async () => {
   };
 });
 
+// Resource: Voice note & transcription workflow guide
+server.resource('voice-guide', 'dopamind://guide/voice', async () => {
+  const text = [
+    '# Panduan Membaca & Membalas Pesan Suara (Voice Note)',
+    '',
+    '- Setiap pesan suara (`media_type: "audio"`) dikirim bersama `media_url` dan `transcript` Bahasa Indonesia (hasil Web Speech API `id-ID` atau Whisper/OmniRoute).',
+    '- Saat memproses event dengan `is_voice_note: true`, baca field `payload.transcript` atau `body` yang diawali `[Suara]`.',
+    '- Jika transkrip masih kosong atau perlu diperbaiki terjemahannya, gunakan tool `dopamind_update_transcript` untuk menyimpannya kembali ke database.',
+    '- Jangan pernah menyebut kata "transkrip" atau "speech-to-text" di balasan ke pengguna—tanggapi seolah kamu benar-benar mendengarkan suara temanmu.',
+  ].join('\n');
+  return {
+    contents: [{ uri: 'dopamind://guide/voice', mimeType: 'text/markdown', text }],
+  };
+});
+
 // Prompt shortcut
 server.prompt(
   'dopamind_process_queue',
@@ -99,12 +114,16 @@ server.tool(
       if (q.app === 'chatarsis' && q.thread_id) {
         const recent = db
           .prepare(
-            `SELECT sender_type, persona_id, body, created_at FROM chat_messages
+            `SELECT id, sender_type, persona_id, body, media_type, media_url, created_at FROM chat_messages
              WHERE thread_id = ? AND status = 'delivered'
              ORDER BY created_at DESC LIMIT 12`
           )
           .all(q.thread_id)
-          .reverse();
+          .reverse()
+          .map((m) => ({
+            ...m,
+            transcript: m.media_type === 'audio' ? String(m.body || '').replace(/^\[Suara\]\s*/i, '') : null,
+          }));
         context.recent_messages = recent;
       } else if (q.event_type === 'story_created' && q.target_id) {
         context.story = db.prepare('SELECT id, author_type, text, media_type, media_url, views_count, created_at FROM stories WHERE id = ?').get(q.target_id);
@@ -137,7 +156,7 @@ server.tool(
         timing_mode: timingMode,
         pending_count: events.length,
         psychology_books_count: PSYCHOLOGY_BOOKS.length,
-        reminder: 'Baca resource dopamind://guide/personas. Jangan pernah sebut AI/MCP/agen; balas seperti manusia biasa Indonesia dengan variasi panjang & emosi dan jeda acak bertahap.',
+        reminder: 'Baca resource dopamind://guide/personas dan dopamind://guide/voice. Jangan pernah sebut AI/MCP/agen/transkrip; untuk voice note baca payload.transcript dan balas seperti manusia mendengar suara teman.',
         events,
         personas,
       },
@@ -789,6 +808,26 @@ server.tool(
     });
     await notifyUi({ type: 'full_refresh' });
     return { content: [{ type: 'text', text: JSON.stringify({ ok: true, count: createdIds.length, ids: createdIds }) }] };
+  }
+);
+
+// 16) dopamind_update_transcript (save or refine Indonesian voice note transcript/translation)
+server.tool(
+  'dopamind_update_transcript',
+  'Simpan atau perbaiki teks transkrip/terjemahan pesan suara (voice note) agar konteks tersimpan permanen di Chatarsis/DM.',
+  {
+    message_id: z.string(),
+    transcript: z.string().min(1),
+  },
+  async ({ message_id, transcript }) => {
+    const db = getDb();
+    touchHeartbeat(db);
+    const m = db.prepare('SELECT id, thread_id FROM chat_messages WHERE id = ?').get(message_id);
+    if (!m) return { content: [{ type: 'text', text: JSON.stringify({ error: 'Pesan tidak ditemukan' }) }] };
+    const nextBody = `[Suara] ${transcript.trim()}`;
+    db.prepare('UPDATE chat_messages SET body = ? WHERE id = ?').run(nextBody, message_id);
+    await notifyUi({ type: 'chat_updated', thread_id: m.thread_id });
+    return { content: [{ type: 'text', text: JSON.stringify({ ok: true, id: message_id, body: nextBody }) }] };
   }
 );
 

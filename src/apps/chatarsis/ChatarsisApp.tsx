@@ -8,6 +8,8 @@ import { api, countdownLabel, formatClock, timeAgo, uploadMediaFile } from '../.
 import type { AppKey, AppStateOverview, ChatMessage, ChatThread, Persona, Story } from '../../lib/types';
 import { Avatar, PersonaTag } from '../../components/Avatar';
 import { MediaPicker, StickerBubble } from '../../components/MediaPickers';
+import { DopamindLogo } from '../../components/DopamindLogo';
+import { VoiceNoteBubble, VoiceRecorderBar, type VoiceNotePayload } from '../../components/VoiceRecorder';
 
 interface ChatarsisAppProps {
   threads: ChatThread[];
@@ -50,6 +52,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [showInfo, setShowInfo] = useState(false);
   const [showEmoji, setShowEmoji] = useState(false);
+  const [recording, setRecording] = useState(false);
   const [chatSearchOpen, setChatSearchOpen] = useState(false);
   const [chatSearch, setChatSearch] = useState('');
   const [showNewGroup, setShowNewGroup] = useState(false);
@@ -154,6 +157,23 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
     onRefreshChats();
   }
 
+  async function sendVoice(payload: VoiceNotePayload) {
+    if (!selectedThread) return;
+    setRecording(false);
+    await api(`/api/chats/${selectedThread.id}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({
+        media_type: 'audio',
+        media_url: payload.url,
+        transcript: payload.transcript,
+        reply_to_id: replyTo?.id || null,
+      }),
+    });
+    setReplyTo(null);
+    await loadMessages(selectedThread.id);
+    onRefreshChats();
+  }
+
   async function toggleReaction(msgId: string, emoji: string) {
     await api(`/api/messages/${msgId}/react`, {
       method: 'POST',
@@ -198,6 +218,13 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
         }`}
       >
         <div className="flex flex-col items-center gap-2">
+          <button
+            onClick={() => onSwitchApp('hub')}
+            title="Kembali ke Launcher Hub"
+            className="mb-1 flex h-10 w-10 items-center justify-center rounded-xl transition hover:bg-white/[0.06]"
+          >
+            <DopamindLogo size="sm" />
+          </button>
           <button
             onClick={() => setPaneTab('chats')}
             title="Chats"
@@ -300,9 +327,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
           <>
             {/* Header — 2026 WA Web style (title left, 3-dots + solid white circular + button right!) */}
             <div className="flex items-center justify-between px-5 pt-4 pb-3">
-              <h1 className={`text-[22px] font-bold tracking-tight ${isDark ? 'text-white' : 'text-[#21c063]'}`}>
-                Chatarsis
-              </h1>
+              <DopamindLogo size="sm" label="Chatarsis" />
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => onOpenCommand('mcp')}
@@ -618,6 +643,8 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                             )}
                             <StickerBubble code={m.body} />
                           </div>
+                        ) : m.media_type === 'audio' ? (
+                          <VoiceNoteBubble url={m.media_url} transcript={m.body} />
                         ) : (
                           <>
                             {m.media_url && m.media_type === 'image' && (
@@ -737,63 +764,72 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
               </div>
             )}
 
-            {/* 2026 Floating Pill Composer (#242626 dark, + / Emoji / Type a message / vibrant #21C063 Send or Mic) */}
+            {/* 2026 Floating Pill Composer with real Voice Note recording + id-ID live transcript */}
             <form
               onSubmit={sendMessage}
               className={`px-4 py-3 ${isDark ? 'wa-wallpaper-dark' : 'wa-wallpaper-light'}`}
             >
-              <div
-                className={`flex h-[52px] items-center gap-2 rounded-full px-2.5 shadow-lg ${
-                  isDark ? 'bg-[#242626] text-white' : 'bg-white text-zinc-900'
-                }`}
-              >
-                <input
-                  ref={fileRef}
-                  type="file"
-                  accept="image/*,video/*,audio/*"
-                  className="hidden"
-                  onChange={(e) => sendMedia(e.target.files?.[0])}
+              {recording ? (
+                <VoiceRecorderBar
+                  accent="emerald"
+                  onCancel={() => setRecording(false)}
+                  onSend={sendVoice}
                 />
-                <button
-                  type="button"
-                  onClick={() => fileRef.current?.click()}
-                  className="flex h-9 w-9 items-center justify-center rounded-full text-zinc-300 hover:bg-white/[0.08]"
-                  title="Attach photo or video"
+              ) : (
+                <div
+                  className={`flex h-[52px] items-center gap-2 rounded-full px-2.5 shadow-lg ${
+                    isDark ? 'bg-[#242626] text-white' : 'bg-white text-zinc-900'
+                  }`}
                 >
-                  <Plus className="h-5 w-5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowEmoji((v) => !v)}
-                  className="flex h-9 w-9 items-center justify-center rounded-full text-zinc-300 hover:bg-white/[0.08]"
-                  title="Emoji"
-                >
-                  <Smile className="h-5 w-5" />
-                </button>
-                <input
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                  placeholder="Type a message"
-                  className="flex-1 bg-transparent px-1 text-[14.5px] outline-none placeholder-zinc-400"
-                />
-                {draft.trim() ? (
-                  <button
-                    type="submit"
-                    className="flex h-10 w-10 items-center justify-center rounded-full bg-[#21c063] text-black transition hover:brightness-110"
-                    title="Send"
-                  >
-                    <Send className="h-4 w-4" />
-                  </button>
-                ) : (
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    accept="image/*,video/*,audio/*"
+                    className="hidden"
+                    onChange={(e) => sendMedia(e.target.files?.[0])}
+                  />
                   <button
                     type="button"
-                    className="flex h-10 w-10 items-center justify-center rounded-full text-zinc-300 hover:bg-white/[0.08]"
-                    title="Voice message"
+                    onClick={() => fileRef.current?.click()}
+                    className="flex h-9 w-9 items-center justify-center rounded-full text-zinc-300 hover:bg-white/[0.08]"
+                    title="Attach photo or video"
                   >
-                    <Mic className="h-5 w-5" />
+                    <Plus className="h-5 w-5" />
                   </button>
-                )}
-              </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowEmoji((v) => !v)}
+                    className="flex h-9 w-9 items-center justify-center rounded-full text-zinc-300 hover:bg-white/[0.08]"
+                    title="Emoji"
+                  >
+                    <Smile className="h-5 w-5" />
+                  </button>
+                  <input
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    placeholder="Type a message"
+                    className="flex-1 bg-transparent px-1 text-[14.5px] outline-none placeholder-zinc-400"
+                  />
+                  {draft.trim() ? (
+                    <button
+                      type="submit"
+                      className="flex h-10 w-10 items-center justify-center rounded-full bg-[#21c063] text-black transition hover:brightness-110"
+                      title="Send"
+                    >
+                      <Send className="h-4 w-4" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setRecording(true)}
+                      className="flex h-10 w-10 items-center justify-center rounded-full text-zinc-300 hover:bg-[#21c063]/20 hover:text-[#21c063]"
+                      title="Rekam pesan suara (transkrip otomatis id-ID)"
+                    >
+                      <Mic className="h-5 w-5" />
+                    </button>
+                  )}
+                </div>
+              )}
             </form>
           </>
         ) : null}

@@ -1,4 +1,4 @@
-export type AppKey = 'tiktoxin' | 'chatarsis' | 'miragram';
+export type AppKey = 'hub' | 'tiktoxin' | 'chatarsis' | 'miragram';
 export type TimingMode = 'realistic' | 'fast' | 'instant';
 
 export interface Persona {

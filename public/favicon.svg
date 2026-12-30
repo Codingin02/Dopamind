@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="dmGrad" x1="10" y1="8" x2="54" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#25F4EE"/>
+      <stop offset="52%" stop-color="#21C063"/>
+      <stop offset="100%" stop-color="#4A5DF9"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="#0F1216"/>
+  <rect x="2" y="2" width="60" height="60" rx="14" stroke="url(#dmGrad)" stroke-opacity="0.45" stroke-width="2"/>
+  <path d="M21 17h11.5C41.613 17 48 23.387 48 32s-6.387 15-15.5 15H21V17Z" stroke="url(#dmGrad)" stroke-width="5.2" stroke-linejoin="round"/>
+  <path d="M29.5 24.5h3c4.694 0 8 3.218 8 7.5s-3.306 7.5-8 7.5h-3v-15Z" fill="url(#dmGrad)" fill-opacity="0.22"/>
+  <line x1="21" y1="32" x2="36" y2="32" stroke="url(#dmGrad)" stroke-width="3" stroke-linecap="round" stroke-opacity="0.8"/>
+</svg>

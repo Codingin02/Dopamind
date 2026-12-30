@@ -1,6 +1,8 @@
 // Optional pluggable autonomous LLM bridge (disabled by default).
 // Primary brain is Antigravity via Dopamind MCP Server (no API key needed).
 
+import fs from 'node:fs';
+import path from 'node:path';
 import { computeStaggeredDelaySeconds } from './psych.mjs';
 import { getSetting, recordTokenUsage, uid } from './db.mjs';
 import { buildCanonPromptBlock } from './psychology_canon.mjs';
@@ -60,6 +62,49 @@ export async function testBridgeConnection(cfg) {
       latency_ms: Date.now() - start,
       error: err?.message || 'Koneksi gagal',
     };
+  }
+}
+
+export async function transcribeViaBridge(db, filePath, filename = 'voice.webm') {
+  const cfg = getSetting(db, 'llm_bridge', null);
+  if (!cfg || !cfg.enabled || !['omniroute', 'openai'].includes(cfg.provider)) {
+    return { transcript: '', reason: 'omniroute_disabled' };
+  }
+  try {
+    const defaultBase = cfg.provider === 'omniroute' ? OMNIROUTE_DEFAULT_BASE : 'https://api.openai.com/v1';
+    const base = (cfg.endpoint || defaultBase).replace(/\/$/, '').replace(/\/chat\/completions$/, '');
+    const buf = fs.readFileSync(filePath);
+    const ext = path.extname(filename).toLowerCase();
+    const mime = ext === '.ogg' ? 'audio/ogg' : ext === '.m4a' ? 'audio/mp4' : ext === '.wav' ? 'audio/wav' : ext === '.mp3' ? 'audio/mpeg' : 'audio/webm';
+    const fd = new FormData();
+    fd.append('file', new Blob([buf], { type: mime }), filename);
+    fd.append('model', cfg.stt_model || 'whisper-1');
+    fd.append('language', 'id');
+
+    const headers = {};
+    if (cfg.api_key) headers.Authorization = `Bearer ${cfg.api_key}`;
+    const res = await fetch(`${base}/audio/transcriptions`, {
+      method: 'POST',
+      headers,
+      body: fd,
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) return { transcript: '', reason: `http_${res.status}` };
+    const data = await res.json().catch(() => ({}));
+    const transcript = String(data?.text || '').trim();
+    if (transcript) {
+      recordTokenUsage(db, {
+        source: cfg.provider,
+        tool_name: 'audio_transcriptions',
+        model_label: cfg.stt_model || 'whisper-1',
+        input_tokens: Math.ceil(buf.length / 400),
+        output_tokens: Math.ceil(transcript.length / 4),
+        is_estimated: 1,
+      });
+    }
+    return { transcript, reason: transcript ? 'ok' : 'empty' };
+  } catch (err) {
+    return { transcript: '', reason: err?.message || 'transcribe_failed' };
   }
 }
 

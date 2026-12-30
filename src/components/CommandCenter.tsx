@@ -6,6 +6,7 @@ import {
 import { api, countdownLabel, heatColor, heatLabel, timeAgo } from '../lib/api';
 import type { AnalyticsData, AppStateOverview, Persona, TimingMode } from '../lib/types';
 import { Avatar } from './Avatar';
+import { DopamindLogo } from './DopamindLogo';
 
 interface CommandCenterProps {
   open: boolean;
@@ -127,9 +128,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
         {/* Header */}
         <div className={`flex items-center justify-between border-b px-5 py-3.5 ${isDark ? 'border-white/10' : 'border-zinc-200'}`}>
           <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-[#25f4ee] via-emerald-400 to-[#fe2c55] text-black font-black text-sm">
-              D
-            </div>
+            <DopamindLogo size="sm" />
             <div>
               <h2 className="text-sm font-bold tracking-tight">Dopamind Command Center</h2>
               <p className="text-[11px] text-zinc-400">
@@ -725,7 +724,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                   <div className="min-w-0">
                     <p className="text-xs font-bold">Bridge LLM Otonom & OmniRoute (Opsional — Nonaktif Default)</p>
                     <p className="mt-0.5 text-[11px] text-zinc-400 leading-relaxed">
-                      Default memakai MCP Antigravity tanpa API key. Bisa dihubungkan ke <strong>OmniRoute</strong> lokal (<code>http://127.0.0.1:20128/v1</code>), Gemini, OpenAI-compatible, atau Ollama.
+                      Default memakai MCP Antigravity tanpa API key. Bisa dihubungkan ke <strong>OmniRoute</strong> lokal (<code>http://127.0.0.1:20128/v1</code>), Gemini, OpenAI-compatible, atau Ollama. Mendukung transkrip suara via <code>/audio/transcriptions</code> (Whisper) saat teks Speech API kosong.
                     </p>
                   </div>
                   <input

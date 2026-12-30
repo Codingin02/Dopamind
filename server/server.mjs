@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getDb, getSetting, setSetting, seedSampleWorld, seedAutonomousDebates, seedMultiDomainWorld, UPLOADS_DIR, PROJECT_ROOT, uid } from './db.mjs';
 import { analyzePsychology, computeStaggeredDelaySeconds, computeUserEvaluation, domainLabel, patternLabel } from './psych.mjs';
-import { isBridgeEnabled, runOptionalBridge, testBridgeConnection } from './llm_bridge.mjs';
+import { isBridgeEnabled, runOptionalBridge, testBridgeConnection, transcribeViaBridge } from './llm_bridge.mjs';
 import { DEFAULT_PERSONAS, DEFAULT_USER_PROFILE } from './personas.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -352,6 +352,41 @@ app.post('/api/upload', upload.single('file'), (req, res) => {
     media_type: inferMediaType(req.file.filename),
     size: req.file.size,
   });
+});
+
+// Audio transcription endpoint: keeps browser id-ID Web Speech transcript, or falls back to OmniRoute/OpenAI Whisper
+app.post('/api/audio/transcribe', async (req, res) => {
+  const db = getDb();
+  const provided = String(req.body?.transcript || '').trim();
+  const mediaUrl = String(req.body?.media_url || '').trim();
+  if (provided) {
+    return res.json({ ok: true, transcript: provided, source: 'speech_api' });
+  }
+  if (!mediaUrl.startsWith('/media/')) {
+    return res.json({ ok: true, transcript: '', source: 'none' });
+  }
+  const clean = path.basename(mediaUrl);
+  const full = path.join(UPLOADS_DIR, clean);
+  if (!full.startsWith(UPLOADS_DIR) || !fs.existsSync(full)) {
+    return res.status(404).json({ error: 'File audio tidak ditemukan.' });
+  }
+  const viaBridge = await transcribeViaBridge(db, full, clean);
+  if (viaBridge?.transcript) {
+    return res.json({ ok: true, transcript: viaBridge.transcript, source: 'whisper' });
+  }
+  return res.json({ ok: true, transcript: '', source: 'none', note: viaBridge?.reason || 'Belum ada transkrip otomatis.' });
+});
+
+app.patch('/api/messages/:id/transcript', (req, res) => {
+  const db = getDb();
+  const m = db.prepare('SELECT * FROM chat_messages WHERE id = ?').get(req.params.id);
+  if (!m) return res.status(404).json({ error: 'Pesan tidak ditemukan' });
+  const text = String(req.body?.transcript || '').trim();
+  if (!text) return res.status(400).json({ error: 'Transkrip kosong' });
+  const nextBody = `[Suara] ${text}`;
+  db.prepare('UPDATE chat_messages SET body = ? WHERE id = ?').run(nextBody, m.id);
+  broadcast({ type: 'chat_updated', thread_id: m.thread_id });
+  res.json({ ok: true, id: m.id, body: nextBody, transcript: text });
 });
 
 // Posts (TikToxin & Miragram)
@@ -857,9 +892,14 @@ app.post('/api/chats/:threadId/messages', async (req, res) => {
   const thread = db.prepare('SELECT * FROM chat_threads WHERE id = ?').get(req.params.threadId);
   if (!thread) return res.status(404).json({ error: 'Thread tidak ditemukan' });
 
-  const text = String(req.body?.body || '').trim();
+  const rawText = String(req.body?.body || '').trim();
+  const transcript = String(req.body?.transcript || '').trim();
   const mediaUrl = req.body?.media_url || null;
   const mediaType = req.body?.media_type || (mediaUrl ? inferMediaType(mediaUrl) : 'text');
+  const isVoiceNote = mediaType === 'audio';
+  const text = isVoiceNote
+    ? (transcript ? `[Suara] ${transcript}` : rawText || '[Suara — menunggu transkrip]')
+    : rawText;
   if (!text && !mediaUrl) return res.status(400).json({ error: 'Pesan kosong' });
 
   const now = Date.now();
@@ -873,7 +913,8 @@ app.post('/api/chats/:threadId/messages', async (req, res) => {
 
   db.prepare('UPDATE chat_threads SET last_message_at = ? WHERE id = ?').run(now, thread.id);
 
-  const analysis = analyzePsychology(text, { app: 'chatarsis', mediaType });
+  const analysisText = isVoiceNote ? (transcript || '') : text;
+  const analysis = analyzePsychology(analysisText, { app: 'chatarsis', mediaType });
   const queueId = uid('mcpq');
   const payload = {
     thread_id: thread.id,
@@ -883,6 +924,9 @@ app.post('/api/chats/:threadId/messages', async (req, res) => {
     member_ids: safeParseJson(thread.member_ids_json, []),
     user_message_id: msgId,
     user_message: text,
+    is_voice_note: isVoiceNote,
+    transcript: isVoiceNote ? (transcript || null) : null,
+    media_url: mediaUrl,
     media_type: mediaType,
     domain: analysis.domain,
     patterns: analysis.patterns,

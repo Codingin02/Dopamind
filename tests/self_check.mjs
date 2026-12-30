@@ -116,6 +116,25 @@ const personasJson = JSON.parse(personasRes.content[0].text);
 assert.ok(personasJson.personas.length >= 25, 'MCP list_personas failed');
 
 assert.ok(tools.tools.some((t) => t.name === 'dopamind_create_agent_dialogue'), 'Missing autonomous dialogue tool');
+assert.ok(tools.tools.some((t) => t.name === 'dopamind_update_transcript'), 'Missing voice transcript MCP tool');
+
+// Verify voice guide resource & transcript update tool round-trip
+const voiceGuideRes = await client.readResource({ uri: 'dopamind://guide/voice' });
+assert.ok(voiceGuideRes.contents[0].text.includes('dopamind_update_transcript'), 'Voice guide missing tool ref');
+
+const voiceMsgId = uid('msg_voice');
+db.prepare(`
+  INSERT INTO chat_messages (
+    id, thread_id, sender_type, persona_id, body, media_type, media_url,
+    reactions_json, psych_tag, tick_status, status, deliver_at, delivered_at, created_at
+  ) VALUES (?, 'thread_antigravity', 'user', NULL, '[Suara — menunggu transkrip]', 'audio', '/media/test.webm', '[]', '', 'read', 'delivered', ?, ?, ?)
+`).run(voiceMsgId, Date.now(), Date.now(), Date.now());
+const updTrRes = await client.callTool({
+  name: 'dopamind_update_transcript',
+  arguments: { message_id: voiceMsgId, transcript: 'Hari ini aku agak sombong habis menang' },
+});
+assert.equal(JSON.parse(updTrRes.content[0].text).ok, true, 'MCP update_transcript failed');
+assert.ok(db.prepare('SELECT body FROM chat_messages WHERE id = ?').get(voiceMsgId).body.includes('agak sombong'), 'Transcript not saved');
 
 // Verify psychology canon resource embeds real books
 const guideRes = await client.readResource({ uri: 'dopamind://guide/personas' });

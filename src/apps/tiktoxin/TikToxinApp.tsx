@@ -4,12 +4,14 @@ import {
   MoreHorizontal, Search, Heart, MessageCircle, Bookmark, Share2,
   Repeat2, Play, Pause, Volume2, VolumeX, ChevronUp, ChevronDown,
   PanelLeftClose, PanelLeftOpen, X, Trash2, Eye, AtSign, Smile,
-  Cpu, Camera, Sun, Moon, Subtitles, SlidersHorizontal, Image as ImageIcon,
+  Cpu, Camera, Sun, Moon, Subtitles, SlidersHorizontal, Image as ImageIcon, Mic, LayoutGrid,
 } from 'lucide-react';
 import { api, countdownLabel, formatClock, formatCount, heatColor, heatLabel, timeAgo, uploadMediaFile } from '../../lib/api';
 import type { AppKey, AppStateOverview, ChatMessage, ChatThread, NotificationItem, Persona, Post, PostComment } from '../../lib/types';
 import { Avatar, PersonaTag } from '../../components/Avatar';
 import { MediaPicker, StickerBubble } from '../../components/MediaPickers';
+import { DopamindLogo } from '../../components/DopamindLogo';
+import { VoiceNoteBubble, VoiceRecorderBar, type VoiceNotePayload } from '../../components/VoiceRecorder';
 
 interface TikToxinAppProps {
   posts: Post[];
@@ -35,29 +37,9 @@ function fmtVideoTime(sec: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-/** Iconic TikTok music-note mark (clean chromatic cyan + magenta offset) */
+/** Unified Dopamind brand mark across all apps */
 const TikToxinMark: React.FC<{ collapsed?: boolean }> = ({ collapsed }) => (
-  <div className="flex items-center gap-1.5 select-none">
-    <svg viewBox="0 0 32 32" className="h-[26px] w-[26px] shrink-0" aria-hidden="true">
-      <path
-        d="M21.4 3h-3.6v17.2a3.3 3.3 0 1 1-2.3-3.1V13.4a7 7 0 1 0 6 6.9V11.3c1.6 1.2 3.6 1.9 5.8 1.9V9.6c-3 0-5.4-2.4-5.9-5.3V3Z"
-        fill="#25F4EE"
-        transform="translate(-1.1 -0.6)"
-      />
-      <path
-        d="M21.4 3h-3.6v17.2a3.3 3.3 0 1 1-2.3-3.1V13.4a7 7 0 1 0 6 6.9V11.3c1.6 1.2 3.6 1.9 5.8 1.9V9.6c-3 0-5.4-2.4-5.9-5.3V3Z"
-        fill="#FE2C55"
-        transform="translate(1.1 0.6)"
-      />
-      <path
-        d="M21.4 3h-3.6v17.2a3.3 3.3 0 1 1-2.3-3.1V13.4a7 7 0 1 0 6 6.9V11.3c1.6 1.2 3.6 1.9 5.8 1.9V9.6c-3 0-5.4-2.4-5.9-5.3V3Z"
-        fill="#FFFFFF"
-      />
-    </svg>
-    {!collapsed && (
-      <span className="text-[21px] font-extrabold tracking-[-0.04em] text-white">TikToxin</span>
-    )}
-  </div>
+  <DopamindLogo size="sm" label={collapsed ? undefined : 'TikToxin'} />
 );
 
 /** Minimalist Tako-inspired assistant glyph matching TikTok Tako placement */
@@ -115,6 +97,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
   const [dmMessages, setDmMessages] = useState<ChatMessage[]>([]);
   const [dmDraft, setDmDraft] = useState('');
   const [dmPickerOpen, setDmPickerOpen] = useState(false);
+  const [dmRecording, setDmRecording] = useState(false);
   const [commentPickerOpen, setCommentPickerOpen] = useState(false);
   const dmFileRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -164,6 +147,22 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
     await api(`/api/chats/${activeDmThread.id}/messages`, {
       method: 'POST',
       body: JSON.stringify({ body: `stk:${stickerId}`, media_type: 'sticker' }),
+    });
+    const res = await api<{ messages: ChatMessage[] }>(`/api/chats/${activeDmThread.id}/messages`);
+    setDmMessages(res.messages);
+    onRefreshChats();
+  }
+
+  async function sendTikTokVoice(payload: VoiceNotePayload) {
+    if (!activeDmThread) return;
+    setDmRecording(false);
+    await api(`/api/chats/${activeDmThread.id}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({
+        media_type: 'audio',
+        media_url: payload.url,
+        transcript: payload.transcript,
+      }),
     });
     const res = await api<{ messages: ChatMessage[] }>(`/api/chats/${activeDmThread.id}/messages`);
     setDmMessages(res.messages);
@@ -356,7 +355,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
       >
         {/* Top Logo + Collapse button */}
         <div className={`mb-4 flex items-center ${isCollapsed ? 'justify-center' : 'justify-between px-1'}`}>
-          <button onClick={() => setSection('foryou')}>
+          <button onClick={() => onSwitchApp('hub')} title="Kembali ke Launcher Hub">
             <TikToxinMark collapsed={isCollapsed} />
           </button>
           {!isCollapsed && (
@@ -462,6 +461,12 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
             </button>
             {moreMenuOpen && (
               <div className="absolute bottom-11 left-0 z-40 w-[216px] rounded-2xl border border-white/12 bg-[#1f1f23] p-1.5 shadow-2xl">
+                <button
+                  onClick={() => { setMoreMenuOpen(false); onSwitchApp('hub'); }}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium hover:bg-white/10"
+                >
+                  <LayoutGrid className="h-4 w-4 text-cyan-300" /> Launcher Hub
+                </button>
                 <button
                   onClick={() => { setMoreMenuOpen(false); onSwitchApp('miragram'); }}
                   className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium hover:bg-white/10"
@@ -1281,6 +1286,10 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                         )}
                         {m.media_type === 'sticker' ? (
                           <StickerBubble code={m.body} compact />
+                        ) : m.media_type === 'audio' ? (
+                          <div className={`max-w-[70%] rounded-2xl px-3.5 py-2.5 ${isUser ? 'bg-[#14a2f9] text-white' : 'bg-[#1f1f23] text-white'}`}>
+                            <VoiceNoteBubble url={m.media_url} transcript={m.body} compact />
+                          </div>
                         ) : (
                           <div
                             className={`max-w-[58%] rounded-2xl px-3.5 py-2 text-[14px] leading-snug ${
@@ -1312,48 +1321,66 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                   })}
                 </div>
 
-                {/* Exact 38px flat TikTok Messages composer bar with interactive Emoji & Animated Sticker picker */}
+                {/* TikTok Messages composer bar with Voice Note (id-ID), Emoji & Animated Sticker picker */}
                 <form onSubmit={sendTikTokDm} className="relative px-4 pb-3 pt-1">
-                  {dmPickerOpen && (
-                    <div className="absolute right-4 bottom-12 z-40">
-                      <MediaPicker
-                        platform="tiktoxin"
-                        onEmoji={(em) => setDmDraft((d) => d + em)}
-                        onSticker={sendTikTokSticker}
-                      />
-                    </div>
+                  {dmRecording ? (
+                    <VoiceRecorderBar
+                      accent="pink"
+                      onCancel={() => setDmRecording(false)}
+                      onSend={sendTikTokVoice}
+                    />
+                  ) : (
+                    <>
+                      {dmPickerOpen && (
+                        <div className="absolute right-4 bottom-12 z-40">
+                          <MediaPicker
+                            platform="tiktoxin"
+                            onEmoji={(em) => setDmDraft((d) => d + em)}
+                            onSticker={sendTikTokSticker}
+                          />
+                        </div>
+                      )}
+                      <div className="flex h-[42px] items-center gap-2 rounded-full bg-[#1f1f1f] px-4">
+                        <input
+                          value={dmDraft}
+                          onChange={(e) => setDmDraft(e.target.value)}
+                          placeholder="Send a message..."
+                          className="flex-1 bg-transparent text-[14px] text-white placeholder-white/45 outline-none"
+                        />
+                        <input
+                          ref={dmFileRef}
+                          type="file"
+                          accept="image/*,video/*"
+                          className="hidden"
+                          onChange={(e) => sendTikTokDmMedia(e.target.files?.[0])}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setDmRecording(true)}
+                          className="text-white/75 hover:text-[#fe2c55]"
+                          title="Rekam pesan suara (transkrip otomatis id-ID)"
+                        >
+                          <Mic className="h-[19px] w-[19px]" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => dmFileRef.current?.click()}
+                          className="text-white/75 hover:text-white"
+                          title="Send photo or video"
+                        >
+                          <ImageIcon className="h-[20px] w-[20px]" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDmPickerOpen((v) => !v)}
+                          className={`hover:text-white ${dmPickerOpen ? 'text-[#fe2c55]' : 'text-white/75'}`}
+                          title="Emoji & Animated Stickers"
+                        >
+                          <Smile className="h-[20px] w-[20px]" />
+                        </button>
+                      </div>
+                    </>
                   )}
-                  <div className="flex h-[42px] items-center gap-2 rounded-full bg-[#1f1f1f] px-4">
-                    <input
-                      value={dmDraft}
-                      onChange={(e) => setDmDraft(e.target.value)}
-                      placeholder="Send a message..."
-                      className="flex-1 bg-transparent text-[14px] text-white placeholder-white/45 outline-none"
-                    />
-                    <input
-                      ref={dmFileRef}
-                      type="file"
-                      accept="image/*,video/*"
-                      className="hidden"
-                      onChange={(e) => sendTikTokDmMedia(e.target.files?.[0])}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => dmFileRef.current?.click()}
-                      className="text-white/75 hover:text-white"
-                      title="Send photo or video"
-                    >
-                      <ImageIcon className="h-[20px] w-[20px]" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDmPickerOpen((v) => !v)}
-                      className={`hover:text-white ${dmPickerOpen ? 'text-[#fe2c55]' : 'text-white/75'}`}
-                      title="Emoji & Animated Stickers"
-                    >
-                      <Smile className="h-[20px] w-[20px]" />
-                    </button>
-                  </div>
                 </form>
               </>
             ) : null}

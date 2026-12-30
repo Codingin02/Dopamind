@@ -3,12 +3,14 @@ import {
   Home, Clapperboard, Send, Search, Heart, PlusSquare, Menu,
   MessageCircle, Bookmark, Repeat2, MoreHorizontal, Trash2,
   ChevronLeft, ChevronRight, ChevronDown, SquarePen, X, Eye, Smile, Grid, Cpu, Sun, Moon,
-  SlidersHorizontal, Info, Phone, Video, Mic, Image as ImageIcon, Sticker,
+  SlidersHorizontal, Info, Phone, Video, Mic, Image as ImageIcon, Sticker, LayoutGrid,
 } from 'lucide-react';
 import { api, countdownLabel, formatClock, formatCount, heatColor, heatLabel, timeAgo, uploadMediaFile } from '../../lib/api';
 import type { AppKey, AppStateOverview, ChatMessage, ChatThread, NotificationItem, Persona, Post, Story } from '../../lib/types';
 import { Avatar, PersonaTag } from '../../components/Avatar';
 import { MediaPicker, StickerBubble } from '../../components/MediaPickers';
+import { DopamindLogo } from '../../components/DopamindLogo';
+import { VoiceNoteBubble, VoiceRecorderBar, type VoiceNotePayload } from '../../components/VoiceRecorder';
 
 interface MiragramAppProps {
   posts: Post[];
@@ -30,14 +32,8 @@ interface MiragramAppProps {
 
 type Section = 'home' | 'messages' | 'profile';
 
-/** Iconic rounded-square camera glyph matching 2026 Instagram narrow rail */
-const MiragramGlyph: React.FC<{ color?: string }> = ({ color = 'currentColor' }) => (
-  <svg viewBox="0 0 24 24" className="h-[24px] w-[24px]" fill="none" stroke={color} strokeWidth="2">
-    <rect x="2.5" y="2.5" width="19" height="19" rx="5.5" />
-    <circle cx="12" cy="12" r="4.2" />
-    <circle cx="17.5" cy="6.5" r="1.2" fill={color} stroke="none" />
-  </svg>
-);
+/** Unified Dopamind brand mark across all apps */
+const MiragramGlyph: React.FC = () => <DopamindLogo size="sm" />;
 
 export const MiragramApp: React.FC<MiragramAppProps> = ({
   posts,
@@ -80,6 +76,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
   const [dmMessages, setDmMessages] = useState<ChatMessage[]>([]);
   const [dmDraft, setDmDraft] = useState('');
   const [dmPickerOpen, setDmPickerOpen] = useState(false);
+  const [dmRecording, setDmRecording] = useState(false);
   const [modalEmojiOpen, setModalEmojiOpen] = useState(false);
   const dmFileRef = React.useRef<HTMLInputElement>(null);
 
@@ -89,6 +86,22 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
     await api(`/api/chats/${activeDmThread.id}/messages`, {
       method: 'POST',
       body: JSON.stringify({ body: `stk:${stickerId}`, media_type: 'sticker' }),
+    });
+    const res = await api<{ messages: ChatMessage[] }>(`/api/chats/${activeDmThread.id}/messages`);
+    setDmMessages(res.messages);
+    onRefreshChats();
+  }
+
+  async function sendDmVoice(payload: VoiceNotePayload) {
+    if (!activeDmThread) return;
+    setDmRecording(false);
+    await api(`/api/chats/${activeDmThread.id}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({
+        media_type: 'audio',
+        media_url: payload.url,
+        transcript: payload.transcript,
+      }),
     });
     const res = await api<{ messages: ChatMessage[] }>(`/api/chats/${activeDmThread.id}/messages`);
     setDmMessages(res.messages);
@@ -232,11 +245,11 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
     <div className="relative flex h-screen w-screen overflow-hidden" style={bgStyle}>
       {/* Exact 72px Narrow Icon-Only Left Nav Rail (zero vertical border line!) */}
       <aside className="relative z-20 flex w-[72px] shrink-0 flex-col items-center justify-between py-6">
-        {/* Top IG-style Miragram Glyph */}
+        {/* Unified Dopamind Logo -> Launcher Hub */}
         <button
-          onClick={() => { setSection('home'); setSearchOpen(false); setNotifOpen(false); }}
+          onClick={() => onSwitchApp('hub')}
           className="flex h-[48px] w-[48px] items-center justify-center rounded-xl transition hover:bg-white/[0.08]"
-          title="Miragram"
+          title="Kembali ke Launcher Hub"
         >
           <MiragramGlyph />
         </button>
@@ -392,6 +405,12 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                 Switch appearance
               </button>
               <div className="my-1 h-px" style={{ backgroundColor: 'var(--ig-separator)' }} />
+              <button
+                onClick={() => { setMoreOpen(false); onSwitchApp('hub'); }}
+                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-medium hover:bg-white/[0.06]"
+              >
+                <LayoutGrid className="h-4 w-4" /> Launcher Hub
+              </button>
               <button
                 onClick={() => { setMoreOpen(false); onSwitchApp('tiktoxin'); }}
                 className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-medium hover:bg-white/[0.06]"
@@ -999,6 +1018,16 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                         )}
                         {m.media_type === 'sticker' ? (
                           <StickerBubble code={m.body} compact />
+                        ) : m.media_type === 'audio' ? (
+                          <div
+                            className="max-w-[70%] rounded-2xl px-3.5 py-2.5"
+                            style={{
+                              backgroundColor: isUser ? '#4a5df9' : 'var(--ig-secondary-background)',
+                              color: isUser ? '#ffffff' : 'var(--ig-primary-text)',
+                            }}
+                          >
+                            <VoiceNoteBubble url={m.media_url} transcript={m.body} compact />
+                          </div>
                         ) : (
                           <div
                             className="max-w-[58%] rounded-2xl px-3.5 py-2 text-[14px] leading-snug"
@@ -1024,55 +1053,65 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                   })}
                 </div>
 
-                {/* Exact 44px Instagram DM composer pill with Emoji & Animated Sticker picker */}
+                {/* Instagram DM composer pill with Voice Note (id-ID), Emoji & Animated Sticker picker */}
                 <form onSubmit={sendDm} className="relative px-7 pb-4 pt-2">
-                  {dmPickerOpen && (
-                    <div className="absolute bottom-16 left-7 z-40">
-                      <MediaPicker
-                        platform="miragram"
-                        onEmoji={(em) => setDmDraft((d) => d + em)}
-                        onSticker={sendDmSticker}
-                      />
-                    </div>
-                  )}
-                  <div
-                    className="flex h-[44px] items-center gap-3 rounded-full border px-4"
-                    style={{ borderColor: 'var(--ig-stroke)' }}
-                  >
-                    <button type="button" onClick={() => setDmPickerOpen((v) => !v)} className={`hover:opacity-100 ${dmPickerOpen ? 'text-[#708dff]' : 'opacity-85'}`} title="Emoji & Stiker">
-                      <Smile className="h-[22px] w-[22px]" strokeWidth={1.8} />
-                    </button>
-                    <input
-                      value={dmDraft}
-                      onChange={(e) => setDmDraft(e.target.value)}
-                      placeholder="Message..."
-                      className="flex-1 bg-transparent text-[15px] outline-none placeholder-[#8e8e8e]"
+                  {dmRecording ? (
+                    <VoiceRecorderBar
+                      accent="indigo"
+                      onCancel={() => setDmRecording(false)}
+                      onSend={sendDmVoice}
                     />
-                    <input
-                      ref={dmFileRef}
-                      type="file"
-                      accept="image/*,video/*"
-                      className="hidden"
-                      onChange={(e) => sendDmMedia(e.target.files?.[0])}
-                    />
-                    {dmDraft.trim() ? (
-                      <button type="submit" className="text-[14px] font-semibold" style={{ color: 'var(--ig-link)' }}>
-                        Send
-                      </button>
-                    ) : (
-                      <div className="flex items-center gap-4 opacity-85">
-                        <button type="button" className="hover:opacity-100" title="Voice clip">
-                          <Mic className="h-[21px] w-[21px]" strokeWidth={1.8} />
+                  ) : (
+                    <>
+                      {dmPickerOpen && (
+                        <div className="absolute bottom-16 left-7 z-40">
+                          <MediaPicker
+                            platform="miragram"
+                            onEmoji={(em) => setDmDraft((d) => d + em)}
+                            onSticker={sendDmSticker}
+                          />
+                        </div>
+                      )}
+                      <div
+                        className="flex h-[44px] items-center gap-3 rounded-full border px-4"
+                        style={{ borderColor: 'var(--ig-stroke)' }}
+                      >
+                        <button type="button" onClick={() => setDmPickerOpen((v) => !v)} className={`hover:opacity-100 ${dmPickerOpen ? 'text-[#708dff]' : 'opacity-85'}`} title="Emoji & Stiker">
+                          <Smile className="h-[22px] w-[22px]" strokeWidth={1.8} />
                         </button>
-                        <button type="button" onClick={() => dmFileRef.current?.click()} className="hover:opacity-100" title="Add photo or video">
-                          <ImageIcon className="h-[21px] w-[21px]" strokeWidth={1.8} />
-                        </button>
-                        <button type="button" onClick={() => setDmPickerOpen((v) => !v)} className="hover:opacity-100" title="Animated Stickers">
-                          <Sticker className="h-[21px] w-[21px]" strokeWidth={1.8} />
-                        </button>
+                        <input
+                          value={dmDraft}
+                          onChange={(e) => setDmDraft(e.target.value)}
+                          placeholder="Message..."
+                          className="flex-1 bg-transparent text-[15px] outline-none placeholder-[#8e8e8e]"
+                        />
+                        <input
+                          ref={dmFileRef}
+                          type="file"
+                          accept="image/*,video/*"
+                          className="hidden"
+                          onChange={(e) => sendDmMedia(e.target.files?.[0])}
+                        />
+                        {dmDraft.trim() ? (
+                          <button type="submit" className="text-[14px] font-semibold" style={{ color: 'var(--ig-link)' }}>
+                            Send
+                          </button>
+                        ) : (
+                          <div className="flex items-center gap-4 opacity-85">
+                            <button type="button" onClick={() => setDmRecording(true)} className="hover:opacity-100 hover:text-[#708dff]" title="Rekam pesan suara (transkrip otomatis id-ID)">
+                              <Mic className="h-[21px] w-[21px]" strokeWidth={1.8} />
+                            </button>
+                            <button type="button" onClick={() => dmFileRef.current?.click()} className="hover:opacity-100" title="Add photo or video">
+                              <ImageIcon className="h-[21px] w-[21px]" strokeWidth={1.8} />
+                            </button>
+                            <button type="button" onClick={() => setDmPickerOpen((v) => !v)} className="hover:opacity-100" title="Animated Stickers">
+                              <Sticker className="h-[21px] w-[21px]" strokeWidth={1.8} />
+                            </button>
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
+                    </>
+                  )}
                 </form>
               </>
             ) : (
