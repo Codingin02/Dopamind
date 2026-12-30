@@ -127,7 +127,7 @@ export const MediaPicker: React.FC<MediaPickerProps> = ({ platform, onEmoji, onS
         <button
           type="button"
           onClick={() => setTab('emoji')}
-          className={`flex-1 border-b-2 py-2.5 transition ${tab === 'emoji' ? skin.active : `border-transparent ${skin.muted}`}`}
+          className={`flex-1 border-b-2 py-2.5 ${tab === 'emoji' ? skin.active : `border-transparent ${skin.muted}`}`}
         >
           Emoji
         </button>
@@ -135,7 +135,7 @@ export const MediaPicker: React.FC<MediaPickerProps> = ({ platform, onEmoji, onS
           <button
             type="button"
             onClick={() => setTab('sticker')}
-            className={`flex-1 border-b-2 py-2.5 transition ${tab === 'sticker' ? skin.active : `border-transparent ${skin.muted}`}`}
+            className={`flex-1 border-b-2 py-2.5 ${tab === 'sticker' ? skin.active : `border-transparent ${skin.muted}`}`}
           >
             Stiker Gerak
           </button>

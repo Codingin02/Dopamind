@@ -516,18 +516,20 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                       <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">Jam Aktif Menulis (00–23 WIB)</h3>
                       <span className="text-[10px] text-rose-300">merah = rawan impuls malam</span>
                     </div>
-                    <div className="flex h-[92px] items-end gap-1 pt-2">
+                    <div className="flex h-[108px] items-end gap-1 pt-2">
                       {analytics.evaluation.word_stats.hour_histogram.map((h) => {
                         const maxH = Math.max(1, ...analytics.evaluation!.word_stats.hour_histogram.map((x) => x.count));
-                        const pct = Math.max(h.count > 0 ? 18 : 4, Math.round((h.count / maxH) * 100));
+                        const pct = h.count > 0 ? Math.max(20, Math.round((h.count / maxH) * 100)) : 5;
                         const isLate = h.hour >= 23 || h.hour < 5;
                         return (
-                          <div key={h.hour} className="flex flex-1 flex-col items-center gap-1" title={`${String(h.hour).padStart(2, '0')}:00 — ${h.count} tulisan`}>
+                          <div key={h.hour} className="flex h-full flex-1 flex-col items-center justify-end gap-1" title={`${String(h.hour).padStart(2, '0')}:00 — ${h.count} tulisan`}>
                             <div
-                              className={`w-full rounded-t-sm ${isLate ? 'bg-rose-400/80' : 'bg-cyan-400/75'}`}
-                              style={{ height: `${pct}%`, opacity: h.count > 0 ? 1 : 0.2 }}
+                              className={`w-full rounded-t-sm ${isLate ? 'bg-rose-400' : 'bg-cyan-400'}`}
+                              style={{ height: `${pct}%`, opacity: h.count > 0 ? 0.95 : 0.18 }}
                             />
-                            {h.hour % 6 === 0 && <span className="text-[8px] text-zinc-500">{String(h.hour).padStart(2, '0')}</span>}
+                            <span className="h-[10px] text-[8px] leading-none text-zinc-500">
+                              {h.hour % 6 === 0 ? String(h.hour).padStart(2, '0') : ''}
+                            </span>
                           </div>
                         );
                       })}
@@ -688,10 +690,10 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
 
               {/* Optional autonomous LLM bridge (including OmniRoute!) */}
               <div className={`rounded-xl border p-4 space-y-3 ${isDark ? 'border-white/10 bg-white/[0.02]' : 'border-zinc-200'}`}>
-                <div className="flex items-center justify-between">
-                  <div>
+                <div className="flex items-start justify-between gap-4">
+                  <div className="min-w-0">
                     <p className="text-xs font-bold">Bridge LLM Otonom & OmniRoute (Opsional — Nonaktif Default)</p>
-                    <p className="text-[11px] text-zinc-400">
+                    <p className="mt-0.5 text-[11px] text-zinc-400 leading-relaxed">
                       Default memakai MCP Antigravity tanpa API key. Bisa dihubungkan ke <strong>OmniRoute</strong> lokal (<code>http://127.0.0.1:20128/v1</code>), Gemini, OpenAI-compatible, atau Ollama.
                     </p>
                   </div>
@@ -699,7 +701,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                     type="checkbox"
                     checked={Boolean(llmForm.enabled)}
                     onChange={(e) => setLlmForm({ ...llmForm, enabled: e.target.checked })}
-                    className="h-4 w-4 accent-cyan-400"
+                    className="mt-1 h-4 w-4 shrink-0 accent-cyan-400"
                   />
                 </div>
                 <div className="grid gap-2.5 sm:grid-cols-2">

@@ -403,10 +403,11 @@ export function computeUserEvaluation(db) {
   const rightExamples = [];
 
   for (const t of telRows) {
-    const hasWrong = t.patterns.some((p) => WRONG_PATTERNS.has(p)) || t.ego_heat >= 62;
-    const hasRight = t.patterns.some((p) => RIGHT_PATTERNS.has(p)) || t.ego_heat <= 42;
+    const isGenuine = t.patterns.includes('genuine_reflection') && t.ego_heat < 60;
+    const hasWrong = !isGenuine && (t.patterns.some((p) => WRONG_PATTERNS.has(p)) || t.ego_heat >= 62);
+    const hasRight = isGenuine || t.patterns.some((p) => RIGHT_PATTERNS.has(p)) || t.ego_heat <= 42;
     for (const p of t.patterns) {
-      if (WRONG_PATTERNS.has(p)) wrongMap[p] = (wrongMap[p] || 0) + 1;
+      if (!isGenuine && WRONG_PATTERNS.has(p)) wrongMap[p] = (wrongMap[p] || 0) + 1;
       if (RIGHT_PATTERNS.has(p)) rightMap[p] = (rightMap[p] || 0) + 1;
     }
     if (hasWrong && t.reflection_summary) {
