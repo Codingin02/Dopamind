@@ -3,9 +3,9 @@ import {
   Home, Clapperboard, Send, Search, Heart, PlusSquare, Menu,
   MessageCircle, Bookmark, Repeat2, MoreHorizontal, Trash2,
   ChevronLeft, ChevronRight, ChevronDown, SquarePen, X, Eye, Smile, Grid, Cpu, Sun, Moon,
-  SlidersHorizontal, Info,
+  SlidersHorizontal, Info, Phone, Video, Mic, Image as ImageIcon, Sticker,
 } from 'lucide-react';
-import { api, countdownLabel, formatCount, heatColor, heatLabel, timeAgo } from '../../lib/api';
+import { api, countdownLabel, formatClock, formatCount, heatColor, heatLabel, timeAgo, uploadMediaFile } from '../../lib/api';
 import type { AppKey, AppStateOverview, ChatMessage, ChatThread, NotificationItem, Persona, Post, Story } from '../../lib/types';
 import { Avatar, PersonaTag } from '../../components/Avatar';
 
@@ -77,6 +77,20 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
   const [dmSearch, setDmSearch] = useState('');
   const [dmMessages, setDmMessages] = useState<ChatMessage[]>([]);
   const [dmDraft, setDmDraft] = useState('');
+  const dmFileRef = React.useRef<HTMLInputElement>(null);
+
+  async function sendDmMedia(file?: File) {
+    if (!file || !activeDmThread) return;
+    const up = await uploadMediaFile(file);
+    await api(`/api/chats/${activeDmThread.id}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({ body: dmDraft.trim() || up.original_name, media_url: up.url, media_type: up.media_type }),
+    });
+    setDmDraft('');
+    const res = await api<{ messages: ChatMessage[] }>(`/api/chats/${activeDmThread.id}/messages`);
+    setDmMessages(res.messages);
+    onRefreshChats();
+  }
 
   const activeDmThread = useMemo(
     () => (dmThreadId ? threads.find((t) => t.id === dmThreadId) || null : null),
@@ -912,24 +926,54 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
             {activeDmThread ? (
               <>
                 <header
-                  className="flex h-[74px] shrink-0 items-center justify-between border-b px-5"
+                  className="flex h-[77px] shrink-0 items-center justify-between border-b px-5"
                   style={{ borderColor: 'var(--ig-separator)' }}
                 >
                   <div className="flex items-center gap-3">
-                    <Avatar initials={activeDmThread.initials} gradient={activeDmThread.avatar_gradient} size="sm" className="!h-[42px] !w-[42px]" />
+                    <Avatar initials={activeDmThread.initials} gradient={activeDmThread.avatar_gradient} size="sm" className="!h-[44px] !w-[44px]" />
                     <div className="leading-tight">
                       <p className="text-[15px] font-semibold">{activeDmThread.title}</p>
                       <p className="text-[12px]" style={{ color: 'var(--ig-secondary-text)' }}>
-                        {activeDmThread.typing_persona ? 'Typing...' : 'Active now'}
+                        {activeDmThread.typing_persona ? 'Typing...' : activeDmThread.persona?.handle || 'Active now'}
                       </p>
                     </div>
                   </div>
-                  <button onClick={() => onSwitchApp('chatarsis')} className="rounded-full p-2 hover:bg-white/[0.08]" title="Open in Chatarsis">
-                    <Info className="h-5 w-5" />
-                  </button>
+                  <div className="flex items-center gap-4">
+                    <button className="opacity-85 hover:opacity-100" title="Audio call">
+                      <Phone className="h-[22px] w-[22px]" strokeWidth={1.8} />
+                    </button>
+                    <button className="opacity-85 hover:opacity-100" title="Video call">
+                      <Video className="h-[24px] w-[24px]" strokeWidth={1.8} />
+                    </button>
+                    <button onClick={() => onSwitchApp('chatarsis')} className="opacity-85 hover:opacity-100" title="Conversation info">
+                      <Info className="h-[22px] w-[22px]" strokeWidth={1.8} />
+                    </button>
+                  </div>
                 </header>
 
-                <div className="flex-1 overflow-y-auto px-5 py-5 space-y-2">
+                <div className="flex-1 overflow-y-auto px-5 py-5 space-y-2.5">
+                  {/* Centered Profile Intro Card matching step_84_shot_1.png */}
+                  <div className="flex flex-col items-center gap-2 pt-4 pb-8 text-center">
+                    <Avatar initials={activeDmThread.initials} gradient={activeDmThread.avatar_gradient} size="xl" className="!h-[96px] !w-[96px] !text-2xl" />
+                    <p className="mt-1 text-[18px] font-bold">{activeDmThread.title}</p>
+                    <p className="text-[13px]" style={{ color: 'var(--ig-secondary-text)' }}>
+                      {activeDmThread.persona?.handle || 'grup'} · Miragram
+                    </p>
+                    <button
+                      onClick={() => setSection('profile')}
+                      className="mt-2 h-[32px] rounded-[8px] px-4 text-[13px] font-semibold transition hover:brightness-110"
+                      style={{ backgroundColor: 'var(--ig-secondary-background)' }}
+                    >
+                      View profile
+                    </button>
+                  </div>
+
+                  {dmMessages.length > 0 && (
+                    <p className="py-1 text-center text-[11px]" style={{ color: 'var(--ig-secondary-text)' }}>
+                      {formatClock(dmMessages[0].created_at)}
+                    </p>
+                  )}
+
                   {dmMessages.map((m) => {
                     const isUser = m.sender_type === 'user';
                     return (
@@ -938,7 +982,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                           <Avatar initials={m.persona.initials} gradient={m.persona.avatar_gradient} size="xs" className="!h-7 !w-7 !text-[9px]" />
                         )}
                         <div
-                          className="max-w-[58%] rounded-[18px] px-3 py-2 text-[14px] leading-snug"
+                          className="max-w-[58%] rounded-[18px] px-3 py-[7.5px] text-[14px] leading-snug"
                           style={{
                             backgroundColor: isUser ? '#4a5df9' : 'var(--ig-secondary-background)',
                             color: isUser ? '#ffffff' : 'var(--ig-primary-text)',
@@ -947,6 +991,12 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                           {!isUser && activeDmThread.kind === 'group' && m.persona && (
                             <p className="mb-0.5 text-[11px] font-semibold opacity-70">{m.persona.display_name}</p>
                           )}
+                          {m.media_url && m.media_type === 'image' && (
+                            <img src={m.media_url} alt="" className="mb-1.5 max-h-[260px] max-w-full rounded-xl object-contain" />
+                          )}
+                          {m.media_url && m.media_type === 'video' && (
+                            <video src={m.media_url} controls className="mb-1.5 max-h-[260px] max-w-full rounded-xl" />
+                          )}
                           <p className="whitespace-pre-wrap">{m.body}</p>
                         </div>
                       </div>
@@ -954,22 +1004,44 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                   })}
                 </div>
 
-                <form onSubmit={sendDm} className="px-5 py-4">
+                {/* Exact 44px Instagram DM composer pill matching step_84_shot_1.png */}
+                <form onSubmit={sendDm} className="px-7 pb-4 pt-2">
                   <div
-                    className="flex h-[44px] items-center gap-3 rounded-full border px-4"
-                    style={{ borderColor: 'var(--ig-separator)' }}
+                    className="flex h-[44px] items-center gap-3 rounded-[22px] border px-4"
+                    style={{ borderColor: 'var(--ig-stroke)' }}
                   >
-                    <Smile className="h-5 w-5 opacity-75" />
+                    <button type="button" onClick={() => setDmDraft((d) => d + '🙂')} className="opacity-85 hover:opacity-100">
+                      <Smile className="h-[22px] w-[22px]" strokeWidth={1.8} />
+                    </button>
                     <input
                       value={dmDraft}
                       onChange={(e) => setDmDraft(e.target.value)}
                       placeholder="Message..."
-                      className="flex-1 bg-transparent text-[14px] outline-none placeholder-[#8e8e8e]"
+                      className="flex-1 bg-transparent text-[15px] outline-none placeholder-[#8e8e8e]"
                     />
-                    {dmDraft.trim() && (
+                    <input
+                      ref={dmFileRef}
+                      type="file"
+                      accept="image/*,video/*"
+                      className="hidden"
+                      onChange={(e) => sendDmMedia(e.target.files?.[0])}
+                    />
+                    {dmDraft.trim() ? (
                       <button type="submit" className="text-[14px] font-semibold" style={{ color: 'var(--ig-link)' }}>
                         Send
                       </button>
+                    ) : (
+                      <div className="flex items-center gap-4 opacity-85">
+                        <button type="button" className="hover:opacity-100" title="Voice clip">
+                          <Mic className="h-[21px] w-[21px]" strokeWidth={1.8} />
+                        </button>
+                        <button type="button" onClick={() => dmFileRef.current?.click()} className="hover:opacity-100" title="Add photo or video">
+                          <ImageIcon className="h-[21px] w-[21px]" strokeWidth={1.8} />
+                        </button>
+                        <button type="button" onClick={() => setDmDraft((d) => d + '✨')} className="hover:opacity-100" title="Sticker">
+                          <Sticker className="h-[21px] w-[21px]" strokeWidth={1.8} />
+                        </button>
+                      </div>
                     )}
                   </div>
                 </form>

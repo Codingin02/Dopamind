@@ -152,8 +152,10 @@ export const App: React.FC = () => {
           posts={tiktoxinPosts}
           state={state}
           personas={personas}
+          threads={threads}
           notifications={notifications}
           onRefreshPosts={() => { refreshPosts(); refreshBootstrap(); }}
+          onRefreshChats={() => { refreshChats(); refreshBootstrap(); }}
           onOpenUpload={(app) => { setUploadApp(app); setUploadOpen(true); }}
           onSharePost={(p) => setSharePost(p)}
           onSwitchApp={setActiveApp}

@@ -4,18 +4,20 @@ import {
   MoreHorizontal, Search, Heart, MessageCircle, Bookmark, Share2,
   Repeat2, Play, Pause, Volume2, VolumeX, ChevronUp, ChevronDown,
   PanelLeftClose, PanelLeftOpen, X, Trash2, Eye, AtSign, Smile,
-  Cpu, Camera, Sun, Moon, Subtitles, SlidersHorizontal,
+  Cpu, Camera, Sun, Moon, Subtitles, SlidersHorizontal, Image as ImageIcon,
 } from 'lucide-react';
-import { api, countdownLabel, formatCount, heatColor, heatLabel, timeAgo } from '../../lib/api';
-import type { AppKey, AppStateOverview, NotificationItem, Persona, Post, PostComment } from '../../lib/types';
+import { api, countdownLabel, formatClock, formatCount, heatColor, heatLabel, timeAgo, uploadMediaFile } from '../../lib/api';
+import type { AppKey, AppStateOverview, ChatMessage, ChatThread, NotificationItem, Persona, Post, PostComment } from '../../lib/types';
 import { Avatar, PersonaTag } from '../../components/Avatar';
 
 interface TikToxinAppProps {
   posts: Post[];
   state: AppStateOverview;
   personas: Persona[];
+  threads: ChatThread[];
   notifications: NotificationItem[];
   onRefreshPosts: () => void;
+  onRefreshChats: () => void;
   onOpenUpload: (app: 'tiktoxin' | 'miragram') => void;
   onSharePost: (post: Post) => void;
   onSwitchApp: (app: AppKey) => void;
@@ -23,7 +25,7 @@ interface TikToxinAppProps {
   onReadAllNotifs: () => void;
 }
 
-type Section = 'foryou' | 'explore' | 'following' | 'friends' | 'activity' | 'profile';
+type Section = 'foryou' | 'explore' | 'following' | 'friends' | 'messages' | 'activity' | 'profile';
 
 function fmtVideoTime(sec: number): string {
   if (!Number.isFinite(sec) || sec < 0) return '00:00';
@@ -73,8 +75,10 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
   posts,
   state,
   personas,
+  threads,
   notifications,
   onRefreshPosts,
+  onRefreshChats,
   onOpenUpload,
   onSharePost,
   onSwitchApp,
@@ -105,7 +109,50 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
   const [profileTab, setProfileTab] = useState<'posts' | 'reposted' | 'saved' | 'liked'>('posts');
   const [domainFilter, setDomainFilter] = useState('all');
   const [followedSet, setFollowedSet] = useState<Record<string, boolean>>({});
+  const [dmThreadId, setDmThreadId] = useState<string | null>(null);
+  const [dmMessages, setDmMessages] = useState<ChatMessage[]>([]);
+  const [dmDraft, setDmDraft] = useState('');
+  const dmFileRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+
+  const activeDmThread = useMemo(
+    () => threads.find((t) => t.id === dmThreadId) || threads[0] || null,
+    [threads, dmThreadId]
+  );
+
+  useEffect(() => {
+    if (section !== 'messages' || !activeDmThread?.id) return;
+    api<{ messages: ChatMessage[] }>(`/api/chats/${activeDmThread.id}/messages`)
+      .then((res) => setDmMessages(res.messages))
+      .catch(() => {});
+  }, [section, activeDmThread?.id, threads]);
+
+  async function sendTikTokDm(e?: React.FormEvent) {
+    e?.preventDefault();
+    if (!activeDmThread || !dmDraft.trim()) return;
+    const body = dmDraft.trim();
+    setDmDraft('');
+    await api(`/api/chats/${activeDmThread.id}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({ body }),
+    });
+    const res = await api<{ messages: ChatMessage[] }>(`/api/chats/${activeDmThread.id}/messages`);
+    setDmMessages(res.messages);
+    onRefreshChats();
+  }
+
+  async function sendTikTokDmMedia(file?: File) {
+    if (!file || !activeDmThread) return;
+    const up = await uploadMediaFile(file);
+    await api(`/api/chats/${activeDmThread.id}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({ body: dmDraft.trim() || up.original_name, media_url: up.url, media_type: up.media_type }),
+    });
+    setDmDraft('');
+    const res = await api<{ messages: ChatMessage[] }>(`/api/chats/${activeDmThread.id}/messages`);
+    setDmMessages(res.messages);
+    onRefreshChats();
+  }
 
   const filteredPosts = useMemo(() => {
     let list = [...posts];
@@ -281,20 +328,22 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
   const ttUnread = notifications.filter((n) => n.app === 'tiktoxin' && !n.read).length;
   const pct = duration > 0 ? (curTime / duration) * 100 : 0;
 
+  const isCollapsed = collapsed || section === 'messages';
+
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-black text-white">
-      {/* Left Sidebar — Exact 2026 TikTok Web (240px pure black, zero right border) */}
+      {/* Left Sidebar — 240px pure black (auto-collapses to 72px icon rail with 1px border on Messages just like real TikTok!) */}
       <aside
         className={`relative flex shrink-0 flex-col bg-black transition-[width] duration-200 ${
-          collapsed ? 'w-[72px] px-2' : 'w-[240px] px-4'
+          isCollapsed ? 'w-[72px] border-r border-white/[0.12] px-2' : 'w-[240px] px-4'
         } pt-5 pb-3`}
       >
         {/* Top Logo + Collapse button */}
-        <div className={`mb-4 flex items-center ${collapsed ? 'justify-center' : 'justify-between px-1'}`}>
+        <div className={`mb-4 flex items-center ${isCollapsed ? 'justify-center' : 'justify-between px-1'}`}>
           <button onClick={() => setSection('foryou')}>
-            <TikToxinMark collapsed={collapsed} />
+            <TikToxinMark collapsed={isCollapsed} />
           </button>
-          {!collapsed && (
+          {!isCollapsed && (
             <button
               onClick={() => setCollapsed(true)}
               className="rounded-md p-1 text-white/55 hover:bg-white/10 hover:text-white"
@@ -304,7 +353,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
             </button>
           )}
         </div>
-        {collapsed && (
+        {isCollapsed && section !== 'messages' && (
           <button
             onClick={() => setCollapsed(false)}
             className="mx-auto mb-3 rounded-md p-1.5 text-white/55 hover:bg-white/10 hover:text-white"
@@ -315,7 +364,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
         )}
 
         {/* Search Pill (40px height, rounded-full, rgba(255,255,255,0.12)) */}
-        {!collapsed ? (
+        {!isCollapsed ? (
           <div className="relative mb-3">
             <Search className="pointer-events-none absolute top-[12px] left-3.5 h-4 w-4 text-white/50" />
             <input
@@ -341,7 +390,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
             { id: 'explore', label: 'Explore', icon: Compass },
             { id: 'following', label: 'Following', icon: UserCheck },
             { id: 'friends', label: 'Friends', icon: Users },
-            { id: 'messages', label: 'Messages', icon: Send, badge: state.counts.unread_chats, action: () => onSwitchApp('chatarsis') },
+            { id: 'messages', label: 'Messages', icon: Send, filled: true, badge: state.counts.unread_chats },
             {
               id: 'activity',
               label: 'Activity',
@@ -361,7 +410,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
               <button
                 key={item.id}
                 onClick={() => (item.action ? item.action() : setSection(item.id as Section))}
-                className={`flex h-[40px] w-full items-center ${collapsed ? 'justify-center px-0' : 'gap-3 px-2.5'} rounded-lg text-[15px] font-semibold transition ${
+                className={`flex h-[40px] w-full items-center ${isCollapsed ? 'justify-center px-0' : 'gap-3 px-2.5'} rounded-lg text-[15px] font-semibold transition ${
                   active
                     ? 'bg-white/[0.08] text-[#fe2c55]'
                     : 'text-white/92 hover:bg-white/[0.06]'
@@ -380,7 +429,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                     </span>
                   ) : null}
                 </span>
-                {!collapsed && <span className="truncate">{item.label}</span>}
+                {!isCollapsed && <span className="truncate">{item.label}</span>}
               </button>
             );
           })}
@@ -389,11 +438,11 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
           <div className="relative">
             <button
               onClick={() => setMoreMenuOpen((v) => !v)}
-              className={`flex h-[40px] w-full items-center ${collapsed ? 'justify-center px-0' : 'gap-3 px-2.5'} rounded-lg text-[15px] font-semibold text-white/92 transition hover:bg-white/[0.06]`}
+              className={`flex h-[40px] w-full items-center ${isCollapsed ? 'justify-center px-0' : 'gap-3 px-2.5'} rounded-lg text-[15px] font-semibold text-white/92 transition hover:bg-white/[0.06]`}
               title="More"
             >
               <MoreHorizontal className="h-[21px] w-[21px] shrink-0" />
-              {!collapsed && <span>More</span>}
+              {!isCollapsed && <span>More</span>}
             </button>
             {moreMenuOpen && (
               <div className="absolute bottom-11 left-0 z-40 w-[216px] rounded-xl border border-white/12 bg-[#1f1f23] p-1.5 shadow-2xl">
@@ -428,7 +477,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
         </nav>
 
         {/* Hairline + Following accounts (matches real TikTok Web) */}
-        {!collapsed && (
+        {!isCollapsed && (
           <>
             <div className="my-3 h-px bg-white/[0.12]" />
             <div className="min-h-0 flex-1 overflow-y-auto no-scrollbar">
@@ -1116,6 +1165,138 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                 </div>
               </button>
             ))}
+          </div>
+        </main>
+      )}
+
+      {/* Native 2026 TikTok Messages View — Exact 1:1 clone of step_80_shot_1.png (72px rail | 319px list | #000000 chat | #14A2F9 bubbles!) */}
+      {section === 'messages' && (
+        <main className="flex min-w-0 flex-1 overflow-hidden bg-black">
+          {/* 319px Thread List Column */}
+          <aside className="flex w-[319px] shrink-0 flex-col border-r border-white/[0.12] bg-black px-2 pt-4">
+            <h2 className="mb-3 px-3 text-[20px] font-bold">Messages</h2>
+            <div className="flex-1 overflow-y-auto space-y-1">
+              {threads.map((t) => {
+                const active = activeDmThread?.id === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    onClick={() => setDmThreadId(t.id)}
+                    className={`flex h-[64px] w-full items-center gap-3 rounded-[8px] px-3 text-left transition ${
+                      active ? 'bg-white/[0.09]' : 'hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    <Avatar initials={t.initials} gradient={t.avatar_gradient} size="md" className="!h-[46px] !w-[46px] !text-xs" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[14px] font-semibold text-white">{t.title}</p>
+                      <div className="flex items-center justify-between gap-2 text-[12px] text-[#8a8b91]">
+                        <span className="truncate">{t.typing_persona ? 'typing...' : t.last_message?.body || 'No messages yet'}</span>
+                        <span className="shrink-0 text-[11px]">{t.last_message ? formatClock(t.last_message.created_at) : ''}</span>
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </aside>
+
+          {/* Right Full-Bleed Chat Pane */}
+          <div className="flex min-w-0 flex-1 flex-col bg-black">
+            {activeDmThread ? (
+              <>
+                <header className="flex h-[80px] shrink-0 items-center gap-3 border-b border-white/[0.12] px-4">
+                  <Avatar initials={activeDmThread.initials} gradient={activeDmThread.avatar_gradient} size="md" className="!h-[48px] !w-[48px]" />
+                  <div className="leading-tight">
+                    <p className="text-[16px] font-bold text-white">{activeDmThread.title}</p>
+                    <p className="text-[13px] text-[#8a8b91]">
+                      @{activeDmThread.persona?.handle || activeDmThread.id.replace('thread_', '')}
+                    </p>
+                  </div>
+                </header>
+
+                <div className="flex-1 overflow-y-auto px-5 py-5 space-y-3">
+                  {dmMessages.length > 0 && (
+                    <p className="py-2 text-center text-[12px] text-[#8a8b91]">
+                      {formatClock(dmMessages[0].created_at)}
+                    </p>
+                  )}
+                  {dmMessages.map((m) => {
+                    const isUser = m.sender_type === 'user';
+                    return (
+                      <div key={m.id} className={`flex items-end gap-2.5 ${isUser ? 'justify-end' : 'justify-start'}`}>
+                        {!isUser && (
+                          <Avatar
+                            initials={m.persona?.initials || activeDmThread.initials}
+                            gradient={m.persona?.avatar_gradient || activeDmThread.avatar_gradient}
+                            size="xs"
+                            className="!h-[32px] !w-[32px] !text-[10px]"
+                          />
+                        )}
+                        <div
+                          className={`max-w-[58%] rounded-[10px] px-3 py-2 text-[14px] leading-snug ${
+                            isUser ? 'bg-[#14a2f9] text-white' : 'bg-[#1f1f23] text-white'
+                          }`}
+                        >
+                          {!isUser && activeDmThread.kind === 'group' && m.persona && (
+                            <p className="mb-0.5 text-[11px] font-semibold text-white/60">{m.persona.display_name}</p>
+                          )}
+                          {m.media_url && m.media_type === 'image' && (
+                            <img src={m.media_url} alt="" className="mb-1.5 max-h-[260px] max-w-full rounded-lg object-contain" />
+                          )}
+                          {m.media_url && m.media_type === 'video' && (
+                            <video src={m.media_url} controls className="mb-1.5 max-h-[260px] max-w-full rounded-lg" />
+                          )}
+                          <p className="whitespace-pre-wrap">{m.body}</p>
+                        </div>
+                        {isUser && (
+                          <Avatar
+                            initials={state.user_profile.avatar_initials}
+                            gradient={state.user_profile.avatar_color}
+                            size="xs"
+                            className="!h-[32px] !w-[32px] !text-[10px]"
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Exact 38px flat TikTok Messages composer bar */}
+                <form onSubmit={sendTikTokDm} className="px-4 pb-3 pt-1">
+                  <div className="flex h-[38px] items-center gap-2 rounded-[8px] bg-[#1f1f1f] px-3">
+                    <input
+                      value={dmDraft}
+                      onChange={(e) => setDmDraft(e.target.value)}
+                      placeholder="Send a message..."
+                      className="flex-1 bg-transparent text-[14px] text-white placeholder-white/45 outline-none"
+                    />
+                    <input
+                      ref={dmFileRef}
+                      type="file"
+                      accept="image/*,video/*"
+                      className="hidden"
+                      onChange={(e) => sendTikTokDmMedia(e.target.files?.[0])}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => dmFileRef.current?.click()}
+                      className="text-white/75 hover:text-white"
+                      title="Send photo or video"
+                    >
+                      <ImageIcon className="h-[20px] w-[20px]" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDmDraft((d) => d + '🙂')}
+                      className="text-white/75 hover:text-white"
+                      title="Emoji"
+                    >
+                      <Smile className="h-[20px] w-[20px]" />
+                    </button>
+                  </div>
+                </form>
+              </>
+            ) : null}
           </div>
         </main>
       )}
