@@ -15,6 +15,7 @@ import { MiragramApp } from './apps/miragram/MiragramApp';
 import { UploadModal } from './components/UploadModal';
 import { ShareModal } from './components/ShareModal';
 import { CommandCenter } from './components/CommandCenter';
+import { WeeklyWrapped } from './components/WeeklyWrapped';
 
 export const App: React.FC = () => {
   const [activeApp, setActiveApp] = useState<AppKey>('tiktoxin');
@@ -32,6 +33,8 @@ export const App: React.FC = () => {
   const [sharePost, setSharePost] = useState<Post | null>(null);
   const [commandOpen, setCommandOpen] = useState(false);
   const [commandTab, setCommandTab] = useState<'mcp' | 'telemetry' | 'personas' | 'settings'>('mcp');
+  const [wrappedOpen, setWrappedOpen] = useState(false);
+  const [weekendRecapReady, setWeekendRecapReady] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const soundEnabledRef = useRef(false);
 
@@ -83,6 +86,9 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     refreshAll().catch((err) => console.error('Bootstrap error:', err));
+    api<{ has_unseen_recap: boolean }>('/api/weekly-wrapped')
+      .then((w) => setWeekendRecapReady(Boolean(w.has_unseen_recap)))
+      .catch(() => {});
   }, [refreshAll]);
 
   // Real-time SSE connection for staggered organic arrivals
@@ -235,7 +241,29 @@ export const App: React.FC = () => {
           document.documentElement.classList.toggle('light', next.theme === 'light');
         }}
         onRefreshAll={refreshAll}
+        onOpenWrapped={() => setWrappedOpen(true)}
       />
+
+      <WeeklyWrapped
+        open={wrappedOpen}
+        onClose={() => {
+          setWrappedOpen(false);
+          setWeekendRecapReady(false);
+        }}
+        onSentCommitment={() => {
+          refreshChats();
+          showToast('Komitmen mingguan tersimpan ke chat Tama.');
+        }}
+      />
+
+      {weekendRecapReady && !wrappedOpen && (
+        <button
+          onClick={() => setWrappedOpen(true)}
+          className="fixed right-6 top-5 z-[55] rounded-full bg-gradient-to-r from-[#25f4ee] via-emerald-400 to-[#4a5df9] px-4 py-2 text-xs font-extrabold text-black shadow-2xl transition hover:scale-105"
+        >
+          Rekap Mingguan 3D Siap
+        </button>
+      )}
 
       {toast && (
         <div className="fixed bottom-5 left-1/2 z-[60] -translate-x-1/2 rounded-full border border-white/15 bg-[#18181b]/95 px-5 py-2.5 text-xs font-semibold text-white shadow-2xl backdrop-blur">

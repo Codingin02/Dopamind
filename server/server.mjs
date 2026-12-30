@@ -1070,6 +1070,103 @@ app.post('/api/reset-seed', (_req, res) => {
   res.json({ ok: true });
 });
 
+app.get('/api/weekly-wrapped', (_req, res) => {
+  const db = getDb();
+  const now = new Date();
+  const day = now.getDay(); // 0 = Sunday, 6 = Saturday
+  const weekAgo = Date.now() - 7 * 86_400_000;
+
+  const evalAll = computeUserEvaluation(db);
+  const weekPosts = db
+    .prepare(`SELECT id, app, domain, ego_heat, psych_patterns_json, created_at FROM posts WHERE author_type = 'user' AND created_at >= ?`)
+    .all(weekAgo);
+  const fallbackPosts =
+    weekPosts.length > 0
+      ? weekPosts
+      : db.prepare(`SELECT id, app, domain, ego_heat, psych_patterns_json, created_at FROM posts WHERE author_type = 'user' ORDER BY created_at DESC LIMIT 20`).all();
+
+  const avgHeat = fallbackPosts.length
+    ? Math.round(fallbackPosts.reduce((s, p) => s + (p.ego_heat || 0), 0) / fallbackPosts.length)
+    : 0;
+
+  const domainMap = {};
+  for (const p of fallbackPosts) {
+    domainMap[p.domain] = (domainMap[p.domain] || 0) + 1;
+  }
+  const topDomains = Object.entries(domainMap)
+    .map(([d, count]) => ({ domain: d, label: domainLabel(d), count }))
+    .sort((a, b) => b.count - a.count);
+
+  const topVoices = db
+    .prepare(`
+      SELECT p.id, p.display_name, p.handle, p.accent_color, p.initials, p.avatar_gradient,
+        (SELECT COUNT(*) FROM comments c WHERE c.persona_id = p.id AND c.status = 'delivered') +
+        (SELECT COUNT(*) FROM chat_messages m WHERE m.persona_id = p.id AND m.status = 'delivered') as count
+      FROM personas p
+      WHERE p.id != 'antigravity'
+      ORDER BY count DESC
+      LIMIT 4
+    `)
+    .all();
+
+  const sharpestComment = db
+    .prepare(`
+      SELECT c.body, p.display_name, p.handle
+      FROM comments c
+      JOIN personas p ON p.id = c.persona_id
+      WHERE c.status = 'delivered' AND LENGTH(c.body) >= 35
+      ORDER BY c.likes_count DESC, c.created_at DESC
+      LIMIT 1
+    `)
+    .get();
+
+  const peakHour = [...evalAll.word_stats.hour_histogram].sort((a, b) => b.count - a.count)[0];
+  const weekNum = Math.ceil(((now - new Date(now.getFullYear(), 0, 1)) / 86_400_000 + 1) / 7);
+  const weekKey = `${now.getFullYear()}-W${weekNum}`;
+  const lastSeenWeek = getSetting(db, 'last_wrapped_seen_week', '');
+
+  const personaTitle =
+    avgHeat >= 72
+      ? 'Api Tinggi — Perlu Rem'
+      : avgHeat >= 50
+        ? 'Pendaki Realitas'
+        : avgHeat >= 30
+          ? 'Pengamat Tenang'
+          : 'Kaki di Tanah';
+
+  const tokenSum = db.prepare(`SELECT COALESCE(SUM(total_tokens), 0) as total FROM token_usage`).get().total;
+
+  res.json({
+    week_key: weekKey,
+    week_label: `Pekan ${weekNum}, ${now.getFullYear()}`,
+    is_sunday: day === 0,
+    is_weekend: day === 0 || day === 6,
+    has_unseen_recap: (day === 0 || day === 6) && lastSeenWeek !== weekKey,
+    persona_title: personaTitle,
+    avg_ego_heat: avgHeat,
+    entries_count: evalAll.word_stats.total_entries,
+    total_words: evalAll.word_stats.total_words,
+    total_sentences: evalAll.word_stats.total_sentences,
+    ego_word_count: evalAll.word_stats.ego_word_count,
+    reflection_word_count: evalAll.word_stats.reflection_word_count,
+    top_words: evalAll.word_stats.top_words.slice(0, 6),
+    peak_hour: peakHour?.count > 0 ? peakHour.hour : null,
+    right_count: evalAll.balance.right_count,
+    wrong_count: evalAll.balance.wrong_count,
+    top_wrong_reason: evalAll.balance.wrong_reasons[0]?.label || 'Tidak ada pola dominan',
+    top_domains: topDomains,
+    top_voices: topVoices,
+    sharpest_comment: sharpestComment || null,
+    total_tokens: tokenSum,
+  });
+});
+
+app.post('/api/weekly-wrapped/seen', (req, res) => {
+  const db = getDb();
+  if (req.body?.week_key) setSetting(db, 'last_wrapped_seen_week', String(req.body.week_key));
+  res.json({ ok: true });
+});
+
 app.get('/api/export', (_req, res) => {
   const db = getDb();
   const data = {

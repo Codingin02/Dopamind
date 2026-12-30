@@ -34,19 +34,20 @@ Semua data disimpan **100% lokal** di `data/dopamind.db` dan `data/uploads/` (di
 3. Balasan dikirim dengan **jadwal acak bertahap** (`Realistis`: ~25 dtk–40 mnt, `Cepat`: ~4–95 dtk, atau `Instan`), termasuk jeda `sedang mengetik...` di Chatarsis dan drift jumlah *views* hening.
 4. Opsional: di tab **Command Center → Pengaturan**, kamu bisa mengaktifkan Bridge LLM otonom (Gemini / OpenAI-compatible / Ollama lokal) jika suatu saat ingin balasan otomatis 24/7.
 
-### Menjalankan Secara Lokal
+### Menjalankan & Instalasi Cepat (Windows)
 
-```bash
-# 1. Install dependensi
-npm install
+Klik ganda **[Setup.bat](Setup.bat)** untuk memasang dependensi wajib (Node.js + build), plus opsi:
+- Membuat shortcut **Dopamind** di Desktop
+- Mendaftarkan MCP server `dopamind` ke `~/.gemini/config/mcp_config.json`
+- Memasang **FFmpeg** (opsional via `winget`)
 
-# 2. Build tampilan produksi & jalankan
-npm run build
-npm start
-# atau klik ganda Dopamind.bat di Windows
-```
+Setelah itu, klik ganda **[Dopamind.bat](Dopamind.bat)** kapan saja — berjalan ringan sebagai aplikasi web lokal di jendela Edge/Chrome `--app` (tanpa bloat `.exe` / Electron ganda).
 
-Buka `http://127.0.0.1:3740` (atau `Dopamind.bat` untuk membuka mode jendela desktop Edge/Chrome `--app`).
+Fitur tambahan:
+- **25 akun manusia Indonesia bervariasi** (termasuk si malas, malas-tapi-jago, hustler, FOMO, overthinker, senior bijak, pemula, flexer halus) lengkap dengan debat antar-warga & tool MCP `dopamind_create_agent_dialogue`.
+- **Emoticon & stiker animasi** berbeda per platform (TikToxin, Chatarsis, Miragram).
+- **Dashboard Evaluasi (`Cermin Ego`)**: grafik tren panas ego, benar vs perlu koreksi, statistik kalimat & kata, histogram jam 24 jam, ledger token Antigravity (MCP) & **OmniRoute** (`http://127.0.0.1:20128/v1`).
+- **Rekap Mingguan 3D (Three.js)** bergaya *Spotify Wrapped*: muncul otomatis di akhir pekan (Sabtu/Minggu) dan bisa dibuka kapan saja dari **Command Center → Rekap 3D Mingguan** lengkap dengan ekspor poster PNG.
 
 ### Konfigurasi MCP (`~/.gemini/config/mcp_config.json`)
 

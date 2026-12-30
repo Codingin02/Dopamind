@@ -15,6 +15,7 @@ interface CommandCenterProps {
   onClose: () => void;
   onStateChange: (next: AppStateOverview) => void;
   onRefreshAll: () => void;
+  onOpenWrapped: () => void;
 }
 
 export const CommandCenter: React.FC<CommandCenterProps> = ({
@@ -25,6 +26,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
   onClose,
   onStateChange,
   onRefreshAll,
+  onOpenWrapped,
 }) => {
   const [tab, setTab] = useState<'mcp' | 'telemetry' | 'personas' | 'settings'>(initialTab);
   const [queueData, setQueueData] = useState<{ mcp_pending: any[]; scheduled_items: any[] }>({
@@ -135,12 +137,23 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
               </p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="rounded-full p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => {
+                onClose();
+                onOpenWrapped();
+              }}
+              className="rounded-full bg-gradient-to-r from-[#25f4ee] via-emerald-400 to-[#4a5df9] px-3.5 py-1.5 text-[11px] font-bold text-black transition hover:brightness-110"
+            >
+              Rekap 3D Mingguan
+            </button>
+            <button
+              onClick={onClose}
+              className="rounded-full p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
         {/* Tabs */}
