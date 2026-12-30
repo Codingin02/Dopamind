@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Home, Search, Compass, Clapperboard, Send, Heart, PlusSquare, User,
-  MessageCircle, Bookmark, Repeat2, Trash2, ChevronLeft, ChevronRight,
-  X, Eye, Cpu, Sun, Moon, Sparkles, Grid, MoreHorizontal,
+  Home, Clapperboard, Send, Search, Heart, PlusSquare, Menu,
+  MessageCircle, Bookmark, Repeat2, MoreHorizontal, Trash2,
+  ChevronLeft, ChevronRight, X, Eye, Smile, Grid, Cpu, Sun, Moon,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { api, countdownLabel, formatCount, heatColor, heatLabel, timeAgo } from '../../lib/api';
 import type { AppKey, AppStateOverview, NotificationItem, Persona, Post, Story } from '../../lib/types';
@@ -24,7 +25,16 @@ interface MiragramAppProps {
   onReadAllNotifs: () => void;
 }
 
-type Section = 'home' | 'explore' | 'profile';
+type Section = 'home' | 'profile';
+
+/** Iconic rounded-square camera glyph matching 2026 Instagram narrow rail */
+const MiragramGlyph: React.FC<{ color?: string }> = ({ color = 'currentColor' }) => (
+  <svg viewBox="0 0 24 24" className="h-[24px] w-[24px]" fill="none" stroke={color} strokeWidth="2">
+    <rect x="2.5" y="2.5" width="19" height="19" rx="5.5" />
+    <circle cx="12" cy="12" r="4.2" />
+    <circle cx="17.5" cy="6.5" r="1.2" fill={color} stroke="none" />
+  </svg>
+);
 
 export const MiragramApp: React.FC<MiragramAppProps> = ({
   posts,
@@ -45,14 +55,16 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
   const [section, setSection] = useState<Section>('home');
   const [searchOpen, setSearchOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [detailPostId, setDetailPostId] = useState<string | null>(null);
   const [activeStory, setActiveStory] = useState<Story | null>(null);
   const [storyReply, setStoryReply] = useState('');
-  const [inlineComment, setInlineComment] = useState<Record<string, string>>({});
   const [modalComment, setModalComment] = useState('');
   const [popHeartId, setPopHeartId] = useState<string | null>(null);
+  const [expandedCaps, setExpandedCaps] = useState<Record<string, boolean>>({});
   const [carouselIdx, setCarouselIdx] = useState<Record<string, number>>({});
+  const [menuPostId, setMenuPostId] = useState<string | null>(null);
   const [profileTab, setProfileTab] = useState<'posts' | 'reposted' | 'saved'>('posts');
   const [showAddStory, setShowAddStory] = useState(false);
   const [newStoryText, setNewStoryText] = useState('');
@@ -88,19 +100,21 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
     onRefreshPosts();
   }
 
-  async function submitComment(postId: string, body: string, clear: () => void) {
-    if (!body.trim()) return;
-    await api(`/api/posts/${postId}/comments`, {
+  async function submitModalComment(e: React.FormEvent) {
+    e.preventDefault();
+    if (!detailPost || !modalComment.trim()) return;
+    await api(`/api/posts/${detailPost.id}/comments`, {
       method: 'POST',
-      body: JSON.stringify({ body: body.trim() }),
+      body: JSON.stringify({ body: modalComment.trim() }),
     });
-    clear();
+    setModalComment('');
     onRefreshPosts();
   }
 
   async function deletePost(postId: string) {
     if (!window.confirm('Hapus unggahan Miragram ini?')) return;
     await api(`/api/posts/${postId}`, { method: 'DELETE' });
+    setMenuPostId(null);
     if (detailPostId === postId) setDetailPostId(null);
     onRefreshPosts();
   }
@@ -131,7 +145,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
       method: 'POST',
       body: JSON.stringify({
         text: newStoryText.trim(),
-        bg_gradient: 'from-fuchsia-950 via-zinc-950 to-black',
+        bg_gradient: 'from-slate-800 via-zinc-900 to-[#0c1014]',
       }),
     });
     setNewStoryText('');
@@ -143,130 +157,218 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
     profileTab === 'posts' ? p.author_type === 'user' : profileTab === 'reposted' ? p.user_reposted === 1 : p.saved === 1
   );
 
-  const borderCls = isDark ? 'border-[#262626]' : 'border-zinc-200';
-  const surfaceCls = isDark ? 'bg-black text-white' : 'bg-white text-zinc-900';
+  // Exact CSS variable theme tokens from live 2026 Instagram (__fb-dark-mode)
+  const bgStyle: React.CSSProperties = {
+    backgroundColor: 'var(--ig-primary-background)',
+    color: 'var(--ig-primary-text)',
+  };
 
   return (
-    <div className={`flex h-screen w-screen overflow-hidden ${surfaceCls}`}>
-      {/* Left Instagram Desktop Navigation Rail */}
-      <aside className={`flex w-[244px] shrink-0 flex-col justify-between border-r px-3 py-5 ${borderCls}`}>
-        <div className="space-y-6">
-          {/* Wordmark */}
-          <div className="px-3">
-            <h1 className="font-editorial text-[34px] italic leading-none tracking-tight">Miragram</h1>
-            <p className="mt-1 text-[9px] font-semibold uppercase tracking-[0.22em] text-zinc-500">
-              Cermin Ilusi & Realitas
-            </p>
-          </div>
+    <div className="relative flex h-screen w-screen overflow-hidden" style={bgStyle}>
+      {/* Exact 72px Narrow Icon-Only Left Nav Rail (zero vertical border line!) */}
+      <aside className="relative z-20 flex w-[72px] shrink-0 flex-col items-center justify-between py-6">
+        {/* Top IG-style Miragram Glyph */}
+        <button
+          onClick={() => { setSection('home'); setSearchOpen(false); setNotifOpen(false); }}
+          className="flex h-[48px] w-[48px] items-center justify-center rounded-xl transition hover:bg-white/[0.08]"
+          title="Miragram"
+        >
+          <MiragramGlyph />
+        </button>
 
-          <nav className="space-y-1">
-            {[
-              { id: 'home', label: 'Beranda', icon: Home, onClick: () => { setSection('home'); setSearchOpen(false); setNotifOpen(false); } },
-              { id: 'search', label: 'Cari', icon: Search, onClick: () => { setSearchOpen((v) => !v); setNotifOpen(false); } },
-              { id: 'explore', label: 'Jelajahi', icon: Compass, onClick: () => { setSection('explore'); setSearchOpen(false); setNotifOpen(false); } },
-              { id: 'reels', label: 'Reels (TikToxin)', icon: Clapperboard, onClick: () => onSwitchApp('tiktoxin') },
-              { id: 'messages', label: 'Pesan (Chatarsis)', icon: Send, badge: state.counts.unread_chats, onClick: () => onSwitchApp('chatarsis') },
-              {
-                id: 'notif',
-                label: 'Notifikasi',
-                icon: Heart,
-                badge: igUnread,
-                onClick: () => {
-                  setNotifOpen((v) => !v);
-                  setSearchOpen(false);
-                  if (igUnread > 0) onReadAllNotifs();
-                },
+        {/* Vertically Centered Core Icon Stack (52px stride matching real 2026 IG!) */}
+        <nav className="flex flex-col items-center gap-1">
+          {[
+            {
+              id: 'home',
+              label: 'Home',
+              icon: Home,
+              filled: section === 'home' && !searchOpen && !notifOpen,
+              active: section === 'home' && !searchOpen && !notifOpen,
+              onClick: () => { setSection('home'); setSearchOpen(false); setNotifOpen(false); },
+            },
+            {
+              id: 'reels',
+              label: 'Reels (TikToxin)',
+              icon: Clapperboard,
+              onClick: () => onSwitchApp('tiktoxin'),
+            },
+            {
+              id: 'messages',
+              label: 'Messages (Chatarsis)',
+              icon: Send,
+              badge: state.counts.unread_chats,
+              onClick: () => onSwitchApp('chatarsis'),
+            },
+            {
+              id: 'search',
+              label: 'Search',
+              icon: Search,
+              active: searchOpen,
+              onClick: () => { setSearchOpen((v) => !v); setNotifOpen(false); },
+            },
+            {
+              id: 'notif',
+              label: 'Notifications',
+              icon: Heart,
+              dot: igUnread > 0,
+              active: notifOpen,
+              onClick: () => {
+                setNotifOpen((v) => !v);
+                setSearchOpen(false);
+                if (igUnread > 0) onReadAllNotifs();
               },
-              { id: 'create', label: 'Buat', icon: PlusSquare, onClick: () => onOpenUpload('miragram') },
-              { id: 'profile', label: 'Profil', icon: User, onClick: () => { setSection('profile'); setSearchOpen(false); setNotifOpen(false); } },
-            ].map((item) => {
-              const Icon = item.icon;
-              const active =
-                (item.id === section && !searchOpen && !notifOpen) ||
-                (item.id === 'search' && searchOpen) ||
-                (item.id === 'notif' && notifOpen);
-              return (
-                <button
-                  key={item.id}
-                  onClick={item.onClick}
-                  className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[15px] transition ${
-                    active
-                      ? isDark
-                        ? 'bg-white/10 font-bold text-white'
-                        : 'bg-zinc-100 font-bold text-zinc-900'
-                      : isDark
-                        ? 'font-medium text-zinc-300 hover:bg-white/[0.06]'
-                        : 'font-medium text-zinc-700 hover:bg-zinc-100'
-                  }`}
-                >
-                  <span className="flex items-center gap-3.5">
-                    <Icon className={`h-5 w-5 ${active ? 'stroke-[2.5]' : ''}`} />
-                    {item.label}
+            },
+            {
+              id: 'profile',
+              label: 'Profile',
+              icon: null,
+              active: section === 'profile' && !searchOpen && !notifOpen,
+              onClick: () => { setSection('profile'); setSearchOpen(false); setNotifOpen(false); },
+            },
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                onClick={item.onClick}
+                title={item.label}
+                className="relative flex h-[48px] w-[48px] items-center justify-center rounded-xl transition hover:bg-white/[0.08]"
+              >
+                {Icon ? (
+                  <Icon
+                    className={`h-[24px] w-[24px] ${item.filled ? 'fill-current' : ''}`}
+                    strokeWidth={item.active ? 2.4 : 1.9}
+                  />
+                ) : (
+                  <div className={`rounded-full p-[1.5px] ${item.active ? 'ring-2 ring-white' : ''}`}>
+                    <Avatar
+                      initials={state.user_profile.avatar_initials}
+                      gradient={state.user_profile.avatar_color}
+                      size="xs"
+                      className="!h-[24px] !w-[24px] !text-[9px]"
+                    />
+                  </div>
+                )}
+                {item.dot && (
+                  <span
+                    className="absolute top-[11px] right-[10px] h-[8px] w-[8px] rounded-full"
+                    style={{ backgroundColor: 'var(--ig-badge)' }}
+                  />
+                )}
+                {item.badge ? (
+                  <span
+                    className="absolute top-[8px] right-[6px] flex h-[16px] min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-bold text-white"
+                    style={{ backgroundColor: 'var(--ig-badge)' }}
+                  >
+                    {item.badge}
                   </span>
-                  {item.badge ? (
-                    <span className="rounded-full bg-[#ff3040] px-1.5 py-0.5 text-[10px] font-bold text-white">
-                      {item.badge}
-                    </span>
-                  ) : null}
-                </button>
-              );
-            })}
-          </nav>
-        </div>
+                ) : null}
+              </button>
+            );
+          })}
 
-        <div className="space-y-1.5 px-1">
+          {/* Slightly separated Post (+) button matching real 2026 IG */}
           <button
-            onClick={() => onOpenCommand('mcp')}
-            className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold transition ${
-              isDark ? 'bg-white/[0.06] text-zinc-200 hover:bg-white/[0.1]' : 'bg-zinc-100 text-zinc-800'
-            }`}
+            onClick={() => onOpenUpload('miragram')}
+            title="Create post"
+            className="mt-8 flex h-[48px] w-[48px] items-center justify-center rounded-xl transition hover:bg-white/[0.08]"
           >
-            <span className="flex items-center gap-2">
-              <Cpu className="h-4 w-4 text-cyan-400" />
-              Antrian MCP
-            </span>
-            <span className="rounded-full bg-cyan-400/20 px-1.5 py-0.5 text-[10px] font-bold text-cyan-300">
-              {state.counts.pending_mcp}
-            </span>
+            <PlusSquare className="h-[24px] w-[24px]" strokeWidth={1.9} />
           </button>
+        </nav>
+
+        {/* Bottom Hamburger More Menu */}
+        <div className="relative">
           <button
-            onClick={onToggleTheme}
-            className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-zinc-400 transition ${
-              isDark ? 'hover:bg-white/[0.05] hover:text-white' : 'hover:bg-zinc-100 hover:text-black'
-            }`}
+            onClick={() => setMoreOpen((v) => !v)}
+            title="More"
+            className="flex h-[48px] w-[48px] items-center justify-center rounded-xl transition hover:bg-white/[0.08]"
           >
-            {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            Tema {isDark ? 'Terang' : 'Gelap'}
+            <Menu className="h-[24px] w-[24px]" strokeWidth={2} />
           </button>
+          {moreOpen && (
+            <div
+              className="absolute bottom-14 left-0 z-40 w-[230px] rounded-[20px] p-2 shadow-2xl border"
+              style={{
+                backgroundColor: 'var(--ig-elevated-background)',
+                borderColor: 'var(--ig-separator)',
+              }}
+            >
+              <div className="px-3 py-2">
+                <p className="font-editorial text-2xl italic leading-none">Miragram</p>
+                <p className="mt-0.5 text-[10px]" style={{ color: 'var(--ig-secondary-text)' }}>
+                  Cermin realitas · Dopamind
+                </p>
+              </div>
+              <div className="my-1 h-px" style={{ backgroundColor: 'var(--ig-separator)' }} />
+              <button
+                onClick={() => { setMoreOpen(false); onOpenCommand('mcp'); }}
+                className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[13px] font-medium hover:bg-white/[0.06]"
+              >
+                <span className="flex items-center gap-2.5"><Cpu className="h-4 w-4" /> Antrian MCP</span>
+                <span className="text-xs font-bold" style={{ color: 'var(--ig-link)' }}>{state.counts.pending_mcp}</span>
+              </button>
+              <button
+                onClick={() => { setMoreOpen(false); onOpenCommand('telemetry'); }}
+                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-medium hover:bg-white/[0.06]"
+              >
+                <SlidersHorizontal className="h-4 w-4" /> Cermin Ego
+              </button>
+              <button
+                onClick={() => { setMoreOpen(false); onToggleTheme(); }}
+                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-medium hover:bg-white/[0.06]"
+              >
+                {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+                Switch appearance
+              </button>
+              <div className="my-1 h-px" style={{ backgroundColor: 'var(--ig-separator)' }} />
+              <button
+                onClick={() => { setMoreOpen(false); onSwitchApp('tiktoxin'); }}
+                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-medium hover:bg-white/[0.06]"
+              >
+                <Clapperboard className="h-4 w-4" /> Switch to TikToxin
+              </button>
+            </div>
+          )}
         </div>
       </aside>
 
-      {/* Slide-over Search Panel */}
+      {/* Slide-over Search Drawer */}
       {searchOpen && (
-        <div className={`w-[340px] shrink-0 border-r p-5 overflow-y-auto ${borderCls} ${isDark ? 'bg-[#09090b]' : 'bg-zinc-50'}`}>
-          <h2 className="text-xl font-bold mb-4">Cari</h2>
+        <div
+          className="z-10 w-[340px] shrink-0 border-r p-5 overflow-y-auto"
+          style={{
+            backgroundColor: 'var(--ig-primary-background)',
+            borderColor: 'var(--ig-separator)',
+          }}
+        >
+          <h2 className="text-[22px] font-bold mb-5">Search</h2>
           <input
             autoFocus
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Cari caption, #tagar, domain..."
-            className={`w-full rounded-xl px-3.5 py-2.5 text-sm outline-none ${isDark ? 'bg-white/10 text-white' : 'bg-zinc-200 text-zinc-900'}`}
+            placeholder="Search"
+            className="w-full rounded-[12px] px-4 py-2.5 text-sm outline-none"
+            style={{ backgroundColor: 'var(--ig-secondary-background)', color: 'var(--ig-primary-text)' }}
           />
-          <div className="mt-4 space-y-2">
+          <div className="mt-5 space-y-2">
             {filteredPosts.map((p) => (
               <button
                 key={p.id}
                 onClick={() => setDetailPostId(p.id)}
-                className="flex w-full items-center gap-3 rounded-xl p-2 text-left hover:bg-white/5"
+                className="flex w-full items-center gap-3 rounded-xl p-2 text-left hover:bg-white/[0.06]"
               >
-                <div className={`h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-gradient-to-br ${p.bg_gradient}`}>
+                <div className={`h-11 w-11 shrink-0 overflow-hidden rounded-md bg-gradient-to-br ${p.bg_gradient}`}>
                   {p.media_urls[0] && p.media_type === 'image' && (
                     <img src={p.media_urls[0]} alt="" className="h-full w-full object-cover" />
                   )}
                 </div>
                 <div className="min-w-0">
-                  <p className="truncate text-xs font-semibold">{p.title || p.caption}</p>
-                  <p className="text-[11px] text-zinc-500">{p.domain_label} • {p.views_count} dilihat</p>
+                  <p className="truncate text-[13px] font-semibold">{p.title || p.caption}</p>
+                  <p className="text-[11px]" style={{ color: 'var(--ig-secondary-text)' }}>
+                    {p.domain_label} · {p.views_count} views
+                  </p>
                 </div>
               </button>
             ))}
@@ -274,17 +376,25 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
         </div>
       )}
 
-      {/* Slide-over Notifications Panel */}
+      {/* Slide-over Notifications Drawer */}
       {notifOpen && (
-        <div className={`w-[360px] shrink-0 border-r p-5 overflow-y-auto ${borderCls} ${isDark ? 'bg-[#09090b]' : 'bg-zinc-50'}`}>
-          <h2 className="text-xl font-bold mb-4">Notifikasi</h2>
-          <div className="space-y-3">
+        <div
+          className="z-10 w-[360px] shrink-0 border-r p-5 overflow-y-auto"
+          style={{
+            backgroundColor: 'var(--ig-primary-background)',
+            borderColor: 'var(--ig-separator)',
+          }}
+        >
+          <h2 className="text-[22px] font-bold mb-5">Notifications</h2>
+          <div className="space-y-3.5">
             {notifications.map((n) => (
               <div key={n.id} className="flex items-start gap-3">
                 <Avatar initials={n.persona?.initials || 'DM'} gradient={n.persona?.avatar_gradient} size="sm" />
-                <div className="min-w-0 text-xs">
+                <div className="min-w-0 text-[13px]">
                   <p className="leading-snug">{n.preview}</p>
-                  <p className="mt-0.5 text-[10px] text-zinc-500 uppercase">{n.app} • {timeAgo(n.created_at)}</p>
+                  <p className="mt-0.5 text-[11px]" style={{ color: 'var(--ig-tertiary-text)' }}>
+                    {n.app} · {timeAgo(n.created_at)}
+                  </p>
                 </div>
               </div>
             ))}
@@ -292,60 +402,74 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
         </div>
       )}
 
-      {/* Main Content */}
+      {/* Home Feed — Exact 2026 Instagram Layout (#0C1014, 470px center, 300px right sidebar, ~140px gap) */}
       {section === 'home' && (
         <main className="flex flex-1 justify-center overflow-y-auto px-6 py-6">
-          <div className="flex w-full max-w-[920px] gap-12">
-            {/* Center Feed Column */}
-            <div className="w-full max-w-[500px] min-w-0 flex-1 space-y-6 pb-16">
-              {/* Stories Tray */}
-              <div className={`flex items-center gap-4 overflow-x-auto rounded-xl border px-4 py-3.5 no-scrollbar ${borderCls}`}>
-                <button
-                  onClick={() => setShowAddStory(true)}
-                  className="flex shrink-0 flex-col items-center gap-1.5"
-                >
-                  <div className="relative">
-                    <Avatar
-                      initials={state.user_profile.avatar_initials}
-                      gradient={state.user_profile.avatar_color}
-                      size="lg"
-                    />
-                    <span className="absolute right-0 bottom-0 flex h-5 w-5 items-center justify-center rounded-full border-2 border-black bg-sky-500 text-xs font-bold text-white">
-                      +
-                    </span>
-                  </div>
-                  <span className="w-16 truncate text-center text-[11px] text-zinc-400">Cerita kamu</span>
-                </button>
-                {stories.map((s) => (
+          <div className="flex w-full max-w-[1000px] justify-center gap-12 xl:gap-[128px]">
+            {/* 470px Center Column */}
+            <div className="w-[470px] shrink-0 pb-20 space-y-5">
+              {/* Compact Stories Strip (clean, borderless on #0C1014) */}
+              {stories.length > 0 && (
+                <div className="flex items-center gap-3.5 overflow-x-auto pb-2 no-scrollbar">
                   <button
-                    key={s.id}
-                    onClick={() => openStory(s)}
-                    className="flex shrink-0 flex-col items-center gap-1.5"
+                    onClick={() => setShowAddStory(true)}
+                    className="flex shrink-0 flex-col items-center gap-1"
                   >
-                    <Avatar
-                      initials={s.persona?.initials || state.user_profile.avatar_initials}
-                      gradient={s.persona?.avatar_gradient || state.user_profile.avatar_color}
-                      size="lg"
-                      ring={!s.seen_by_user}
-                    />
-                    <span className="w-16 truncate text-center text-[11px]">
-                      {s.author_type === 'user' ? 'kamu' : s.persona?.display_name}
+                    <div className="relative">
+                      <Avatar
+                        initials={state.user_profile.avatar_initials}
+                        gradient={state.user_profile.avatar_color}
+                        size="lg"
+                        className="!h-[56px] !w-[56px]"
+                      />
+                      <span
+                        className="absolute right-0 bottom-0 flex h-[18px] w-[18px] items-center justify-center rounded-full border-2 text-[11px] font-bold text-white"
+                        style={{ borderColor: 'var(--ig-primary-background)', backgroundColor: 'var(--ig-primary-button)' }}
+                      >
+                        +
+                      </span>
+                    </div>
+                    <span className="w-16 truncate text-center text-[11px]" style={{ color: 'var(--ig-secondary-text)' }}>
+                      Your story
                     </span>
                   </button>
-                ))}
-              </div>
+                  {stories.map((s) => (
+                    <button
+                      key={s.id}
+                      onClick={() => openStory(s)}
+                      className="flex shrink-0 flex-col items-center gap-1"
+                    >
+                      <Avatar
+                        initials={s.persona?.initials || state.user_profile.avatar_initials}
+                        gradient={s.persona?.avatar_gradient || state.user_profile.avatar_color}
+                        size="lg"
+                        ring={!s.seen_by_user}
+                        className="!h-[56px] !w-[56px]"
+                      />
+                      <span className="w-16 truncate text-center text-[11px]" style={{ color: 'var(--ig-primary-text)' }}>
+                        {s.author_type === 'user' ? 'kamu' : s.persona?.display_name}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
 
-              {/* Feed Cards */}
+              {/* Feed Posts (seamless #0C1014, 468px bordered media, 2026 inline counts!) */}
               {posts.map((post) => {
                 const idx = carouselIdx[post.id] || 0;
                 const media = post.media_urls[idx];
-                const topComments = post.comments.slice(0, 2);
+                const authorHandle = post.author_type === 'persona' ? post.author_persona?.handle : state.user_profile.handle;
+                const expanded = expandedCaps[post.id];
 
                 return (
-                  <article key={post.id} className={`border-b pb-6 ${borderCls}`}>
-                    {/* Header */}
-                    <div className="mb-3 flex items-center justify-between">
-                      <div className="flex items-center gap-2.5">
+                  <article
+                    key={post.id}
+                    className="border-b pb-5"
+                    style={{ borderColor: 'var(--ig-separator)' }}
+                  >
+                    {/* Header: 32px avatar, bold username • 4d, Follow pill (#25292E), ••• */}
+                    <div className="mb-2.5 flex items-center justify-between px-1">
+                      <div className="flex items-center gap-3 min-w-0">
                         <Avatar
                           initials={
                             post.author_type === 'persona'
@@ -359,72 +483,94 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                           }
                           size="sm"
                           ring={post.ego_heat >= 75}
-                          verified={Boolean(post.author_persona?.verified)}
+                          className="!h-[32px] !w-[32px] !text-[11px]"
                         />
-                        <div>
+                        <div className="min-w-0 leading-tight">
                           <div className="flex items-center gap-1.5">
-                            <span className="text-[13px] font-bold">
-                              {post.author_type === 'persona' ? post.author_persona?.handle : state.user_profile.handle}
+                            <span className="text-[14px] font-semibold">{authorHandle}</span>
+                            <span className="text-[13px]" style={{ color: 'var(--ig-secondary-text)' }}>
+                              • {timeAgo(post.created_at)}
                             </span>
-                            <span className="text-xs text-zinc-500">• {timeAgo(post.created_at)}</span>
                           </div>
-                          <p className="text-[11px] text-zinc-500">{post.domain_label}</p>
+                          <p className="text-[12px]" style={{ color: 'var(--ig-secondary-text)' }}>
+                            {post.domain_label}
+                          </p>
                         </div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${heatColor(post.ego_heat)}`}>
-                          {heatLabel(post.ego_heat)} {post.ego_heat}
-                        </span>
-                        {post.author_type === 'user' && (
-                          <button onClick={() => deletePost(post.id)} className="text-zinc-500 hover:text-rose-400">
-                            <Trash2 className="h-4 w-4" />
-                          </button>
+
+                      <div className="relative flex items-center gap-2.5">
+                        <button
+                          onClick={() => onOpenCommand('telemetry')}
+                          className="h-[32px] rounded-lg px-3.5 text-[13px] font-semibold transition hover:opacity-90"
+                          style={{
+                            backgroundColor: 'var(--ig-secondary-background)',
+                            color: post.ego_heat >= 75 ? '#ff7b89' : 'var(--ig-primary-text)',
+                          }}
+                          title={`Ego heat: ${post.ego_heat}/100`}
+                        >
+                          {heatLabel(post.ego_heat)}
+                        </button>
+                        <button
+                          onClick={() => setMenuPostId(menuPostId === post.id ? null : post.id)}
+                          className="p-1 opacity-85 hover:opacity-100"
+                        >
+                          <MoreHorizontal className="h-5 w-5" />
+                        </button>
+                        {menuPostId === post.id && (
+                          <div
+                            className="absolute top-9 right-0 z-20 w-44 rounded-xl border p-1.5 text-xs shadow-xl"
+                            style={{ backgroundColor: 'var(--ig-elevated-background)', borderColor: 'var(--ig-separator)' }}
+                          >
+                            <button
+                              onClick={() => { setDetailPostId(post.id); setMenuPostId(null); }}
+                              className="flex w-full items-center gap-2 rounded-lg px-3 py-2 hover:bg-white/[0.06]"
+                            >
+                              <Eye className="h-3.5 w-3.5" /> Detail & Komentar
+                            </button>
+                            <button
+                              onClick={() => { interact(post, 'repost'); setMenuPostId(null); }}
+                              className="flex w-full items-center gap-2 rounded-lg px-3 py-2 hover:bg-white/[0.06]"
+                            >
+                              <Repeat2 className="h-3.5 w-3.5" /> {post.user_reposted ? 'Batal Repost' : 'Repost'}
+                            </button>
+                            {post.author_type === 'user' && (
+                              <button
+                                onClick={() => deletePost(post.id)}
+                                className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-rose-400 hover:bg-rose-500/10"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" /> Hapus
+                              </button>
+                            )}
+                          </div>
                         )}
                       </div>
                     </div>
 
-                    {/* Media Frame */}
+                    {/* Media Frame: 468px wide, 1px border #2B3036, 4px radius */}
                     <div
                       onDoubleClick={() => interact(post, 'like')}
-                      className={`relative overflow-hidden rounded-lg border ${borderCls} bg-zinc-950`}
+                      className="relative overflow-hidden rounded-[4px] border bg-black"
+                      style={{ borderColor: 'var(--ig-separator)' }}
                     >
                       {post.media_type === 'video' && media ? (
-                        <video src={media} controls loop playsInline className="aspect-[4/5] w-full object-cover" />
+                        <video src={media} controls loop playsInline className="w-full max-h-[585px] object-cover" />
                       ) : (post.media_type === 'image' || post.media_type === 'carousel') && media ? (
                         <div className="relative">
-                          <img src={media} alt={post.title} className="aspect-square w-full object-cover" />
+                          <img src={media} alt={post.title} className="w-full object-cover" />
                           {post.media_urls.length > 1 && (
                             <>
                               <button
-                                onClick={() =>
-                                  setCarouselIdx((prev) => ({
-                                    ...prev,
-                                    [post.id]: Math.max(0, (prev[post.id] || 0) - 1),
-                                  }))
-                                }
+                                onClick={() => setCarouselIdx((p) => ({ ...p, [post.id]: Math.max(0, (p[post.id] || 0) - 1) }))}
                                 className="absolute top-1/2 left-2 -translate-y-1/2 rounded-full bg-black/60 p-1 text-white"
                               >
                                 <ChevronLeft className="h-4 w-4" />
                               </button>
                               <button
-                                onClick={() =>
-                                  setCarouselIdx((prev) => ({
-                                    ...prev,
-                                    [post.id]: Math.min(post.media_urls.length - 1, (prev[post.id] || 0) + 1),
-                                  }))
-                                }
+                                onClick={() => setCarouselIdx((p) => ({ ...p, [post.id]: Math.min(post.media_urls.length - 1, (p[post.id] || 0) + 1) }))}
                                 className="absolute top-1/2 right-2 -translate-y-1/2 rounded-full bg-black/60 p-1 text-white"
                               >
                                 <ChevronRight className="h-4 w-4" />
                               </button>
-                              <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 gap-1.5">
-                                {post.media_urls.map((_, i) => (
-                                  <span
-                                    key={i}
-                                    className={`h-1.5 w-1.5 rounded-full ${i === idx ? 'bg-white' : 'bg-white/40'}`}
-                                  />
-                                ))}
-                              </div>
                             </>
                           )}
                         </div>
@@ -442,239 +588,188 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                       )}
                     </div>
 
-                    {/* Action Bar */}
-                    <div className="mt-3 flex items-center justify-between">
+                    {/* Exact 2026 Action Row with INLINE counts next to icons */}
+                    <div className="mt-2.5 flex items-center justify-between px-0.5">
                       <div className="flex items-center gap-4">
-                        <button onClick={() => interact(post, 'like')} className="transition hover:opacity-70">
-                          <Heart className={`h-6 w-6 ${post.user_liked ? 'fill-[#ff3040] text-[#ff3040]' : ''}`} />
+                        <button onClick={() => interact(post, 'like')} className="inline-flex items-center gap-1.5 transition hover:opacity-75">
+                          <Heart className={`h-[24px] w-[24px] ${post.user_liked ? 'fill-[#ff3040] text-[#ff3040]' : ''}`} strokeWidth={1.8} />
+                          {post.likes_count > 0 && <span className="text-[13.5px] font-semibold tabular-nums">{formatCount(post.likes_count)}</span>}
                         </button>
-                        <button onClick={() => setDetailPostId(post.id)} className="transition hover:opacity-70">
-                          <MessageCircle className="h-6 w-6" />
+                        <button onClick={() => setDetailPostId(post.id)} className="inline-flex items-center gap-1.5 transition hover:opacity-75">
+                          <MessageCircle className="h-[24px] w-[24px]" strokeWidth={1.8} />
+                          {post.comments_count > 0 && <span className="text-[13.5px] font-semibold tabular-nums">{formatCount(post.comments_count)}</span>}
                         </button>
-                        <button onClick={() => interact(post, 'repost')} className="transition hover:opacity-70" title="Repost">
-                          <Repeat2 className={`h-6 w-6 ${post.user_reposted ? 'text-emerald-400' : ''}`} />
-                        </button>
-                        <button onClick={() => onSharePost(post)} className="transition hover:opacity-70" title="Kirim ke Chatarsis">
-                          <Send className="h-6 w-6" />
+                        <button onClick={() => onSharePost(post)} className="inline-flex items-center gap-1.5 transition hover:opacity-75" title="Share to Chatarsis">
+                          <Send className="h-[22px] w-[22px]" strokeWidth={1.8} />
+                          {post.shares_count > 0 && <span className="text-[13.5px] font-semibold tabular-nums">{formatCount(post.shares_count)}</span>}
                         </button>
                       </div>
-                      <button onClick={() => interact(post, 'save')} className="transition hover:opacity-70">
-                        <Bookmark className={`h-6 w-6 ${post.saved ? (isDark ? 'fill-white' : 'fill-black') : ''}`} />
+                      <button onClick={() => interact(post, 'save')} className="transition hover:opacity-75">
+                        <Bookmark className={`h-[23px] w-[23px] ${post.saved ? 'fill-current' : ''}`} strokeWidth={1.8} />
                       </button>
                     </div>
 
-                    {/* Calm Reality Stats */}
-                    <div className="mt-2.5 flex items-center gap-3 text-[13px] font-semibold">
-                      <span>{formatCount(post.likes_count)} suka</span>
-                      <span className="inline-flex items-center gap-1 text-xs font-normal text-zinc-500">
-                        <Eye className="h-3.5 w-3.5" /> {post.views_count} dilihat (sebagian besar cuma lewat)
-                      </span>
-                    </div>
-
-                    {/* Caption */}
-                    <p className="mt-1.5 text-[13.5px] leading-snug">
-                      <strong className="mr-1.5">
-                        {post.author_type === 'persona' ? post.author_persona?.handle : state.user_profile.handle}
-                      </strong>
-                      {post.caption}
-                    </p>
-
-                    {post.mcp_status === 'pending' && (
-                      <button
-                        onClick={() => onOpenCommand('mcp')}
-                        className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-0.5 text-[11px] font-medium text-cyan-300"
-                      >
-                        <Sparkles className="h-3 w-3" /> Menunggu respons MCP Antigravity
-                      </button>
-                    )}
-
-                    {post.scheduled_count > 0 && post.next_delivery_at && (
-                      <p className="mt-1.5 text-[11px] text-amber-300">
-                        {post.scheduled_count} komentar/reaksi dijadwalkan ({countdownLabel(post.next_delivery_at)})
-                      </p>
-                    )}
-
-                    {/* Comments Preview */}
-                    {post.comments_count > 2 && (
-                      <button
-                        onClick={() => setDetailPostId(post.id)}
-                        className="mt-1.5 block text-xs text-zinc-500 hover:text-zinc-300"
-                      >
-                        Lihat semua {post.comments_count} komentar
-                      </button>
-                    )}
-                    <div className="mt-1 space-y-1">
-                      {topComments.map((c) => (
-                        <div key={c.id} className="flex flex-wrap items-center gap-1.5 text-[13px]">
-                          <strong>{c.persona?.handle || state.user_profile.handle}</strong>
-                          <PersonaTag persona={c.persona} psychTag={c.psych_tag} showSpoiler={state.spoiler_tags} />
-                          <span className={isDark ? 'text-zinc-200' : 'text-zinc-800'}>{c.body}</span>
-                        </div>
-                      ))}
-                    </div>
-
-                    {/* Inline comment box */}
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        submitComment(post.id, inlineComment[post.id] || '', () =>
-                          setInlineComment((prev) => ({ ...prev, [post.id]: '' }))
-                        );
-                      }}
-                      className="mt-2 flex items-center gap-2"
-                    >
-                      <input
-                        value={inlineComment[post.id] || ''}
-                        onChange={(e) => setInlineComment((prev) => ({ ...prev, [post.id]: e.target.value }))}
-                        placeholder="Tambahkan komentar..."
-                        className="flex-1 bg-transparent text-xs outline-none placeholder-zinc-500"
-                      />
-                      {(inlineComment[post.id] || '').trim() && (
-                        <button type="submit" className="text-xs font-bold text-sky-400 hover:text-sky-300">
-                          Kirim
+                    {/* Caption (clean IG rhythm, no inline comment box clutter) */}
+                    <div className="mt-2 px-0.5 text-[14px] leading-snug">
+                      <strong className="mr-1.5 font-semibold">{authorHandle}</strong>
+                      <span className={expanded ? '' : 'line-clamp-2'}>{post.caption}</span>
+                      {post.caption.length > 95 && (
+                        <button
+                          onClick={() => setExpandedCaps((prev) => ({ ...prev, [post.id]: !prev[post.id] }))}
+                          className="ml-1 text-[13px]"
+                          style={{ color: 'var(--ig-secondary-text)' }}
+                        >
+                          {expanded ? 'less' : 'more'}
                         </button>
                       )}
-                    </form>
+                    </div>
+
+                    <div className="mt-1 flex flex-wrap items-center gap-3 px-0.5 text-[12px]" style={{ color: 'var(--ig-secondary-text)' }}>
+                      <span>{post.views_count} dilihat</span>
+                      {post.comments_count > 0 && (
+                        <button onClick={() => setDetailPostId(post.id)} className="hover:underline">
+                          {post.comments_count === 1 ? 'View 1 comment' : `View all ${post.comments_count} comments`}
+                        </button>
+                      )}
+                      {post.mcp_status === 'pending' && (
+                        <button onClick={() => onOpenCommand('mcp')} style={{ color: 'var(--ig-link)' }}>
+                          Antrian MCP
+                        </button>
+                      )}
+                      {post.scheduled_count > 0 && post.next_delivery_at && (
+                        <span className="text-amber-300">
+                          {post.scheduled_count} reaksi · {countdownLabel(post.next_delivery_at)}
+                        </span>
+                      )}
+                    </div>
                   </article>
                 );
               })}
             </div>
 
-            {/* Right Desktop Sidebar */}
-            <aside className="hidden w-[300px] shrink-0 space-y-5 xl:block">
+            {/* Right Sidebar (exact 300px profile + Switch #708DFF + Suggested + muted footer) */}
+            <aside className="hidden w-[300px] shrink-0 pt-3 lg:block">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <Avatar
                     initials={state.user_profile.avatar_initials}
                     gradient={state.user_profile.avatar_color}
                     size="md"
+                    className="!h-[44px] !w-[44px]"
                   />
-                  <div>
-                    <p className="text-sm font-bold">{state.user_profile.handle}</p>
-                    <p className="text-xs text-zinc-500">{state.user_profile.display_name}</p>
+                  <div className="leading-tight">
+                    <p className="text-[14px] font-semibold">{state.user_profile.handle}</p>
+                    <p className="text-[13px]" style={{ color: 'var(--ig-secondary-text)' }}>
+                      {state.user_profile.display_name}
+                    </p>
                   </div>
                 </div>
-                <button onClick={() => onOpenCommand('telemetry')} className="text-xs font-semibold text-sky-400 hover:underline">
+                <button
+                  onClick={() => onOpenCommand('telemetry')}
+                  className="text-[12px] font-semibold transition hover:opacity-80"
+                  style={{ color: 'var(--ig-link)' }}
+                >
                   Cermin
                 </button>
               </div>
 
-              {/* Pulse Card */}
-              <div className={`rounded-2xl border p-4 space-y-2.5 ${borderCls} ${isDark ? 'bg-white/[0.025]' : 'bg-zinc-50'}`}>
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-zinc-400">Pulse Realitas Hari Ini</span>
-                  <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${heatColor(state.avg_ego_heat)}`}>
-                    {state.avg_ego_heat}/100
-                  </span>
-                </div>
-                <p className="text-xs leading-relaxed text-zinc-400">
-                  Tidak semua pencapaian butuh panggung. Antrian MCP: <strong className="text-cyan-300">{state.counts.pending_mcp}</strong> event.
-                </p>
-                <button
-                  onClick={() => onOpenCommand('mcp')}
-                  className="w-full rounded-lg bg-white/10 py-1.5 text-xs font-semibold hover:bg-white/15"
-                >
-                  Buka Command Center
+              <div className="mt-6 mb-3 flex items-center justify-between text-[13px]">
+                <span className="font-semibold" style={{ color: 'var(--ig-secondary-text)' }}>
+                  Suggested for you
+                </span>
+                <button onClick={() => onOpenCommand('personas')} className="text-[12px] font-semibold hover:opacity-75">
+                  See all
                 </button>
               </div>
 
-              {/* Persona Roster */}
               <div className="space-y-3">
-                <p className="text-xs font-bold text-zinc-400">Agen Cermin Realitas</p>
-                {personas.slice(0, 6).map((p) => (
+                {personas.slice(0, 5).map((p) => (
                   <div key={p.id} className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <Avatar initials={p.initials} gradient={p.avatar_gradient} size="sm" verified={Boolean(p.verified)} />
-                      <div className="min-w-0">
-                        <p className="truncate text-xs font-bold">{p.handle}</p>
-                        <p className="truncate text-[10px] text-zinc-500">{p.short_label}</p>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <Avatar
+                        initials={p.initials}
+                        gradient={p.avatar_gradient}
+                        size="sm"
+                        className="!h-[36px] !w-[36px] !text-[11px]"
+                      />
+                      <div className="min-w-0 leading-tight">
+                        <p className="truncate text-[13px] font-semibold">{p.handle}</p>
+                        <p className="truncate text-[11px]" style={{ color: 'var(--ig-secondary-text)' }}>
+                          {p.short_label}
+                        </p>
                       </div>
                     </div>
                     <button
                       onClick={() => onSwitchApp('chatarsis')}
-                      className="text-[11px] font-semibold text-sky-400 hover:underline"
+                      className="text-[12px] font-semibold transition hover:opacity-80"
+                      style={{ color: 'var(--ig-link)' }}
                     >
                       Chat
                     </button>
                   </div>
                 ))}
               </div>
-            </aside>
-          </div>
-        </main>
-      )}
 
-      {/* Explore Grid */}
-      {section === 'explore' && (
-        <main className="flex-1 overflow-y-auto p-6">
-          <div className="mx-auto grid max-w-4xl grid-cols-3 gap-1.5">
-            {posts.map((p) => (
-              <button
-                key={p.id}
-                onClick={() => setDetailPostId(p.id)}
-                className={`group relative aspect-square overflow-hidden bg-gradient-to-br ${p.bg_gradient}`}
-              >
-                {p.media_type === 'image' && p.media_urls[0] ? (
-                  <img src={p.media_urls[0]} alt="" className="h-full w-full object-cover" />
-                ) : p.media_type === 'video' && p.media_urls[0] ? (
-                  <video src={p.media_urls[0]} muted className="h-full w-full object-cover" />
-                ) : (
-                  <div className="flex h-full items-center justify-center p-4 text-center">
-                    <p className="line-clamp-4 text-xs font-semibold text-white">{p.title || p.caption}</p>
-                  </div>
-                )}
-                <div className="absolute inset-0 flex items-center justify-center gap-5 bg-black/55 opacity-0 transition group-hover:opacity-100 text-sm font-bold text-white">
-                  <span className="flex items-center gap-1"><Heart className="h-4 w-4 fill-white" /> {p.likes_count}</span>
-                  <span className="flex items-center gap-1"><MessageCircle className="h-4 w-4 fill-white" /> {p.comments_count}</span>
-                </div>
-              </button>
-            ))}
+              <div className="mt-7 space-y-2 text-[11px] leading-relaxed" style={{ color: 'var(--ig-tertiary-text)' }}>
+                <p>About · Help · Dopamind · MCP ({state.counts.pending_mcp}) · Ego ({state.avg_ego_heat}) · Privacy</p>
+                <p>© 2026 MIRAGRAM</p>
+              </div>
+            </aside>
           </div>
         </main>
       )}
 
       {/* Profile Page */}
       {section === 'profile' && (
-        <main className="flex-1 overflow-y-auto p-8">
-          <div className="mx-auto max-w-4xl space-y-8">
-            <div className="flex items-center gap-10">
-              <Avatar initials={state.user_profile.avatar_initials} gradient={state.user_profile.avatar_color} size="xl" />
-              <div className="space-y-3">
-                <div className="flex items-center gap-3">
-                  <h2 className="text-xl font-semibold">{state.user_profile.handle}</h2>
+        <main className="flex-1 overflow-y-auto px-8 py-10">
+          <div className="mx-auto max-w-[935px] space-y-10">
+            <div className="flex items-center gap-14 px-8">
+              <Avatar
+                initials={state.user_profile.avatar_initials}
+                gradient={state.user_profile.avatar_color}
+                size="xl"
+                className="!h-[140px] !w-[140px] !text-4xl"
+              />
+              <div className="space-y-4">
+                <div className="flex items-center gap-4">
+                  <h2 className="text-[20px] font-normal">{state.user_profile.handle}</h2>
                   <button
                     onClick={() => onOpenCommand('settings')}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${isDark ? 'bg-white/12' : 'bg-zinc-200'}`}
+                    className="h-[32px] rounded-lg px-4 text-[13px] font-semibold"
+                    style={{ backgroundColor: 'var(--ig-secondary-background)' }}
                   >
-                    Pengaturan
+                    Settings
                   </button>
                 </div>
-                <div className="flex gap-6 text-sm">
-                  <span><strong>{posts.filter((p) => p.author_type === 'user').length}</strong> kiriman</span>
-                  <span><strong>{state.user_profile.followers}</strong> pengikut</span>
-                  <span><strong>{state.user_profile.following}</strong> mengikuti</span>
+                <div className="flex gap-8 text-[15px]">
+                  <span><strong>{posts.filter((p) => p.author_type === 'user').length}</strong> posts</span>
+                  <span><strong>{state.user_profile.followers}</strong> followers</span>
+                  <span><strong>{state.user_profile.following}</strong> following</span>
                 </div>
-                <div className="text-xs leading-relaxed">
-                  <p className="font-bold">{state.user_profile.display_name}</p>
-                  <p className="max-w-md text-zinc-400">{state.user_profile.bio}</p>
+                <div className="text-[14px] leading-snug">
+                  <p className="font-semibold">{state.user_profile.display_name}</p>
+                  <p className="max-w-md" style={{ color: 'var(--ig-secondary-text)' }}>{state.user_profile.bio}</p>
                 </div>
               </div>
             </div>
 
-            <div className={`flex justify-center gap-10 border-t text-xs font-bold uppercase tracking-widest ${borderCls}`}>
+            <div className="flex justify-center gap-14 border-t text-[12px] font-semibold uppercase tracking-widest" style={{ borderColor: 'var(--ig-separator)' }}>
               {[
-                { id: 'posts', label: 'Postingan', icon: Grid },
-                { id: 'reposted', label: 'Repost', icon: Repeat2 },
-                { id: 'saved', label: 'Tersimpan', icon: Bookmark },
+                { id: 'posts', label: 'Posts', icon: Grid },
+                { id: 'reposted', label: 'Reposts', icon: Repeat2 },
+                { id: 'saved', label: 'Saved', icon: Bookmark },
               ].map((t) => {
                 const Icon = t.icon;
+                const active = profileTab === t.id;
                 return (
                   <button
                     key={t.id}
                     onClick={() => setProfileTab(t.id as any)}
-                    className={`flex items-center gap-1.5 border-t pt-3 ${
-                      profileTab === t.id ? (isDark ? 'border-white text-white' : 'border-black text-black') : 'border-transparent text-zinc-500'
-                    }`}
+                    className="-mt-px flex items-center gap-1.5 border-t pt-3.5 transition"
+                    style={{
+                      borderColor: active ? 'var(--ig-primary-text)' : 'transparent',
+                      color: active ? 'var(--ig-primary-text)' : 'var(--ig-tertiary-text)',
+                    }}
                   >
                     <Icon className="h-3.5 w-3.5" /> {t.label}
                   </button>
@@ -682,7 +777,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
               })}
             </div>
 
-            <div className="grid grid-cols-3 gap-1.5">
+            <div className="grid grid-cols-3 gap-1">
               {profilePosts.map((p) => (
                 <button
                   key={p.id}
@@ -703,73 +798,183 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
         </main>
       )}
 
-      {/* Split Post Detail Modal (authentic Instagram Web modal) */}
+      {/* Floating Bottom-Right Messages Pill — Exact 2026 Instagram Web! */}
+      <button
+        onClick={() => onSwitchApp('chatarsis')}
+        className="fixed right-7 bottom-7 z-30 flex h-[52px] w-[244px] items-center justify-between rounded-full px-5 shadow-2xl border transition hover:brightness-110"
+        style={{
+          backgroundColor: 'var(--ig-secondary-background)',
+          borderColor: 'var(--ig-separator)',
+        }}
+      >
+        <span className="flex items-center gap-2.5 text-[15px] font-semibold">
+          <span className="relative">
+            <Send className="h-5 w-5" strokeWidth={1.9} />
+            {state.counts.unread_chats > 0 && (
+              <span
+                className="absolute -top-2 -right-2 flex h-[16px] min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-bold text-white"
+                style={{ backgroundColor: 'var(--ig-badge)' }}
+              >
+                {state.counts.unread_chats}
+              </span>
+            )}
+          </span>
+          Messages
+        </span>
+        <span className="flex -space-x-2">
+          {personas.slice(0, 3).map((p) => (
+            <Avatar
+              key={p.id}
+              initials={p.initials}
+              gradient={p.avatar_gradient}
+              size="xs"
+              className="!h-6 !w-6 !text-[8px] ring-2 ring-[#25292e]"
+            />
+          ))}
+        </span>
+      </button>
+
+      {/* Split Post Detail Modal — Exact 2026 Instagram (#212328 elevated pane, #2B3036 dividers) */}
       {detailPost && (
         <div
           onClick={() => setDetailPostId(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-6 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center p-10 backdrop-blur-[2px]"
+          style={{ backgroundColor: 'var(--ig-overlay)' }}
         >
+          <button
+            onClick={() => setDetailPostId(null)}
+            className="fixed top-4 right-5 text-white/90 hover:text-white"
+          >
+            <X className="h-7 w-7" />
+          </button>
+
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`flex h-[84vh] w-full max-w-5xl overflow-hidden rounded-xl border ${borderCls} ${isDark ? 'bg-[#0b0b0d]' : 'bg-white'}`}
+            className="flex h-[88vh] w-full max-w-[1160px] overflow-hidden rounded-[6px] border shadow-2xl"
+            style={{ borderColor: 'var(--ig-separator)' }}
           >
-            <div className={`flex flex-1 items-center justify-center bg-gradient-to-br ${detailPost.bg_gradient}`}>
+            {/* Left Media Pane */}
+            <div className={`flex flex-1 items-center justify-center bg-black`}>
               {detailPost.media_type === 'image' && detailPost.media_urls[0] ? (
                 <img src={detailPost.media_urls[0]} alt="" className="max-h-full max-w-full object-contain" />
               ) : detailPost.media_type === 'video' && detailPost.media_urls[0] ? (
-                <video src={detailPost.media_urls[0]} controls className="max-h-full max-w-full" />
+                <video src={detailPost.media_urls[0]} controls autoPlay className="max-h-full max-w-full" />
               ) : (
-                <div className="p-10 text-center">
+                <div className={`flex h-full w-full flex-col items-center justify-center bg-gradient-to-br p-10 text-center ${detailPost.bg_gradient}`}>
                   <h3 className="text-2xl font-bold text-white">{detailPost.title}</h3>
-                  <p className="mt-3 text-sm text-zinc-200">{detailPost.caption}</p>
+                  <p className="mt-3 max-w-md text-sm text-zinc-200">{detailPost.caption}</p>
                 </div>
               )}
             </div>
 
-            <div className={`flex w-[390px] shrink-0 flex-col border-l ${borderCls}`}>
-              <div className={`flex items-center justify-between border-b px-4 py-3 ${borderCls}`}>
-                <span className="text-xs font-bold">
-                  @{detailPost.author_persona?.handle || state.user_profile.handle}
-                </span>
-                <button onClick={() => setDetailPostId(null)}>
-                  <X className="h-4 w-4 text-zinc-400" />
-                </button>
+            {/* Right Elevated Detail & Comment Pane (#212328) */}
+            <div
+              className="flex w-[420px] shrink-0 flex-col border-l"
+              style={{
+                backgroundColor: 'var(--ig-elevated-background)',
+                borderColor: 'var(--ig-separator)',
+              }}
+            >
+              {/* Header */}
+              <div className="flex items-center justify-between border-b px-4 py-3" style={{ borderColor: 'var(--ig-separator)' }}>
+                <div className="flex items-center gap-2.5">
+                  <Avatar
+                    initials={detailPost.author_persona?.initials || state.user_profile.avatar_initials}
+                    gradient={detailPost.author_persona?.avatar_gradient || state.user_profile.avatar_color}
+                    size="xs"
+                    className="!h-[32px] !w-[32px]"
+                  />
+                  <span className="text-[14px] font-semibold">
+                    {detailPost.author_persona?.handle || state.user_profile.handle}
+                  </span>
+                  <span className={`rounded-full border px-1.5 py-[1px] text-[9px] font-bold ${heatColor(detailPost.ego_heat)}`}>
+                    {detailPost.ego_heat}
+                  </span>
+                </div>
+                <MoreHorizontal className="h-5 w-5 opacity-80" />
               </div>
-              <div className="flex-1 overflow-y-auto p-4 space-y-4">
-                <p className="text-xs leading-relaxed text-zinc-300">{detailPost.caption}</p>
+
+              {/* Scrollable Comments */}
+              <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+                <div className="flex items-start gap-3 text-[13.5px]">
+                  <Avatar
+                    initials={detailPost.author_persona?.initials || state.user_profile.avatar_initials}
+                    gradient={detailPost.author_persona?.avatar_gradient || state.user_profile.avatar_color}
+                    size="xs"
+                    className="!h-[32px] !w-[32px]"
+                  />
+                  <div>
+                    <strong className="mr-1.5">{detailPost.author_persona?.handle || state.user_profile.handle}</strong>
+                    <span>{detailPost.caption}</span>
+                    <p className="mt-1 text-[11px]" style={{ color: 'var(--ig-tertiary-text)' }}>
+                      {timeAgo(detailPost.created_at)}
+                    </p>
+                  </div>
+                </div>
+
                 {detailPost.comments.map((c) => (
-                  <div key={c.id} className="flex items-start gap-2.5 text-xs">
+                  <div key={c.id} className="flex items-start gap-3 text-[13.5px]">
                     <Avatar
                       initials={c.persona?.initials || state.user_profile.avatar_initials}
                       gradient={c.persona?.avatar_gradient}
                       size="xs"
+                      className="!h-[32px] !w-[32px]"
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <strong>{c.persona?.handle || state.user_profile.handle}</strong>
                         <PersonaTag persona={c.persona} psychTag={c.psych_tag} showSpoiler={state.spoiler_tags} />
                       </div>
-                      <p className="mt-0.5 leading-relaxed text-zinc-200">{c.body}</p>
-                      <span className="text-[10px] text-zinc-500">{timeAgo(c.created_at)}</span>
+                      <p className="mt-0.5 leading-snug">{c.body}</p>
+                      <p className="mt-1 text-[11px]" style={{ color: 'var(--ig-tertiary-text)' }}>
+                        {timeAgo(c.created_at)}
+                      </p>
                     </div>
                   </div>
                 ))}
               </div>
+
+              {/* Bottom Actions + Likes + Add a comment */}
+              <div className="border-t px-4 pt-3 pb-2" style={{ borderColor: 'var(--ig-separator)' }}>
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-4">
+                    <button onClick={() => interact(detailPost, 'like')}>
+                      <Heart className={`h-[24px] w-[24px] ${detailPost.user_liked ? 'fill-[#ff3040] text-[#ff3040]' : ''}`} strokeWidth={1.8} />
+                    </button>
+                    <MessageCircle className="h-[24px] w-[24px]" strokeWidth={1.8} />
+                    <button onClick={() => onSharePost(detailPost)}>
+                      <Send className="h-[22px] w-[22px]" strokeWidth={1.8} />
+                    </button>
+                  </div>
+                  <button onClick={() => interact(detailPost, 'save')}>
+                    <Bookmark className={`h-[23px] w-[23px] ${detailPost.saved ? 'fill-current' : ''}`} strokeWidth={1.8} />
+                  </button>
+                </div>
+                <p className="mt-2 text-[14px] font-semibold">{formatCount(detailPost.likes_count)} likes</p>
+                <p className="text-[11px]" style={{ color: 'var(--ig-tertiary-text)' }}>
+                  {detailPost.views_count} views · {timeAgo(detailPost.created_at)}
+                </p>
+              </div>
+
               <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  submitComment(detailPost.id, modalComment, () => setModalComment(''));
-                }}
-                className={`flex items-center gap-2 border-t p-3 ${borderCls}`}
+                onSubmit={submitModalComment}
+                className="flex items-center gap-3 border-t px-4 py-3"
+                style={{ borderColor: 'var(--ig-separator)' }}
               >
+                <Smile className="h-5 w-5 opacity-75" />
                 <input
                   value={modalComment}
                   onChange={(e) => setModalComment(e.target.value)}
-                  placeholder="Tulis balasan jujur..."
-                  className="flex-1 bg-transparent text-xs outline-none"
+                  placeholder="Add a comment..."
+                  className="flex-1 bg-transparent text-[13.5px] outline-none placeholder-[#8e8e8e]"
                 />
-                <button type="submit" className="text-xs font-bold text-sky-400">
-                  Kirim
+                <button
+                  type="submit"
+                  disabled={!modalComment.trim()}
+                  className="text-[14px] font-semibold disabled:opacity-35"
+                  style={{ color: 'var(--ig-link)' }}
+                >
+                  Post
                 </button>
               </form>
             </div>
@@ -781,11 +986,12 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
       {activeStory && (
         <div
           onClick={() => setActiveStory(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-6"
+          className="fixed inset-0 z-50 flex items-center justify-center p-6"
+          style={{ backgroundColor: 'rgba(12,16,20,0.92)' }}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`relative flex aspect-[9/16] max-h-[85vh] w-[360px] flex-col justify-between overflow-hidden rounded-2xl border border-white/15 bg-gradient-to-br p-5 ${activeStory.bg_gradient}`}
+            className={`relative flex aspect-[9/16] max-h-[85vh] w-[360px] flex-col justify-between overflow-hidden rounded-xl border border-white/15 bg-gradient-to-br p-5 ${activeStory.bg_gradient}`}
           >
             <div>
               <div className="h-0.5 w-full overflow-hidden rounded-full bg-white/25">
@@ -798,7 +1004,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                     gradient={activeStory.persona?.avatar_gradient}
                     size="xs"
                   />
-                  <span className="text-xs font-bold text-white">
+                  <span className="text-xs font-semibold text-white">
                     {activeStory.author_type === 'user' ? 'kamu' : activeStory.persona?.handle}
                   </span>
                 </div>
@@ -812,8 +1018,8 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
               <input
                 value={storyReply}
                 onChange={(e) => setStoryReply(e.target.value)}
-                placeholder="Balas ke Chatarsis..."
-                className="flex-1 rounded-full border border-white/25 bg-black/35 px-4 py-2 text-xs text-white outline-none placeholder-zinc-300"
+                placeholder="Reply to Chatarsis..."
+                className="flex-1 rounded-full border border-white/25 bg-black/35 px-4 py-2 text-xs text-white outline-none"
               />
               <button type="submit" className="rounded-full bg-white/20 p-2 text-white">
                 <Send className="h-3.5 w-3.5" />
@@ -828,12 +1034,13 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
           <form
             onSubmit={createStory}
-            className="w-full max-w-sm rounded-2xl border border-white/12 bg-[#16161a] p-5 space-y-3 text-white"
+            className="w-full max-w-sm rounded-2xl border p-5 space-y-3"
+            style={{ backgroundColor: 'var(--ig-elevated-background)', borderColor: 'var(--ig-separator)' }}
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold">Buat Story Refleksi</h3>
+              <h3 className="text-sm font-bold">New Story</h3>
               <button type="button" onClick={() => setShowAddStory(false)}>
-                <X className="h-4 w-4 text-zinc-400" />
+                <X className="h-4 w-4 opacity-70" />
               </button>
             </div>
             <textarea
@@ -841,10 +1048,15 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
               value={newStoryText}
               onChange={(e) => setNewStoryText(e.target.value)}
               placeholder="Pikiran singkat 24 jam..."
-              className="w-full resize-none rounded-xl border border-white/12 bg-black/40 p-3 text-xs outline-none"
+              className="w-full resize-none rounded-xl border p-3 text-xs outline-none"
+              style={{ backgroundColor: 'var(--ig-primary-background)', borderColor: 'var(--ig-separator)' }}
             />
-            <button type="submit" className="w-full rounded-xl bg-gradient-to-r from-fuchsia-600 to-amber-500 py-2 text-xs font-bold text-white">
-              Posting Story
+            <button
+              type="submit"
+              className="w-full rounded-xl py-2 text-xs font-bold text-white"
+              style={{ backgroundColor: 'var(--ig-primary-button)' }}
+            >
+              Share Story
             </button>
           </form>
         </div>

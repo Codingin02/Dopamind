@@ -2,29 +2,68 @@
 
 :root {
   color-scheme: dark;
-  --dm-bg: #000000;
-  --dm-surface: #121212;
-  --dm-border: rgba(255, 255, 255, 0.1);
+  /* Exact 2026 TikTok dark tokens */
+  --tt-bg: #000000;
+  --tt-surface: #121212;
+  --tt-elevated: #1f1f23;
+  --tt-accent: #fe2c55;
+  --tt-cyan: #25f4ee;
+  --tt-border: rgba(255, 255, 255, 0.12);
+  --tt-text-muted: #8a8b91;
+
+  /* Exact 2026 Instagram dark tokens (__fb-dark-mode) */
+  --ig-primary-background: #0c1014;
+  --ig-secondary-background: #25292e;
+  --ig-elevated-background: #212328;
+  --ig-elevated-highlight: #363636;
+  --ig-separator: #2b3036;
+  --ig-stroke: #363636;
+  --ig-primary-text: #f8f9f9;
+  --ig-secondary-text: #a2aab4;
+  --ig-tertiary-text: #737373;
+  --ig-link: #708dff;
+  --ig-link-hover: #85a1ff;
+  --ig-primary-button: #4a5df9;
+  --ig-secondary-button-hover: #363c44;
+  --ig-badge: #ff3040;
+  --ig-overlay: rgba(12, 16, 20, 0.72);
 }
 
 html.light {
   color-scheme: light;
-  --dm-bg: #ffffff;
-  --dm-surface: #f5f5f5;
-  --dm-border: rgba(0, 0, 0, 0.1);
+  --tt-bg: #ffffff;
+  --tt-surface: #f8f8f8;
+  --tt-elevated: #f1f1f2;
+  --tt-border: rgba(22, 24, 35, 0.12);
+  --tt-text-muted: #6e7075;
+
+  --ig-primary-background: #ffffff;
+  --ig-secondary-background: #efefef;
+  --ig-elevated-background: #ffffff;
+  --ig-elevated-highlight: #efefef;
+  --ig-separator: #dbdbdb;
+  --ig-stroke: #dbdbdb;
+  --ig-primary-text: #0c1014;
+  --ig-secondary-text: #737373;
+  --ig-tertiary-text: #8e8e8e;
+  --ig-link: #0095f6;
+  --ig-link-hover: #00376b;
+  --ig-primary-button: #0095f6;
+  --ig-secondary-button-hover: #e2e2e2;
+  --ig-badge: #ff3040;
+  --ig-overlay: rgba(0, 0, 0, 0.65);
 }
 
 html, body, #root {
   height: 100%;
   margin: 0;
-  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
 .font-editorial {
   font-family: "Instrument Serif", Georgia, serif;
 }
 
-/* Crisp subtle scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -33,11 +72,11 @@ html, body, #root {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.25);
+  background: rgba(148, 163, 184, 0.22);
   border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.45);
+  background: rgba(148, 163, 184, 0.42);
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -65,16 +104,6 @@ html, body, #root {
   background-size: 72px 72px;
 }
 
-/* Rotating sound disc for TikToxin */
-@keyframes dm-spin-slow {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-.animate-spin-slow {
-  animation: dm-spin-slow 6s linear infinite;
-}
-
-/* Double-click heart burst */
 @keyframes dm-heart-pop {
   0% { transform: scale(0.4); opacity: 0; }
   35% { transform: scale(1.22); opacity: 1; }
@@ -85,7 +114,6 @@ html, body, #root {
   animation: dm-heart-pop 0.72s cubic-bezier(0.2, 0.9, 0.3, 1) forwards;
 }
 
-/* Instagram gradient ring */
 .ig-story-ring {
   background: linear-gradient(45deg, #f09433 0%, #e6683c 25%, #dc2743 50%, #cc2366 75%, #bc1888 100%);
 }

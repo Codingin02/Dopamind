@@ -179,14 +179,14 @@ if (hasFfmpeg) {
 
   mkVideo(
     'tiktoxin-market.mp4',
-    '14+10*sin(Y/85+T*1.6)+6*cos(X/65-T*1.2)',
+    'clip(22+8*sin(Y/95+T*1.4)+5*cos(X/75-T*1.1),10,42)',
     'ALTCOIN  +140%',
-    'coba cek ulang niat unggahan ini',
+    'cek ulang niat unggahan ini',
     '0x25f4ee'
   );
   mkVideo(
     'tiktoxin-quiet.mp4',
-    '12+8*sin((X+Y)/110+T*0.9)+7*cos(Y/90-T*0.7)',
+    'clip(20+7*sin((X+Y)/120+T*0.9)+5*cos(Y/90-T*0.7),10,40)',
     'EGO  VS  TENANG',
     'ujian terbesar justru saat menang',
     '0x60a5fa'

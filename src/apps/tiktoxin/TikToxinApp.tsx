@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Home, Users, Compass, PlusSquare, Bell, User, Search, Heart, MessageCircle,
-  Bookmark, Repeat2, Share2, Play, Pause, Volume2, VolumeX, ChevronUp, ChevronDown,
-  Music2, Eye, Clock, Send, Trash2, Sparkles, MessageSquareHeart, Camera, Cpu,
+  Home, Compass, Users, UserCheck, Send, MessageSquare, PlusSquare,
+  MoreHorizontal, Search, Heart, MessageCircle, Bookmark, Share2,
+  Repeat2, Play, Pause, Volume2, VolumeX, ChevronUp, ChevronDown,
+  PanelLeftClose, PanelLeftOpen, X, Trash2, Eye, AtSign, Smile,
+  Cpu, Camera, Sun, Moon, Subtitles, SlidersHorizontal,
 } from 'lucide-react';
 import { api, countdownLabel, formatCount, heatColor, heatLabel, timeAgo } from '../../lib/api';
 import type { AppKey, AppStateOverview, NotificationItem, Persona, Post, PostComment } from '../../lib/types';
@@ -21,7 +23,39 @@ interface TikToxinAppProps {
   onReadAllNotifs: () => void;
 }
 
-type Section = 'foryou' | 'following' | 'explore' | 'activity' | 'profile';
+type Section = 'foryou' | 'explore' | 'following' | 'friends' | 'activity' | 'profile';
+
+function fmtVideoTime(sec: number): string {
+  if (!Number.isFinite(sec) || sec < 0) return '00:00';
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+/** Iconic TikTok music-note mark (clean chromatic cyan + magenta offset) */
+const TikToxinMark: React.FC<{ collapsed?: boolean }> = ({ collapsed }) => (
+  <div className="flex items-center gap-1.5 select-none">
+    <svg viewBox="0 0 32 32" className="h-[26px] w-[26px] shrink-0" aria-hidden="true">
+      <path
+        d="M21.4 3h-3.6v17.2a3.3 3.3 0 1 1-2.3-3.1V13.4a7 7 0 1 0 6 6.9V11.3c1.6 1.2 3.6 1.9 5.8 1.9V9.6c-3 0-5.4-2.4-5.9-5.3V3Z"
+        fill="#25F4EE"
+        transform="translate(-1.1 -0.6)"
+      />
+      <path
+        d="M21.4 3h-3.6v17.2a3.3 3.3 0 1 1-2.3-3.1V13.4a7 7 0 1 0 6 6.9V11.3c1.6 1.2 3.6 1.9 5.8 1.9V9.6c-3 0-5.4-2.4-5.9-5.3V3Z"
+        fill="#FE2C55"
+        transform="translate(1.1 0.6)"
+      />
+      <path
+        d="M21.4 3h-3.6v17.2a3.3 3.3 0 1 1-2.3-3.1V13.4a7 7 0 1 0 6 6.9V11.3c1.6 1.2 3.6 1.9 5.8 1.9V9.6c-3 0-5.4-2.4-5.9-5.3V3Z"
+        fill="#FFFFFF"
+      />
+    </svg>
+    {!collapsed && (
+      <span className="text-[21px] font-extrabold tracking-[-0.04em] text-white">TikToxin</span>
+    )}
+  </div>
+);
 
 export const TikToxinApp: React.FC<TikToxinAppProps> = ({
   posts,
@@ -35,33 +69,32 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
   onOpenCommand,
   onReadAllNotifs,
 }) => {
-  const isDark = state.theme === 'dark';
   const [section, setSection] = useState<Section>('foryou');
+  const [collapsed, setCollapsed] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const [search, setSearch] = useState('');
   const [muted, setMuted] = useState(true);
   const [paused, setPaused] = useState(false);
-  const [commentOpen, setCommentOpen] = useState(true);
+  const [autoScroll, setAutoScroll] = useState(false);
+  const [speed, setSpeed] = useState(1);
+  const [commentOpen, setCommentOpen] = useState(false);
   const [commentText, setCommentText] = useState('');
   const [replyTo, setReplyTo] = useState<PostComment | null>(null);
-  const [showEgoNote, setShowEgoNote] = useState(true);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [playerMenuOpen, setPlayerMenuOpen] = useState(false);
+  const [showEgoNote, setShowEgoNote] = useState(false);
   const [captionExpanded, setCaptionExpanded] = useState(false);
   const [heartPop, setHeartPop] = useState(false);
-  const [progress, setProgress] = useState(0);
-  const [sessionSec, setSessionSec] = useState(0);
+  const [curTime, setCurTime] = useState(0);
+  const [duration, setDuration] = useState(0);
   const [profileTab, setProfileTab] = useState<'posts' | 'reposted' | 'saved'>('posts');
   const [domainFilter, setDomainFilter] = useState('all');
+  const [followedSet, setFollowedSet] = useState<Record<string, boolean>>({});
   const videoRef = useRef<HTMLVideoElement>(null);
-
-  // Subtle dopamine awareness timer
-  useEffect(() => {
-    const id = window.setInterval(() => setSessionSec((s) => s + 1), 1000);
-    return () => window.clearInterval(id);
-  }, []);
 
   const filteredPosts = useMemo(() => {
     let list = [...posts];
-    if (section === 'following') {
+    if (section === 'following' || section === 'friends') {
       list = list.filter((p) => p.author_type === 'persona' || p.author_type === 'user');
     }
     if (domainFilter !== 'all') {
@@ -83,15 +116,15 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
   const currentPost = filteredPosts[Math.min(activeIndex, Math.max(0, filteredPosts.length - 1))] || null;
 
   useEffect(() => {
-    if (activeIndex >= filteredPosts.length && filteredPosts.length > 0) {
-      setActiveIndex(0);
-    }
+    if (activeIndex >= filteredPosts.length && filteredPosts.length > 0) setActiveIndex(0);
   }, [filteredPosts.length, activeIndex]);
 
   useEffect(() => {
-    setProgress(0);
+    setCurTime(0);
+    setDuration(0);
     setPaused(false);
     setCaptionExpanded(false);
+    setPlayerMenuOpen(false);
     if (currentPost) {
       api(`/api/posts/${currentPost.id}/interact`, {
         method: 'POST',
@@ -100,12 +133,15 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
     }
   }, [currentPost?.id]);
 
-  // Keyboard navigation like real TikTok desktop
+  useEffect(() => {
+    if (videoRef.current) videoRef.current.playbackRate = speed;
+  }, [speed, currentPost?.id]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if (section !== 'foryou' && section !== 'following') return;
+      if (section !== 'foryou' && section !== 'following' && section !== 'friends') return;
       if (e.key === 'ArrowDown' || e.key.toLowerCase() === 'j') {
         e.preventDefault();
         setActiveIndex((i) => Math.min(filteredPosts.length - 1, i + 1));
@@ -131,6 +167,15 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
       v.pause();
       setPaused(true);
     }
+  }
+
+  function seek(e: React.MouseEvent<HTMLDivElement>) {
+    const v = videoRef.current;
+    if (!v || !duration) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    v.currentTime = ratio * duration;
+    setCurTime(v.currentTime);
   }
 
   async function interact(post: Post, action: 'like' | 'save' | 'repost') {
@@ -179,214 +224,260 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
     profileTab === 'posts' ? p.author_type === 'user' : profileTab === 'reposted' ? p.user_reposted === 1 : p.saved === 1
   );
 
-  const sessionMins = Math.floor(sessionSec / 60);
-  const sessionSecs = String(sessionSec % 60).padStart(2, '0');
   const ttUnread = notifications.filter((n) => n.app === 'tiktoxin' && !n.read).length;
+  const pct = duration > 0 ? (curTime / duration) * 100 : 0;
 
   return (
-    <div className={`flex h-screen w-screen overflow-hidden ${isDark ? 'bg-black text-white' : 'bg-white text-zinc-900'}`}>
-      {/* Left TikTok Desktop Sidebar */}
+    <div className="flex h-screen w-screen overflow-hidden bg-black text-white">
+      {/* Left Sidebar — Exact 2026 TikTok Web (240px pure black, zero right border) */}
       <aside
-        className={`flex w-[236px] shrink-0 flex-col border-r px-3 py-4 ${
-          isDark ? 'border-white/10 bg-[#0b0b0d]' : 'border-zinc-200 bg-zinc-50'
-        }`}
+        className={`relative flex shrink-0 flex-col bg-black transition-[width] duration-200 ${
+          collapsed ? 'w-[72px] px-2' : 'w-[240px] px-4'
+        } pt-5 pb-3`}
       >
-        {/* Brand */}
-        <div className="mb-4 flex items-center justify-between px-2">
-          <div className="flex items-center gap-2">
-            <div className="relative flex h-8 w-8 items-center justify-center rounded-lg bg-black ring-1 ring-white/15">
-              <span className="absolute -left-0.5 -top-0.5 text-lg font-black text-[#25f4ee] opacity-85">T</span>
-              <span className="relative text-lg font-black text-[#fe2c55]">T</span>
-            </div>
-            <div className="leading-none">
-              <p className="text-[19px] font-black tracking-tight">TikToxin</p>
-              <p className="text-[9px] font-semibold uppercase tracking-[0.2em] text-zinc-500">Detoks Dopamin</p>
-            </div>
+        {/* Top Logo + Collapse button */}
+        <div className={`mb-4 flex items-center ${collapsed ? 'justify-center' : 'justify-between px-1'}`}>
+          <button onClick={() => setSection('foryou')}>
+            <TikToxinMark collapsed={collapsed} />
+          </button>
+          {!collapsed && (
+            <button
+              onClick={() => setCollapsed(true)}
+              className="rounded-md p-1 text-white/55 hover:bg-white/10 hover:text-white"
+              title="Ciutkan sidebar"
+            >
+              <PanelLeftClose className="h-[18px] w-[18px]" />
+            </button>
+          )}
+        </div>
+        {collapsed && (
+          <button
+            onClick={() => setCollapsed(false)}
+            className="mx-auto mb-3 rounded-md p-1.5 text-white/55 hover:bg-white/10 hover:text-white"
+            title="Perluas sidebar"
+          >
+            <PanelLeftOpen className="h-[18px] w-[18px]" />
+          </button>
+        )}
+
+        {/* Search Pill (40px height, rounded-full, rgba(255,255,255,0.12)) */}
+        {!collapsed ? (
+          <div className="relative mb-3">
+            <Search className="pointer-events-none absolute top-[12px] left-3.5 h-4 w-4 text-white/50" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search"
+              className="h-[40px] w-full rounded-full bg-white/[0.12] pr-4 pl-10 text-[14px] text-white placeholder-white/45 outline-none focus:bg-white/[0.16]"
+            />
           </div>
-        </div>
+        ) : (
+          <button
+            onClick={() => setCollapsed(false)}
+            className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-white/[0.12] text-white/80 hover:bg-white/[0.18]"
+          >
+            <Search className="h-4 w-4" />
+          </button>
+        )}
 
-        {/* Search */}
-        <div className="relative mb-3 px-1">
-          <Search className="pointer-events-none absolute top-2.5 left-4 h-3.5 w-3.5 text-zinc-500" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari topik, #tagar..."
-            className={`w-full rounded-full py-2 pr-3 pl-9 text-xs outline-none transition ${
-              isDark ? 'bg-white/[0.08] text-white placeholder-zinc-500 focus:bg-white/[0.13]' : 'bg-zinc-200/70 text-zinc-900'
-            }`}
-          />
-        </div>
-
-        {/* Main Nav */}
-        <nav className="space-y-0.5">
+        {/* Nav List — Exact 40px rows / 44px stride */}
+        <nav className="space-y-1">
           {[
-            { id: 'foryou', label: 'Untuk Anda', icon: Home },
-            { id: 'following', label: 'Mengikuti', icon: Users },
-            { id: 'explore', label: 'Jelajahi', icon: Compass },
-            { id: 'activity', label: 'Aktivitas', icon: Bell, badge: ttUnread },
-            { id: 'profile', label: 'Profil Saya', icon: User },
+            { id: 'foryou', label: 'For You', icon: Home, filled: true },
+            { id: 'explore', label: 'Explore', icon: Compass },
+            { id: 'following', label: 'Following', icon: UserCheck },
+            { id: 'friends', label: 'Friends', icon: Users },
+            { id: 'messages', label: 'Messages', icon: Send, badge: state.counts.unread_chats, action: () => onSwitchApp('chatarsis') },
+            {
+              id: 'activity',
+              label: 'Activity',
+              icon: MessageSquare,
+              badge: ttUnread,
+              action: () => {
+                setSection('activity');
+                if (ttUnread > 0) onReadAllNotifs();
+              },
+            },
+            { id: 'upload', label: 'Upload', icon: PlusSquare, action: () => onOpenUpload('tiktoxin') },
+            { id: 'profile', label: 'Profile', icon: null },
           ].map((item) => {
-            const Icon = item.icon;
             const active = section === item.id;
+            const Icon = item.icon;
             return (
               <button
                 key={item.id}
-                onClick={() => {
-                  setSection(item.id as Section);
-                  if (item.id === 'activity' && ttUnread > 0) onReadAllNotifs();
-                }}
-                className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-[13.5px] font-semibold transition ${
+                onClick={() => (item.action ? item.action() : setSection(item.id as Section))}
+                className={`flex h-[40px] w-full items-center ${collapsed ? 'justify-center px-0' : 'gap-3 px-2.5'} rounded-lg text-[15px] font-semibold transition ${
                   active
-                    ? isDark
-                      ? 'bg-white/[0.08] text-[#fe2c55]'
-                      : 'bg-zinc-200 text-[#fe2c55]'
-                    : isDark
-                      ? 'text-zinc-300 hover:bg-white/[0.05]'
-                      : 'text-zinc-700 hover:bg-zinc-200/60'
+                    ? 'bg-white/[0.08] text-[#fe2c55]'
+                    : 'text-white/92 hover:bg-white/[0.06]'
                 }`}
+                title={item.label}
               >
-                <span className="flex items-center gap-3">
-                  <Icon className="h-5 w-5" />
-                  {item.label}
+                <span className="relative flex h-6 w-6 shrink-0 items-center justify-center">
+                  {Icon ? (
+                    <Icon className={`h-[21px] w-[21px] ${active && item.filled ? 'fill-[#fe2c55]' : ''}`} strokeWidth={active ? 2.2 : 1.9} />
+                  ) : (
+                    <Avatar initials={state.user_profile.avatar_initials} gradient={state.user_profile.avatar_color} size="xs" className="!h-6 !w-6 !text-[9px]" />
+                  )}
+                  {item.badge ? (
+                    <span className="absolute -top-1.5 -right-2 flex h-[16px] min-w-[16px] items-center justify-center rounded-full bg-[#fe2c55] px-1 text-[10px] font-bold leading-none text-white">
+                      {item.badge}
+                    </span>
+                  ) : null}
                 </span>
-                {item.badge ? (
-                  <span className="rounded-full bg-[#fe2c55] px-1.5 py-0.5 text-[10px] font-bold text-white">
-                    {item.badge}
-                  </span>
-                ) : null}
+                {!collapsed && <span className="truncate">{item.label}</span>}
               </button>
             );
           })}
 
-          <button
-            onClick={() => onOpenUpload('tiktoxin')}
-            className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-[#fe2c55] py-2.5 text-sm font-bold text-white shadow-lg shadow-[#fe2c55]/20 transition hover:bg-[#e11d48]"
-          >
-            <PlusSquare className="h-4 w-4" />
-            Unggah Video / Status
-          </button>
+          {/* More popover button */}
+          <div className="relative">
+            <button
+              onClick={() => setMoreMenuOpen((v) => !v)}
+              className={`flex h-[40px] w-full items-center ${collapsed ? 'justify-center px-0' : 'gap-3 px-2.5'} rounded-lg text-[15px] font-semibold text-white/92 transition hover:bg-white/[0.06]`}
+              title="More"
+            >
+              <MoreHorizontal className="h-[21px] w-[21px] shrink-0" />
+              {!collapsed && <span>More</span>}
+            </button>
+            {moreMenuOpen && (
+              <div className="absolute bottom-11 left-0 z-40 w-[216px] rounded-xl border border-white/12 bg-[#1f1f23] p-1.5 shadow-2xl">
+                <button
+                  onClick={() => { setMoreMenuOpen(false); onSwitchApp('miragram'); }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium hover:bg-white/10"
+                >
+                  <Camera className="h-4 w-4 text-zinc-300" /> Buka Miragram
+                </button>
+                <button
+                  onClick={() => { setMoreMenuOpen(false); onSwitchApp('chatarsis'); }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium hover:bg-white/10"
+                >
+                  <Send className="h-4 w-4 text-emerald-400" /> Buka Chatarsis
+                </button>
+                <button
+                  onClick={() => { setMoreMenuOpen(false); onOpenCommand('mcp'); }}
+                  className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-[13px] font-medium hover:bg-white/10"
+                >
+                  <span className="flex items-center gap-2.5"><Cpu className="h-4 w-4 text-[#25f4ee]" /> Antrian MCP</span>
+                  <span className="text-[11px] font-bold text-[#25f4ee]">{state.counts.pending_mcp}</span>
+                </button>
+                <button
+                  onClick={() => { setMoreMenuOpen(false); onOpenCommand('telemetry'); }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium hover:bg-white/10"
+                >
+                  <SlidersHorizontal className="h-4 w-4 text-zinc-300" /> Cermin Ego
+                </button>
+              </div>
+            )}
+          </div>
         </nav>
 
-        {/* Scroll friction reminder */}
-        <div className={`mt-4 rounded-xl border p-2.5 text-[11px] ${isDark ? 'border-white/8 bg-white/[0.03]' : 'border-zinc-200 bg-white'}`}>
-          <div className="flex items-center justify-between text-zinc-400">
-            <span className="flex items-center gap-1 font-medium">
-              <Clock className="h-3 w-3 text-[#25f4ee]" /> Durasi sesi
-            </span>
-            <span className="font-mono font-semibold text-white">{sessionMins}:{sessionSecs}</span>
-          </div>
-          <p className="mt-1 text-[10px] leading-snug text-zinc-500">
-            Sadar: dorongan upload sering memuncak pas ego lagi hangat.
-          </p>
-        </div>
-
-        {/* Following Specialist Roster */}
-        <div className="mt-3 min-h-0 flex-1 overflow-y-auto px-1 no-scrollbar">
-          <p className="mb-1.5 px-2 text-[10px] font-bold uppercase tracking-wider text-zinc-500">Agen Penguji Realitas</p>
-          <div className="space-y-0.5">
-            {personas.slice(0, 6).map((p) => (
-              <div
-                key={p.id}
-                className={`flex items-center gap-2 rounded-lg px-2 py-1 ${isDark ? 'hover:bg-white/[0.04]' : 'hover:bg-zinc-200/50'}`}
-              >
-                <Avatar initials={p.initials} gradient={p.avatar_gradient} size="xs" verified={Boolean(p.verified)} />
-                <div className="min-w-0">
-                  <p className="truncate text-xs font-semibold">{p.display_name}</p>
-                  <p className="truncate text-[10px] text-zinc-500">{p.short_label}</p>
-                </div>
+        {/* Hairline + Following accounts (matches real TikTok Web) */}
+        {!collapsed && (
+          <>
+            <div className="my-3 h-px bg-white/[0.12]" />
+            <div className="min-h-0 flex-1 overflow-y-auto no-scrollbar">
+              <p className="mb-2 px-2 text-[12px] font-semibold text-white/60">Following accounts</p>
+              <div className="space-y-1">
+                {personas.slice(0, 5).map((p) => (
+                  <button
+                    key={p.id}
+                    onClick={() => onSwitchApp('chatarsis')}
+                    className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition hover:bg-white/[0.06]"
+                  >
+                    <Avatar
+                      initials={p.initials}
+                      gradient={p.avatar_gradient}
+                      size="xs"
+                      verified={Boolean(p.verified)}
+                      className="!h-7 !w-7 !text-[10px]"
+                    />
+                    <div className="min-w-0 leading-tight">
+                      <p className="truncate text-[13px] font-bold text-white/95">{p.display_name}</p>
+                      <p className="truncate text-[11px] text-white/50">{p.handle}</p>
+                    </div>
+                  </button>
+                ))}
               </div>
-            ))}
-          </div>
-        </div>
+            </div>
 
-        {/* Ecosystem Switcher Footer */}
-        <div className={`mt-3 border-t pt-3 space-y-1.5 ${isDark ? 'border-white/10' : 'border-zinc-200'}`}>
-          <div className="grid grid-cols-2 gap-1.5">
-            <button
-              onClick={() => onSwitchApp('chatarsis')}
-              className={`relative flex items-center justify-center gap-1.5 rounded-lg border py-1.5 text-[11px] font-semibold transition ${
-                isDark ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20' : 'border-emerald-600/30 bg-emerald-50 text-emerald-700'
-              }`}
-            >
-              <MessageSquareHeart className="h-3.5 w-3.5" />
-              Chatarsis
-              {state.counts.unread_chats > 0 && (
-                <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-emerald-500 px-1 text-[9px] font-bold text-black">
-                  {state.counts.unread_chats}
-                </span>
-              )}
-            </button>
-            <button
-              onClick={() => onSwitchApp('miragram')}
-              className={`flex items-center justify-center gap-1.5 rounded-lg border py-1.5 text-[11px] font-semibold transition ${
-                isDark ? 'border-fuchsia-500/25 bg-fuchsia-500/10 text-fuchsia-300 hover:bg-fuchsia-500/20' : 'border-fuchsia-600/30 bg-fuchsia-50 text-fuchsia-700'
-              }`}
-            >
-              <Camera className="h-3.5 w-3.5" />
-              Miragram
-            </button>
-          </div>
-          <button
-            onClick={() => onOpenCommand('mcp')}
-            className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition ${
-              isDark ? 'bg-white/[0.05] text-zinc-300 hover:bg-white/[0.1]' : 'bg-zinc-200 text-zinc-700'
-            }`}
-          >
-            <span className="flex items-center gap-1.5">
-              <Cpu className="h-3.5 w-3.5 text-[#25f4ee]" />
-              MCP & Cermin Ego
-            </span>
-            <span className="rounded-full bg-cyan-400/20 px-1.5 py-[1px] text-[10px] font-bold text-cyan-300">
-              {state.counts.pending_mcp}
-            </span>
-          </button>
-        </div>
+            {/* Muted footer links */}
+            <div className="mt-2 px-2 text-[11px] leading-relaxed text-white/40">
+              <p>Dopamind · Realitas · Privasi</p>
+              <p>© 2026 TikToxin</p>
+            </div>
+
+            {/* Bottom dual pills matching "Get Coins" / "Get App" */}
+            <div className="mt-2.5 grid grid-cols-2 gap-2">
+              <button
+                onClick={() => onOpenCommand('mcp')}
+                className="flex h-[28px] items-center justify-center gap-1.5 rounded-full border border-white/10 bg-white/[0.08] text-[11px] font-semibold text-white/90 hover:bg-white/[0.14]"
+              >
+                <span className="h-2 w-2 rounded-full bg-[#25f4ee]" />
+                MCP {state.counts.pending_mcp > 0 ? `(${state.counts.pending_mcp})` : ''}
+              </button>
+              <button
+                onClick={() => onSwitchApp('miragram')}
+                className="flex h-[28px] items-center justify-center gap-1.5 rounded-full border border-white/10 bg-white/[0.08] text-[11px] font-semibold text-white/90 hover:bg-white/[0.14]"
+              >
+                Miragram
+              </button>
+            </div>
+          </>
+        )}
       </aside>
 
-      {/* Main Content Stage */}
-      {(section === 'foryou' || section === 'following') && (
-        <main className="flex min-w-0 flex-1 overflow-hidden">
-          {/* Center vertical video stage */}
-          <div className="relative flex flex-1 items-center justify-center gap-5 overflow-hidden px-4 py-4">
-            {currentPost ? (
-              <>
-                {/* 9:16 TikTok Player Card */}
-                <div
-                  onDoubleClick={() => interact(currentPost, 'like')}
-                  className={`relative flex h-full shrink-0 max-h-[calc(100vh-36px)] aspect-[9/16] max-w-full flex-col justify-end overflow-hidden rounded-2xl border border-white/12 bg-gradient-to-br shadow-2xl ${currentPost.bg_gradient || 'from-zinc-900 via-neutral-950 to-black'}`}
-                >
-                  {/* Media Layer */}
+      {/* Main Content — Full-width 16px-inset immersive rounded-2xl theater card (exact 2026 TikTok!) */}
+      {(section === 'foryou' || section === 'following' || section === 'friends') && (
+        <main className="flex min-w-0 flex-1 overflow-hidden p-4 gap-4">
+          {currentPost ? (
+            <div
+              onDoubleClick={() => interact(currentPost, 'like')}
+              className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-[16px] bg-[#161413]"
+            >
+              {/* Soft blurred ambient backdrop across left/right wings just like real TikTok theater */}
+              <div className="pointer-events-none absolute inset-0 overflow-hidden">
+                {currentPost.media_type === 'image' && currentPost.media_urls[0] ? (
+                  <img src={currentPost.media_urls[0]} alt="" className="h-full w-full scale-110 object-cover opacity-35 blur-3xl" />
+                ) : (
+                  <div className={`h-full w-full bg-gradient-to-br opacity-45 ${currentPost.bg_gradient || 'from-stone-900 via-zinc-950 to-black'}`} />
+                )}
+                <div className="absolute inset-0 bg-black/35" />
+              </div>
+
+              {/* Centered Vertical Video / Image / Text Stage */}
+              <div className="relative flex min-h-0 flex-1 items-center justify-center">
+                <div className="relative h-full aspect-[9/16] max-w-full overflow-hidden bg-black shadow-2xl">
                   {currentPost.media_type === 'video' && currentPost.media_urls[0] ? (
                     <video
                       ref={videoRef}
                       key={currentPost.media_urls[0]}
                       src={currentPost.media_urls[0]}
                       autoPlay
-                      loop
+                      loop={!autoScroll}
                       muted={muted}
                       playsInline
                       preload="auto"
                       onClick={togglePlay}
-                      onTimeUpdate={(e) => {
-                        const el = e.currentTarget;
-                        if (el.duration) setProgress((el.currentTime / el.duration) * 100);
+                      onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
+                      onTimeUpdate={(e) => setCurTime(e.currentTarget.currentTime || 0)}
+                      onEnded={() => {
+                        if (autoScroll && activeIndex < filteredPosts.length - 1) {
+                          setActiveIndex((i) => i + 1);
+                        }
                       }}
-                      className="absolute inset-0 h-full w-full cursor-pointer object-cover"
+                      className="h-full w-full cursor-pointer object-cover"
                     />
                   ) : currentPost.media_type === 'image' && currentPost.media_urls[0] ? (
-                    <img
-                      src={currentPost.media_urls[0]}
-                      alt={currentPost.title}
-                      className="absolute inset-0 h-full w-full object-cover"
-                    />
+                    <img src={currentPost.media_urls[0]} alt={currentPost.title} className="h-full w-full object-cover" />
                   ) : (
                     <div
-                      className={`absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-br p-8 text-center ${
+                      className={`flex h-full w-full flex-col items-center justify-center bg-gradient-to-br p-8 text-center ${
                         currentPost.bg_gradient || 'from-zinc-900 via-neutral-950 to-black'
                       }`}
                     >
-                      <span className="mb-4 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.22em] text-zinc-300">
+                      <span className="mb-3 text-[11px] font-semibold uppercase tracking-[0.22em] text-white/55">
                         {currentPost.domain_label}
                       </span>
                       {currentPost.title && (
@@ -394,329 +485,328 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                           {currentPost.title}
                         </h2>
                       )}
-                      <p className="mt-4 text-sm leading-relaxed text-zinc-200/95">
-                        {currentPost.caption}
-                      </p>
+                      <p className="mt-4 text-[15px] leading-relaxed text-white/90">{currentPost.caption}</p>
                     </div>
                   )}
 
-                  {/* Subtle top controls */}
-                  <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between bg-gradient-to-b from-black/65 to-transparent p-3.5">
-                    <div className="pointer-events-auto flex items-center gap-2">
-                      <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold backdrop-blur-sm ${heatColor(currentPost.ego_heat)}`}>
-                        {heatLabel(currentPost.ego_heat)} · {currentPost.ego_heat}
-                      </span>
-                      {currentPost.mcp_status === 'pending' && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-cyan-500/20 border border-cyan-400/40 px-2 py-0.5 text-[10px] font-semibold text-cyan-200 backdrop-blur-sm">
-                          <Sparkles className="h-3 w-3" /> Antrian MCP
-                        </span>
-                      )}
-                    </div>
-                    <div className="pointer-events-auto flex items-center gap-1.5">
-                      {currentPost.media_type === 'video' && (
-                        <button
-                          onClick={() => setMuted((m) => !m)}
-                          className="rounded-full bg-black/50 p-2 text-white backdrop-blur-sm hover:bg-black/75"
-                          title={muted ? 'Nyalakan suara' : 'Bisukan'}
-                        >
-                          {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-                        </button>
-                      )}
-                      {currentPost.author_type === 'user' && (
-                        <button
-                          onClick={() => deletePost(currentPost.id)}
-                          className="rounded-full bg-black/50 p-2 text-zinc-300 backdrop-blur-sm hover:bg-rose-600/80 hover:text-white"
-                          title="Hapus unggahan"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Pause indicator */}
                   {paused && currentPost.media_type === 'video' && (
                     <button
                       onClick={togglePlay}
                       className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-black/50 p-5 text-white backdrop-blur-sm"
                     >
-                      <Play className="h-8 w-8 fill-white" />
+                      <Play className="h-9 w-9 fill-white" />
                     </button>
                   )}
 
-                  {/* Double-click heart burst */}
                   {heartPop && (
                     <div className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
                       <Heart className="h-24 w-24 animate-heart-pop fill-[#fe2c55] text-[#fe2c55]" />
                     </div>
                   )}
+                </div>
 
-                  {/* Bottom gradient metadata overlay */}
-                  <div className="relative z-10 bg-gradient-to-t from-black/90 via-black/55 to-transparent p-4 pt-12">
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-bold text-white">
-                        @{currentPost.author_type === 'persona' ? currentPost.author_persona?.handle : state.user_profile.handle}
+                {/* Bottom-Left Creator Row & Caption (exact real TikTok position inside theater card!) */}
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/35 to-transparent px-5 pt-16 pb-4">
+                  <div className="pointer-events-auto max-w-[60%] space-y-1.5">
+                    <div className="flex items-center gap-2.5">
+                      <Avatar
+                        initials={
+                          currentPost.author_type === 'persona'
+                            ? currentPost.author_persona?.initials || 'AG'
+                            : state.user_profile.avatar_initials
+                        }
+                        gradient={
+                          currentPost.author_type === 'persona'
+                            ? currentPost.author_persona?.avatar_gradient
+                            : state.user_profile.avatar_color
+                        }
+                        size="xs"
+                        className="!h-6 !w-6 !text-[9px]"
+                      />
+                      <span className="text-[14px] font-bold text-white drop-shadow">
+                        {currentPost.author_type === 'persona'
+                          ? currentPost.author_persona?.handle
+                          : state.user_profile.handle}
                       </span>
-                      <span className="text-[11px] text-zinc-400">· {timeAgo(currentPost.created_at)}</span>
+                      {currentPost.author_type === 'persona' && (
+                        <button
+                          onClick={() =>
+                            setFollowedSet((prev) => ({
+                              ...prev,
+                              [currentPost.id]: !prev[currentPost.id],
+                            }))
+                          }
+                          className={`rounded-md px-3 py-1 text-[12px] font-bold transition ${
+                            followedSet[currentPost.id]
+                              ? 'bg-white/20 text-white'
+                              : 'bg-[#fe2c55] text-white hover:bg-[#ef2950]'
+                          }`}
+                        >
+                          {followedSet[currentPost.id] ? 'Following' : 'Follow'}
+                        </button>
+                      )}
+                      {currentPost.mcp_status === 'pending' && (
+                        <button
+                          onClick={() => onOpenCommand('mcp')}
+                          className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-semibold text-[#25f4ee] backdrop-blur-sm"
+                        >
+                          Antrian MCP
+                        </button>
+                      )}
                     </div>
-                    {currentPost.title && currentPost.media_type !== 'text' && (
-                      <p className="mt-1 text-sm font-semibold text-white">{currentPost.title}</p>
-                    )}
+
                     {currentPost.media_type !== 'text' && (
-                      <div className="mt-1">
-                        <p className={`${captionExpanded ? '' : 'line-clamp-3'} text-[13px] leading-snug text-zinc-100/95`}>
-                          {currentPost.caption}
-                        </p>
-                        {currentPost.caption.length > 110 && (
+                      <div className="text-[14px] leading-snug text-white drop-shadow">
+                        <span className={captionExpanded ? '' : 'line-clamp-2'}>
+                          {currentPost.title ? `${currentPost.title} — ` : ''}
+                          {currentPost.caption}{' '}
+                          {currentPost.hashtags.map((h) => (
+                            <span key={h} className="font-semibold text-white">#{h} </span>
+                          ))}
+                        </span>
+                        {currentPost.caption.length > 90 && (
                           <button
                             onClick={() => setCaptionExpanded((v) => !v)}
-                            className="mt-0.5 text-[11px] font-semibold text-zinc-300 hover:text-white"
+                            className="ml-1 text-[12px] font-bold text-white/75 hover:text-white"
                           >
-                            {captionExpanded ? 'ringkas' : 'selengkapnya'}
+                            {captionExpanded ? 'less' : 'more'}
                           </button>
                         )}
                       </div>
                     )}
-                    {currentPost.hashtags.length > 0 && (
-                      <p className="mt-1.5 flex flex-wrap gap-1.5 text-xs font-semibold text-[#25f4ee]">
-                        {currentPost.hashtags.map((h) => (
-                          <span key={h}>#{h}</span>
-                        ))}
-                      </p>
-                    )}
-                    <div className="mt-2.5 flex items-center gap-2 text-[11px] text-zinc-300">
-                      <Music2 className="h-3.5 w-3.5 shrink-0" />
-                      <span className="truncate">{currentPost.music_title}</span>
-                    </div>
-
-                    {/* Progress bar for videos */}
-                    {currentPost.media_type === 'video' && (
-                      <div className="mt-2.5 h-[3px] w-full overflow-hidden rounded-full bg-white/25">
-                        <div className="h-full bg-white transition-all duration-100" style={{ width: `${progress}%` }} />
-                      </div>
-                    )}
                   </div>
                 </div>
 
-                {/* Right-of-video TikTok Action Rail */}
-                <div className="flex flex-col items-center gap-4 self-end pb-4">
-                  {/* Author avatar */}
-                  <div className="mb-1">
-                    <Avatar
-                      initials={
-                        currentPost.author_type === 'persona'
-                          ? currentPost.author_persona?.initials || 'AG'
-                          : state.user_profile.avatar_initials
-                      }
-                      gradient={
-                        currentPost.author_type === 'persona'
-                          ? currentPost.author_persona?.avatar_gradient
-                          : state.user_profile.avatar_color
-                      }
-                      size="md"
-                      verified={Boolean(currentPost.author_persona?.verified)}
-                    />
-                  </div>
-
-                  {/* Like */}
-                  <button onClick={() => interact(currentPost, 'like')} className="group flex flex-col items-center gap-1">
-                    <span
-                      className={`flex h-12 w-12 items-center justify-center rounded-full transition ${
-                        isDark ? 'bg-white/10 group-hover:bg-white/18' : 'bg-zinc-200 group-hover:bg-zinc-300'
-                      }`}
-                    >
-                      <Heart
-                        className={`h-6 w-6 transition ${
-                          currentPost.user_liked ? 'scale-110 fill-[#fe2c55] text-[#fe2c55]' : ''
-                        }`}
-                      />
-                    </span>
-                    <span className="text-xs font-bold">{formatCount(currentPost.likes_count)}</span>
-                  </button>
-
-                  {/* Comments */}
-                  <button onClick={() => setCommentOpen((v) => !v)} className="group flex flex-col items-center gap-1">
-                    <span
-                      className={`flex h-12 w-12 items-center justify-center rounded-full transition ${
-                        commentOpen
-                          ? 'bg-white text-black'
-                          : isDark
-                            ? 'bg-white/10 group-hover:bg-white/18'
-                            : 'bg-zinc-200'
-                      }`}
-                    >
-                      <MessageCircle className="h-6 w-6" />
-                    </span>
-                    <span className="text-xs font-bold">{formatCount(currentPost.comments_count)}</span>
-                  </button>
-
-                  {/* Bookmark / Save */}
-                  <button onClick={() => interact(currentPost, 'save')} className="group flex flex-col items-center gap-1">
-                    <span
-                      className={`flex h-12 w-12 items-center justify-center rounded-full transition ${
-                        isDark ? 'bg-white/10 group-hover:bg-white/18' : 'bg-zinc-200'
-                      }`}
-                    >
-                      <Bookmark
-                        className={`h-6 w-6 transition ${currentPost.saved ? 'fill-amber-400 text-amber-400' : ''}`}
-                      />
-                    </span>
-                    <span className="text-xs font-bold">{currentPost.saved ? 'Disimpan' : 'Simpan'}</span>
-                  </button>
-
-                  {/* Repost */}
-                  <button onClick={() => interact(currentPost, 'repost')} className="group flex flex-col items-center gap-1">
-                    <span
-                      className={`flex h-12 w-12 items-center justify-center rounded-full transition ${
-                        isDark ? 'bg-white/10 group-hover:bg-white/18' : 'bg-zinc-200'
-                      }`}
-                    >
-                      <Repeat2
-                        className={`h-6 w-6 transition ${currentPost.user_reposted ? 'text-emerald-400' : ''}`}
-                      />
-                    </span>
-                    <span className="text-xs font-bold">{formatCount(currentPost.reposts_count)}</span>
-                  </button>
-
-                  {/* Share to Chatarsis */}
-                  <button onClick={() => onSharePost(currentPost)} className="group flex flex-col items-center gap-1">
-                    <span
-                      className={`flex h-12 w-12 items-center justify-center rounded-full transition ${
-                        isDark ? 'bg-white/10 group-hover:bg-white/18' : 'bg-zinc-200'
-                      }`}
-                    >
-                      <Share2 className="h-6 w-6" />
-                    </span>
-                    <span className="text-xs font-bold">{formatCount(currentPost.shares_count)}</span>
-                  </button>
-
-                  {/* Rotating disc */}
-                  <div
-                    className={`mt-2 flex h-11 w-11 items-center justify-center rounded-full border-8 border-zinc-800 bg-gradient-to-br from-[#25f4ee]/40 to-[#fe2c55]/40 ${
-                      paused ? '' : 'animate-spin-slow'
-                    }`}
+                {/* Right Floating Action Icons — PURE WHITE ICONS, ZERO GRAY CIRCLES (exact 2026 TikTok!) */}
+                <div className="absolute right-5 bottom-5 z-10 flex flex-col items-center gap-3.5">
+                  <button
+                    onClick={() => interact(currentPost, 'like')}
+                    className="group flex flex-col items-center gap-0.5 text-white drop-shadow-md"
+                    title="Like"
                   >
-                    <Music2 className="h-4 w-4 text-white" />
-                  </div>
+                    <Heart
+                      className={`h-[26px] w-[26px] transition group-hover:scale-110 ${
+                        currentPost.user_liked ? 'fill-[#fe2c55] text-[#fe2c55]' : 'fill-white text-white'
+                      }`}
+                    />
+                    <span className="text-[12px] font-bold tabular-nums">{formatCount(currentPost.likes_count)}</span>
+                  </button>
+
+                  <button
+                    onClick={() => setCommentOpen((v) => !v)}
+                    className="group flex flex-col items-center gap-0.5 text-white drop-shadow-md"
+                    title="Comments"
+                  >
+                    <MessageCircle
+                      className={`h-[26px] w-[26px] transition group-hover:scale-110 ${
+                        commentOpen ? 'fill-[#25f4ee] text-[#25f4ee]' : 'fill-white text-white'
+                      }`}
+                    />
+                    <span className="text-[12px] font-bold tabular-nums">{formatCount(currentPost.comments_count)}</span>
+                  </button>
+
+                  <button
+                    onClick={() => interact(currentPost, 'save')}
+                    className="group flex flex-col items-center gap-0.5 text-white drop-shadow-md"
+                    title="Save"
+                  >
+                    <Bookmark
+                      className={`h-[25px] w-[25px] transition group-hover:scale-110 ${
+                        currentPost.saved ? 'fill-[#face15] text-[#face15]' : 'fill-white text-white'
+                      }`}
+                    />
+                    <span className="text-[12px] font-bold tabular-nums">{currentPost.saved ? 'Saved' : formatCount(currentPost.reposts_count)}</span>
+                  </button>
+
+                  <button
+                    onClick={() => onSharePost(currentPost)}
+                    className="group flex flex-col items-center gap-0.5 text-white drop-shadow-md"
+                    title="Share to Chatarsis"
+                  >
+                    <Share2 className="h-[25px] w-[25px] transition group-hover:scale-110" />
+                    <span className="text-[12px] font-bold tabular-nums">{formatCount(currentPost.shares_count)}</span>
+                  </button>
                 </div>
 
-                {/* Up/Down Video Switch Arrows (Laptop UX) */}
-                <div className="flex flex-col gap-2 self-center">
+                {/* Right Vertical Center Up / Down Circular Chevrons (40x40px exact!) */}
+                <div className="absolute top-1/2 right-4 z-10 flex -translate-y-1/2 flex-col gap-4">
                   <button
                     onClick={() => setActiveIndex((i) => Math.max(0, i - 1))}
                     disabled={activeIndex === 0}
-                    className={`rounded-full p-2.5 transition disabled:opacity-25 ${
-                      isDark ? 'bg-white/10 hover:bg-white/20' : 'bg-zinc-200 hover:bg-zinc-300'
-                    }`}
-                    title="Sebelumnya (↑)"
+                    className="flex h-[40px] w-[40px] items-center justify-center rounded-full bg-white/[0.12] text-white backdrop-blur-sm transition hover:bg-white/[0.2] disabled:opacity-30"
+                    title="Previous (↑)"
                   >
                     <ChevronUp className="h-5 w-5" />
                   </button>
-                  <span className="text-center text-[10px] font-mono text-zinc-500">
-                    {activeIndex + 1}/{filteredPosts.length}
-                  </span>
                   <button
                     onClick={() => setActiveIndex((i) => Math.min(filteredPosts.length - 1, i + 1))}
                     disabled={activeIndex >= filteredPosts.length - 1}
-                    className={`rounded-full p-2.5 transition disabled:opacity-25 ${
-                      isDark ? 'bg-white/10 hover:bg-white/20' : 'bg-zinc-200 hover:bg-zinc-300'
-                    }`}
-                    title="Berikutnya (↓)"
+                    className="flex h-[40px] w-[40px] items-center justify-center rounded-full bg-white/[0.12] text-white backdrop-blur-sm transition hover:bg-white/[0.2] disabled:opacity-30"
+                    title="Next (↓)"
                   >
                     <ChevronDown className="h-5 w-5" />
                   </button>
                 </div>
-              </>
-            ) : (
-              <div className="text-center space-y-3">
-                <p className="text-lg font-bold">Belum ada konten di filter ini.</p>
-                <button
-                  onClick={() => onOpenUpload('tiktoxin')}
-                  className="rounded-xl bg-[#fe2c55] px-4 py-2 text-sm font-semibold text-white"
+              </div>
+
+              {/* Exact 2026 Full-Width Bottom Scrubber + Playback Toolbar (52px tall!) */}
+              <div className="relative shrink-0 bg-black/55 backdrop-blur-sm">
+                {/* Red scrubbing line */}
+                <div
+                  onClick={seek}
+                  className="group relative h-[3px] w-full cursor-pointer bg-white/20 hover:h-[5px] transition-all"
                 >
-                  Buat Unggahan Pertama
+                  <div className="h-full bg-[#fe2c55]" style={{ width: `${pct}%` }} />
+                </div>
+
+                <div className="flex h-[49px] items-center justify-between px-4 text-[13px] text-white/85">
+                  <div className="flex items-center gap-3.5">
+                    <button onClick={togglePlay} className="hover:text-white">
+                      {paused ? <Play className="h-[18px] w-[18px] fill-white" /> : <Pause className="h-[18px] w-[18px] fill-white" />}
+                    </button>
+                    <span className="font-mono text-[12px] text-white/70">
+                      {fmtVideoTime(curTime)} / {fmtVideoTime(duration || 5)}
+                    </span>
+                  </div>
+
+                  <div className="relative flex items-center gap-4">
+                    <label className="flex cursor-pointer items-center gap-2 text-[12px] text-white/75">
+                      <span>Auto scroll</span>
+                      <button
+                        type="button"
+                        onClick={() => setAutoScroll((v) => !v)}
+                        className={`relative h-[18px] w-[32px] rounded-full transition ${autoScroll ? 'bg-[#fe2c55]' : 'bg-white/25'}`}
+                      >
+                        <span
+                          className={`absolute top-[2px] h-[14px] w-[14px] rounded-full bg-white transition ${
+                            autoScroll ? 'left-[16px]' : 'left-[2px]'
+                          }`}
+                        />
+                      </button>
+                    </label>
+                    <button
+                      onClick={() => setSpeed((s) => (s === 1 ? 1.5 : s === 1.5 ? 2 : 1))}
+                      className="text-[12px] font-semibold text-white/80 hover:text-white"
+                    >
+                      {speed.toFixed(1)}x
+                    </button>
+                    <Subtitles className="h-4 w-4 text-white/50" />
+                    <button onClick={() => setMuted((m) => !m)} className="hover:text-white">
+                      {muted ? <VolumeX className="h-[18px] w-[18px]" /> : <Volume2 className="h-[18px] w-[18px]" />}
+                    </button>
+                    <button onClick={() => setPlayerMenuOpen((v) => !v)} className="hover:text-white">
+                      <MoreHorizontal className="h-[18px] w-[18px]" />
+                    </button>
+
+                    {playerMenuOpen && (
+                      <div className="absolute right-0 bottom-10 z-30 w-48 rounded-xl border border-white/12 bg-[#1f1f23] p-1.5 text-xs shadow-2xl">
+                        <button
+                          onClick={() => { interact(currentPost, 'repost'); setPlayerMenuOpen(false); }}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-white/10"
+                        >
+                          <Repeat2 className={`h-3.5 w-3.5 ${currentPost.user_reposted ? 'text-emerald-400' : ''}`} />
+                          {currentPost.user_reposted ? 'Batal Repost' : 'Repost'}
+                        </button>
+                        <button
+                          onClick={() => { setShowEgoNote((v) => !v); setCommentOpen(true); setPlayerMenuOpen(false); }}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-white/10"
+                        >
+                          <Eye className="h-3.5 w-3.5 text-[#25f4ee]" />
+                          Cek Sinyal Ego ({currentPost.ego_heat})
+                        </button>
+                        {currentPost.author_type === 'user' && (
+                          <button
+                            onClick={() => { deletePost(currentPost.id); setPlayerMenuOpen(false); }}
+                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-rose-400 hover:bg-rose-500/15"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" /> Hapus Unggahan
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-1 flex-col items-center justify-center rounded-[16px] bg-[#121212] text-center space-y-3">
+              <p className="text-base font-bold">Belum ada konten.</p>
+              <button
+                onClick={() => onOpenUpload('tiktoxin')}
+                className="rounded-lg bg-[#fe2c55] px-4 py-2 text-xs font-bold text-white"
+              >
+                Upload
+              </button>
+            </div>
+          )}
+
+          {/* Open Right Split Comment Drawer — Exact 368px inset dark card! */}
+          {commentOpen && currentPost && (
+            <aside className="flex w-[368px] shrink-0 flex-col overflow-hidden rounded-[16px] border border-white/[0.12] bg-[#121212]">
+              {/* Header */}
+              <div className="flex items-center justify-between px-4 py-3.5">
+                <div className="flex items-baseline gap-2">
+                  <h3 className="text-[15px] font-bold">Comments</h3>
+                  <span className="text-[14px] font-semibold text-white/75">{currentPost.comments_count}</span>
+                </div>
+                <button
+                  onClick={() => setCommentOpen(false)}
+                  className="flex h-[28px] w-[28px] items-center justify-center rounded-full bg-white/10 text-white/80 hover:bg-white/20"
+                >
+                  <X className="h-4 w-4" />
                 </button>
               </div>
-            )}
-          </div>
 
-          {/* Right Split Comment Drawer (authentic TikTok Web Laptop view) */}
-          {commentOpen && currentPost && (
-            <aside
-              className={`flex w-[372px] shrink-0 flex-col border-l ${
-                isDark ? 'border-white/10 bg-[#121214]' : 'border-zinc-200 bg-zinc-50'
-              }`}
-            >
-              {/* Drawer Header */}
-              <div className={`border-b px-4 py-3.5 ${isDark ? 'border-white/10' : 'border-zinc-200'}`}>
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold">Komentar ({currentPost.comments_count})</h3>
-                  <span className="inline-flex items-center gap-1 text-[11px] text-zinc-400">
-                    <Eye className="h-3.5 w-3.5" />
-                    Dilihat {currentPost.views_count}
+              {/* Subtle 1-line reality metrics */}
+              <div className="flex items-center justify-between border-y border-white/[0.08] px-4 py-2 text-[11px] text-[#8a8b91]">
+                <span className="inline-flex items-center gap-1.5">
+                  <Eye className="h-3 w-3" /> {currentPost.views_count} dilihat
+                  <span className={`ml-1 rounded-full border px-1.5 py-[0.5px] text-[9px] font-semibold ${heatColor(currentPost.ego_heat)}`}>
+                    {heatLabel(currentPost.ego_heat)} {currentPost.ego_heat}
                   </span>
-                </div>
-                <div className="mt-2 flex items-center justify-between text-[11px] text-zinc-500">
-                  <span>
-                    Rasio interaksi:{' '}
-                    {currentPost.views_count > 0
-                      ? `${Math.round(((currentPost.likes_count + currentPost.comments_count) / currentPost.views_count) * 100)}%`
-                      : '0%'}
-                    {' '}• sisanya cuma lewat
-                  </span>
-                  <button
-                    onClick={() => setShowEgoNote((v) => !v)}
-                    className="text-cyan-400 hover:underline"
-                  >
-                    {showEgoNote ? 'Tutup sinyal' : 'Cek sinyal'}
-                  </button>
-                </div>
-
-                {showEgoNote && currentPost.psych_pattern_labels.length > 0 && (
-                  <div className={`mt-2.5 flex flex-wrap gap-1.5 rounded-xl border p-2.5 ${isDark ? 'border-white/8 bg-black/35' : 'border-zinc-200 bg-white'}`}>
-                    {currentPost.psych_pattern_labels.map((lbl) => (
-                      <span
-                        key={lbl}
-                        className="rounded-md bg-white/[0.08] px-2 py-0.5 text-[10px] font-medium text-zinc-300"
-                      >
-                        {lbl}
-                      </span>
-                    ))}
-                  </div>
-                )}
-
-                {currentPost.mcp_status === 'pending' && (
-                  <button
-                    onClick={() => onOpenCommand('mcp')}
-                    className="mt-2.5 flex w-full items-center justify-between rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-3 py-2 text-left text-[11px] text-cyan-200 hover:bg-cyan-500/15"
-                  >
-                    <span>Menunggu respons agen via MCP Antigravity</span>
-                    <span className="font-bold underline">Antrian</span>
-                  </button>
-                )}
-
-                {currentPost.scheduled_count > 0 && currentPost.next_delivery_at && (
-                  <div className="mt-2 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-200">
-                    {currentPost.scheduled_count} reaksi sedang menuju feed ({countdownLabel(currentPost.next_delivery_at)})
-                  </div>
-                )}
+                </span>
+                <button onClick={() => setShowEgoNote((v) => !v)} className="hover:text-white">
+                  {showEgoNote ? 'Tutup' : 'Sinyal'}
+                </button>
               </div>
 
-              {/* Comments Scroll */}
+              {showEgoNote && currentPost.psych_pattern_labels.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 border-b border-white/[0.08] px-4 py-2">
+                  {currentPost.psych_pattern_labels.map((lbl) => (
+                    <span key={lbl} className="rounded-md bg-white/[0.07] px-2 py-0.5 text-[10px] text-white/75">
+                      {lbl}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {currentPost.mcp_status === 'pending' && (
+                <button
+                  onClick={() => onOpenCommand('mcp')}
+                  className="mx-4 mt-3 rounded-lg border border-white/10 bg-white/[0.05] px-3 py-2 text-left text-[11px] text-[#25f4ee] hover:bg-white/[0.08]"
+                >
+                  Menunggu balasan agen via MCP Antigravity →
+                </button>
+              )}
+
+              {currentPost.scheduled_count > 0 && currentPost.next_delivery_at && (
+                <div className="mx-4 mt-2 rounded-lg bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-200">
+                  {currentPost.scheduled_count} reaksi masuk {countdownLabel(currentPost.next_delivery_at)}
+                </div>
+              )}
+
+              {/* Comment List */}
               <div className="flex-1 overflow-y-auto px-4 py-3 space-y-4">
                 {rootComments.length === 0 ? (
-                  <div className="py-12 text-center space-y-1">
-                    <p className="text-sm font-semibold text-zinc-400">Hening. Belum ada yang komentar.</p>
-                    <p className="text-xs text-zinc-500">
-                      Di dunia nyata pun, tidak setiap unggahan langsung memicu keramaian.
-                    </p>
-                  </div>
+                  <p className="py-16 text-center text-xs text-white/45">
+                    Belum ada komentar. Hening juga bagian dari realitas.
+                  </p>
                 ) : (
                   rootComments.map((c) => {
                     const replies = childComments(c.id);
                     return (
-                      <div key={c.id} className="space-y-2.5">
-                        <CommentRow
+                      <div key={c.id} className="space-y-3">
+                        <TikTokCommentRow
                           comment={c}
                           showSpoiler={state.spoiler_tags}
                           userHandle={state.user_profile.handle}
@@ -725,9 +815,9 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                           onReply={() => setReplyTo(c)}
                         />
                         {replies.length > 0 && (
-                          <div className="ml-10 space-y-2.5 border-l border-white/10 pl-3">
+                          <div className="ml-10 space-y-3">
                             {replies.map((r) => (
-                              <CommentRow
+                              <TikTokCommentRow
                                 key={r.id}
                                 comment={r}
                                 showSpoiler={state.spoiler_tags}
@@ -746,34 +836,37 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                 )}
               </div>
 
-              {/* Comment Composer */}
-              <form
-                onSubmit={sendComment}
-                className={`border-t p-3 space-y-1.5 ${isDark ? 'border-white/10 bg-[#0d0d0f]' : 'border-zinc-200 bg-white'}`}
-              >
+              {/* Bottom Comment Composer — Exact avatar + dark rounded input + @/Emoji + Send circle */}
+              <form onSubmit={sendComment} className="border-t border-white/[0.08] px-4 py-3 space-y-1.5">
                 {replyTo && (
-                  <div className="flex items-center justify-between text-[11px] text-zinc-400">
-                    <span>
-                      Membalas <strong className="text-zinc-200">@{replyTo.persona?.handle || state.user_profile.handle}</strong>
-                    </span>
-                    <button type="button" onClick={() => setReplyTo(null)} className="text-rose-400 hover:underline">
+                  <div className="flex items-center justify-between text-[11px] text-white/55">
+                    <span>Membalas @{replyTo.persona?.handle || state.user_profile.handle}</span>
+                    <button type="button" onClick={() => setReplyTo(null)} className="text-[#fe2c55]">
                       Batal
                     </button>
                   </div>
                 )}
                 <div className="flex items-center gap-2">
-                  <input
-                    value={commentText}
-                    onChange={(e) => setCommentText(e.target.value)}
-                    placeholder="Tulis balasan jujur atau refleksi..."
-                    className={`flex-1 rounded-full px-3.5 py-2 text-xs outline-none ${
-                      isDark ? 'bg-white/[0.08] text-white placeholder-zinc-500 focus:bg-white/[0.12]' : 'bg-zinc-200 text-zinc-900'
-                    }`}
+                  <Avatar
+                    initials={state.user_profile.avatar_initials}
+                    gradient={state.user_profile.avatar_color}
+                    size="xs"
+                    className="!h-8 !w-8 !text-[10px]"
                   />
+                  <div className="flex h-[42px] flex-1 items-center gap-1 rounded-xl bg-white/[0.08] px-3">
+                    <input
+                      value={commentText}
+                      onChange={(e) => setCommentText(e.target.value)}
+                      placeholder="Add comment..."
+                      className="flex-1 bg-transparent text-[13px] text-white placeholder-white/45 outline-none"
+                    />
+                    <AtSign className="h-4 w-4 text-white/55" />
+                    <Smile className="h-4 w-4 text-white/55" />
+                  </div>
                   <button
                     type="submit"
                     disabled={!commentText.trim()}
-                    className="flex h-8 w-8 items-center justify-center rounded-full bg-[#fe2c55] text-white transition hover:bg-[#e11d48] disabled:opacity-35"
+                    className="flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-full bg-[#fe2c55] text-white transition disabled:bg-white/10 disabled:text-white/35"
                   >
                     <Send className="h-3.5 w-3.5" />
                   </button>
@@ -784,32 +877,30 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
         </main>
       )}
 
-      {/* Explore Grid */}
+      {/* Explore Grid (clean TikTok Explore style) */}
       {section === 'explore' && (
-        <main className="flex-1 overflow-y-auto p-6">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-xl font-bold tracking-tight">Jelajahi Cermin Realitas</h2>
-            <div className="flex flex-wrap gap-1.5">
-              {[
-                { id: 'all', label: 'Semua' },
-                { id: 'finance_crypto', label: 'Kripto' },
-                { id: 'stocks_trading', label: 'Saham' },
-                { id: 'sports_athletics', label: 'Olahraga' },
-                { id: 'emotion_vent', label: 'Emosi' },
-              ].map((d) => (
-                <button
-                  key={d.id}
-                  onClick={() => setDomainFilter(d.id)}
-                  className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
-                    domainFilter === d.id ? 'bg-white text-black' : 'bg-white/10 text-zinc-300 hover:bg-white/15'
-                  }`}
-                >
-                  {d.label}
-                </button>
-              ))}
-            </div>
+        <main className="flex-1 overflow-y-auto px-8 py-6">
+          <div className="mb-5 flex flex-wrap items-center gap-2">
+            {[
+              { id: 'all', label: 'All' },
+              { id: 'finance_crypto', label: 'Kripto' },
+              { id: 'stocks_trading', label: 'Saham' },
+              { id: 'sports_athletics', label: 'Olahraga' },
+              { id: 'emotion_vent', label: 'Emosi' },
+              { id: 'daily_life', label: 'Keseharian' },
+            ].map((d) => (
+              <button
+                key={d.id}
+                onClick={() => setDomainFilter(d.id)}
+                className={`rounded-lg px-3.5 py-1.5 text-[13px] font-semibold transition ${
+                  domainFilter === d.id ? 'bg-white text-black' : 'bg-white/[0.08] text-white/85 hover:bg-white/[0.14]'
+                }`}
+              >
+                {d.label}
+              </button>
+            ))}
           </div>
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
             {filteredPosts.map((p, idx) => (
               <button
                 key={p.id}
@@ -817,27 +908,23 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                   setActiveIndex(idx);
                   setSection('foryou');
                 }}
-                className="group relative aspect-[3/4] overflow-hidden rounded-2xl border border-white/10 bg-zinc-900 text-left"
+                className="group space-y-2 text-left"
               >
-                {p.media_type === 'video' && p.media_urls[0] ? (
-                  <video src={p.media_urls[0]} muted className="h-full w-full object-cover transition group-hover:scale-105" />
-                ) : p.media_type === 'image' && p.media_urls[0] ? (
-                  <img src={p.media_urls[0]} alt="" className="h-full w-full object-cover transition group-hover:scale-105" />
-                ) : (
-                  <div className={`flex h-full w-full flex-col justify-center bg-gradient-to-br p-4 ${p.bg_gradient}`}>
-                    <p className="text-sm font-bold text-white">{p.title}</p>
-                    <p className="mt-2 line-clamp-4 text-xs text-zinc-300">{p.caption}</p>
-                  </div>
-                )}
-                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 to-transparent p-3">
-                  <p className="line-clamp-1 text-xs font-semibold text-white">{p.title || p.caption}</p>
-                  <div className="mt-1 flex items-center justify-between text-[11px] text-zinc-300">
-                    <span>{p.domain_label}</span>
-                    <span className="flex items-center gap-1">
-                      <Eye className="h-3 w-3" /> {p.views_count}
-                    </span>
-                  </div>
+                <div className="relative aspect-[3/4] overflow-hidden rounded-xl bg-[#161618]">
+                  {p.media_type === 'video' && p.media_urls[0] ? (
+                    <video src={p.media_urls[0]} muted className="h-full w-full object-cover transition group-hover:scale-105" />
+                  ) : p.media_type === 'image' && p.media_urls[0] ? (
+                    <img src={p.media_urls[0]} alt="" className="h-full w-full object-cover transition group-hover:scale-105" />
+                  ) : (
+                    <div className={`flex h-full w-full items-center justify-center bg-gradient-to-br p-4 text-center ${p.bg_gradient}`}>
+                      <p className="text-sm font-bold text-white">{p.title || p.caption}</p>
+                    </div>
+                  )}
+                  <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 text-[12px] font-bold text-white drop-shadow">
+                    <Play className="h-3.5 w-3.5 fill-white" /> {p.views_count}
+                  </span>
                 </div>
+                <p className="line-clamp-2 text-[13px] text-white/90">{p.caption}</p>
               </button>
             ))}
           </div>
@@ -846,82 +933,58 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
 
       {/* Activity */}
       {section === 'activity' && (
-        <main className="flex-1 overflow-y-auto p-6">
-          <div className="mx-auto max-w-2xl space-y-4">
-            <h2 className="text-xl font-bold">Aktivitas & Reaksi Agen</h2>
-            {notifications.length === 0 ? (
-              <p className="text-sm text-zinc-500">Belum ada aktivitas baru.</p>
-            ) : (
-              <div className="space-y-2">
-                {notifications.map((n) => (
-                  <div
-                    key={n.id}
-                    className={`flex items-center justify-between rounded-xl border p-3.5 ${
-                      isDark ? 'border-white/10 bg-white/[0.03]' : 'border-zinc-200 bg-zinc-50'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <Avatar
-                        initials={n.persona?.initials || 'DM'}
-                        gradient={n.persona?.avatar_gradient}
-                        size="sm"
-                      />
-                      <div className="min-w-0">
-                        <p className="text-xs leading-relaxed text-zinc-200">{n.preview}</p>
-                        <p className="text-[10px] uppercase tracking-wider text-zinc-500">
-                          {n.app} • {timeAgo(n.created_at)}
-                        </p>
-                      </div>
-                    </div>
-                    {n.app === 'chatarsis' && (
-                      <button
-                        onClick={() => onSwitchApp('chatarsis')}
-                        className="shrink-0 rounded-lg bg-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-300"
-                      >
-                        Buka Chat
-                      </button>
-                    )}
+        <main className="flex-1 overflow-y-auto px-8 py-6">
+          <div className="mx-auto max-w-2xl space-y-3">
+            <h2 className="text-xl font-bold mb-4">Activity</h2>
+            {notifications.map((n) => (
+              <div key={n.id} className="flex items-center justify-between rounded-xl bg-white/[0.04] px-4 py-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <Avatar initials={n.persona?.initials || 'DM'} gradient={n.persona?.avatar_gradient} size="sm" />
+                  <div className="min-w-0">
+                    <p className="text-[13px] text-white/90">{n.preview}</p>
+                    <p className="text-[11px] text-[#8a8b91]">{n.app} · {timeAgo(n.created_at)}</p>
                   </div>
-                ))}
+                </div>
+                {n.app === 'chatarsis' && (
+                  <button onClick={() => onSwitchApp('chatarsis')} className="rounded-md bg-[#fe2c55] px-3 py-1 text-xs font-bold">
+                    Open
+                  </button>
+                )}
               </div>
-            )}
+            ))}
           </div>
         </main>
       )}
 
       {/* Profile */}
       {section === 'profile' && (
-        <main className="flex-1 overflow-y-auto p-8">
-          <div className="mx-auto max-w-4xl space-y-6">
+        <main className="flex-1 overflow-y-auto px-10 py-8">
+          <div className="mx-auto max-w-5xl space-y-6">
             <div className="flex items-center gap-6">
-              <Avatar
-                initials={state.user_profile.avatar_initials}
-                gradient={state.user_profile.avatar_color}
-                size="xl"
-              />
+              <Avatar initials={state.user_profile.avatar_initials} gradient={state.user_profile.avatar_color} size="xl" />
               <div className="space-y-1.5">
-                <h2 className="text-2xl font-black">@{state.user_profile.handle}</h2>
-                <p className="text-sm text-zinc-400">{state.user_profile.display_name}</p>
-                <div className="flex gap-5 pt-1 text-xs">
-                  <span><strong>{state.user_profile.following}</strong> Mengikuti</span>
-                  <span><strong>{state.user_profile.followers}</strong> Pengikut Nyata</span>
-                  <span><strong>{posts.filter((p) => p.author_type === 'user').length}</strong> Unggahan</span>
+                <h2 className="text-2xl font-extrabold">{state.user_profile.handle}</h2>
+                <p className="text-sm text-white/75">{state.user_profile.display_name}</p>
+                <div className="flex gap-5 pt-1 text-[14px]">
+                  <span><strong>{state.user_profile.following}</strong> <span className="text-white/60">Following</span></span>
+                  <span><strong>{state.user_profile.followers}</strong> <span className="text-white/60">Followers</span></span>
+                  <span><strong>{posts.filter((p) => p.author_type === 'user').reduce((s, p) => s + p.likes_count, 0)}</strong> <span className="text-white/60">Likes</span></span>
                 </div>
-                <p className="max-w-lg pt-1 text-xs leading-relaxed text-zinc-400">{state.user_profile.bio}</p>
+                <p className="max-w-lg pt-1 text-[13px] text-white/75">{state.user_profile.bio}</p>
               </div>
             </div>
 
-            <div className="flex gap-6 border-b border-white/10 text-sm font-semibold">
+            <div className="flex gap-8 border-b border-white/[0.12] text-[15px] font-bold">
               {[
-                { id: 'posts', label: 'Video & Status' },
-                { id: 'reposted', label: 'Direpost' },
-                { id: 'saved', label: 'Favorit' },
+                { id: 'posts', label: 'Videos' },
+                { id: 'reposted', label: 'Reposts' },
+                { id: 'saved', label: 'Favorites' },
               ].map((t) => (
                 <button
                   key={t.id}
                   onClick={() => setProfileTab(t.id as any)}
                   className={`border-b-2 pb-2.5 transition ${
-                    profileTab === t.id ? 'border-white text-white' : 'border-transparent text-zinc-500 hover:text-zinc-300'
+                    profileTab === t.id ? 'border-white text-white' : 'border-transparent text-white/50 hover:text-white/80'
                   }`}
                 >
                   {t.label}
@@ -929,7 +992,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
               ))}
             </div>
 
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+            <div className="grid grid-cols-3 gap-3 md:grid-cols-4 lg:grid-cols-5">
               {profilePosts.map((p) => (
                 <button
                   key={p.id}
@@ -938,7 +1001,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                     if (idx >= 0) setActiveIndex(idx);
                     setSection('foryou');
                   }}
-                  className="relative aspect-[3/4] overflow-hidden rounded-xl border border-white/10 bg-zinc-900 text-left"
+                  className="relative aspect-[3/4] overflow-hidden rounded-lg bg-[#161618]"
                 >
                   {p.media_type === 'video' && p.media_urls[0] ? (
                     <video src={p.media_urls[0]} muted className="h-full w-full object-cover" />
@@ -946,12 +1009,12 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                     <img src={p.media_urls[0]} alt="" className="h-full w-full object-cover" />
                   ) : (
                     <div className={`flex h-full items-center justify-center bg-gradient-to-br p-3 text-center ${p.bg_gradient}`}>
-                      <p className="line-clamp-4 text-xs font-semibold text-white">{p.title || p.caption}</p>
+                      <p className="line-clamp-4 text-xs font-bold text-white">{p.title || p.caption}</p>
                     </div>
                   )}
-                  <div className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-md bg-black/60 px-1.5 py-0.5 text-[10px] text-white">
-                    <Play className="h-2.5 w-2.5" /> {p.views_count}
-                  </div>
+                  <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 text-[11px] font-bold text-white drop-shadow">
+                    <Play className="h-3 w-3 fill-white" /> {p.views_count}
+                  </span>
                 </button>
               ))}
             </div>
@@ -962,7 +1025,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
   );
 };
 
-const CommentRow: React.FC<{
+const TikTokCommentRow: React.FC<{
   comment: PostComment;
   showSpoiler: boolean;
   userHandle: string;
@@ -978,26 +1041,26 @@ const CommentRow: React.FC<{
         initials={isPersona ? comment.persona!.initials : userInitials}
         gradient={isPersona ? comment.persona!.avatar_gradient : 'from-zinc-700 to-black'}
         size="xs"
-        verified={Boolean(isPersona && comment.persona!.verified)}
+        className={compact ? '!h-6 !w-6 !text-[9px]' : '!h-8 !w-8 !text-[10px]'}
       />
-      <div className="min-w-0 flex-1 space-y-1">
+      <div className="min-w-0 flex-1 space-y-0.5">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-xs font-bold text-zinc-200">
+          <span className="text-[13px] font-semibold text-white/70">
             {isPersona ? comment.persona!.display_name : userHandle}
           </span>
           <PersonaTag persona={comment.persona} psychTag={comment.psych_tag} showSpoiler={showSpoiler} />
         </div>
-        <p className={`${compact ? 'text-xs' : 'text-[13px]'} leading-relaxed text-zinc-200/95`}>{comment.body}</p>
-        <div className="flex items-center gap-4 text-[11px] text-zinc-500">
+        <p className={`${compact ? 'text-[13px]' : 'text-[14px]'} leading-snug text-[#f1f1f2]`}>{comment.body}</p>
+        <div className="flex items-center gap-4 pt-0.5 text-[12px] text-[#8a8b91]">
           <span>{timeAgo(comment.created_at)}</span>
-          <button onClick={onReply} className="font-semibold hover:text-zinc-300">
-            Balas
+          <button onClick={onReply} className="font-semibold hover:text-white/80">
+            Reply
           </button>
         </div>
       </div>
-      <button onClick={onLike} className="flex shrink-0 flex-col items-center gap-0.5 pt-1 text-zinc-500 hover:text-rose-400">
-        <Heart className={`h-3.5 w-3.5 ${comment.user_liked ? 'fill-[#fe2c55] text-[#fe2c55]' : ''}`} />
-        {comment.likes_count > 0 && <span className="text-[10px]">{comment.likes_count}</span>}
+      <button onClick={onLike} className="flex shrink-0 flex-col items-center gap-0.5 pt-2 text-[#8a8b91] hover:text-[#fe2c55]">
+        <Heart className={`h-4 w-4 ${comment.user_liked ? 'fill-[#fe2c55] text-[#fe2c55]' : ''}`} />
+        <span className="text-[11px] tabular-nums">{comment.likes_count || ''}</span>
       </button>
     </div>
   );
