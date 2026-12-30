@@ -226,21 +226,39 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                 </div>
               </div>
 
-              {/* Quick prompt copier */}
-              <div className={`rounded-xl border p-4 space-y-2 ${isDark ? 'border-cyan-500/25 bg-cyan-500/[0.04]' : 'border-cyan-600/25 bg-cyan-50'}`}>
-                <div className="flex items-center justify-between gap-2">
+              {/* Quick prompt copier + Autonomous debate trigger */}
+              <div className={`rounded-xl border p-4 space-y-2.5 ${isDark ? 'border-cyan-500/25 bg-cyan-500/[0.04]' : 'border-cyan-600/25 bg-cyan-50'}`}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-xs font-bold text-cyan-300">Pemicu Cepat Antigravity (via MCP)</p>
-                  <button
-                    onClick={() => {
-                      navigator.clipboard.writeText(mcpPrompt);
-                      setCopiedPrompt(true);
-                      setTimeout(() => setCopiedPrompt(false), 1800);
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-400 px-3 py-1 text-[11px] font-bold text-black hover:bg-cyan-300"
-                  >
-                    {copiedPrompt ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                    {copiedPrompt ? 'Disalin' : 'Salin Prompt'}
-                  </button>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      onClick={async () => {
+                        await api('/api/world/request-dialogue', {
+                          method: 'POST',
+                          body: JSON.stringify({
+                            app: 'tiktoxin',
+                            topic: 'Debat antar 4–5 warga: si malas vs si hustler vs si malas-tapi-jago, atau FOMO kripto vs risiko nyata',
+                          }),
+                        });
+                        await loadTab();
+                        onRefreshAll();
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/15 px-3 py-1 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/25"
+                    >
+                      + Picu Obrolan Antar-Warga
+                    </button>
+                    <button
+                      onClick={() => {
+                        navigator.clipboard.writeText(mcpPrompt);
+                        setCopiedPrompt(true);
+                        setTimeout(() => setCopiedPrompt(false), 1800);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-400 px-3 py-1 text-[11px] font-bold text-black hover:bg-cyan-300"
+                    >
+                      {copiedPrompt ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                      {copiedPrompt ? 'Disalin' : 'Salin Prompt'}
+                    </button>
+                  </div>
                 </div>
                 <p className="text-xs text-zinc-400 leading-relaxed">{mcpPrompt}</p>
               </div>

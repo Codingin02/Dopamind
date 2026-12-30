@@ -73,6 +73,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
   const [menuPostId, setMenuPostId] = useState<string | null>(null);
   const [profileTab, setProfileTab] = useState<'posts' | 'reposted' | 'saved'>('posts');
   const [showAddStory, setShowAddStory] = useState(false);
+  const [showAllPeople, setShowAllPeople] = useState(false);
   const [newStoryText, setNewStoryText] = useState('');
   const [dmThreadId, setDmThreadId] = useState<string | null>(null);
   const [dmSearch, setDmSearch] = useState('');
@@ -793,8 +794,8 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                 <span className="font-semibold" style={{ color: 'var(--ig-secondary-text)' }}>
                   Suggested for you
                 </span>
-                <button onClick={() => onOpenCommand('personas')} className="text-[12px] font-semibold hover:opacity-75">
-                  See all
+                <button onClick={() => setShowAllPeople(true)} className="text-[12px] font-semibold hover:opacity-75">
+                  See all ({personas.length})
                 </button>
               </div>
 
@@ -1461,6 +1462,50 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                 <Send className="h-3.5 w-3.5" />
               </button>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* See All People Modal (all 25 varied human accounts) */}
+      {showAllPeople && (
+        <div
+          onClick={() => setShowAllPeople(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-[2px]"
+          style={{ backgroundColor: 'var(--ig-overlay)' }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[80vh] w-full max-w-md flex-col overflow-hidden rounded-[20px] border shadow-2xl"
+            style={{ backgroundColor: 'var(--ig-elevated-background)', borderColor: 'var(--ig-separator)' }}
+          >
+            <div className="flex items-center justify-between border-b px-5 py-3.5" style={{ borderColor: 'var(--ig-separator)' }}>
+              <h3 className="text-[15px] font-bold">Suggested ({personas.length})</h3>
+              <button onClick={() => setShowAllPeople(false)}><X className="h-4 w-4 opacity-75" /></button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-3 space-y-2">
+              {personas.map((p) => (
+                <div key={p.id} className="flex items-center justify-between gap-3 rounded-xl px-2.5 py-2 hover:bg-white/[0.05]">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Avatar initials={p.initials} gradient={p.avatar_gradient} size="sm" className="!h-[40px] !w-[40px]" />
+                    <div className="min-w-0 leading-tight">
+                      <p className="truncate text-[13.5px] font-semibold">{p.display_name}</p>
+                      <p className="truncate text-[11.5px]" style={{ color: 'var(--ig-secondary-text)' }}>@{p.handle} · {p.bio}</p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => {
+                      setShowAllPeople(false);
+                      setDmThreadId(`thread_${p.id}`);
+                      setSection('messages');
+                    }}
+                    className="shrink-0 text-[12px] font-semibold"
+                    style={{ color: 'var(--ig-link)' }}
+                  >
+                    Message
+                  </button>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}

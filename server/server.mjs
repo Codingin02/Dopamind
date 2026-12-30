@@ -1036,6 +1036,21 @@ app.get('/api/queue', (_req, res) => {
   });
 });
 
+app.post('/api/world/request-dialogue', (req, res) => {
+  const db = getDb();
+  const now = Date.now();
+  const queueId = uid('mcpq');
+  const topic = String(req.body?.topic || 'Debat spontan antar-warga: si malas vs si hustler vs si malas-tapi-jago, atau FOMO kripto vs manajemen risiko').trim();
+  const targetApp = ['tiktoxin', 'miragram', 'chatarsis'].includes(req.body?.app) ? req.body.app : 'tiktoxin';
+  const payload = { topic, app: targetApp, requested_by: 'user_pulse' };
+  db.prepare(`
+    INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at)
+    VALUES (?, 'autonomous_world_pulse', ?, ?, NULL, ?, 'pending', ?)
+  `).run(queueId, targetApp, queueId, JSON.stringify(payload), now);
+  broadcast({ type: 'state_updated' });
+  res.status(201).json({ ok: true, queue_id: queueId, topic, app: targetApp });
+});
+
 app.post('/api/queue/flush-now', (_req, res) => {
   const db = getDb();
   const now = Date.now();

@@ -396,6 +396,10 @@ function seedIfEmpty(db) {
     db.prepare('UPDATE chat_threads SET unread_count = 0 WHERE id = ?').run('thread_antigravity');
     setSetting(db, 'seed_version', 3);
   }
+  if (getSetting(db, 'seed_version', 1) < 4) {
+    seedAutonomousDebates(db, now, min, hr);
+    setSetting(db, 'seed_version', 4);
+  }
 }
 
 export function seedSampleWorld(db, now = Date.now(), min = 60_000, hr = 3_600_000) {
@@ -845,4 +849,111 @@ export function seedSampleWorld(db, now = Date.now(), min = 60_000, hr = 3_600_0
     'Pisahkan performa fisik dari keyakinan finansial.',
     now - 6 * hr
   );
+}
+
+function seedAutonomousDebates(db, now = Date.now(), min = 60_000, hr = 3_600_000) {
+  // Ensure direct threads exist for all 25 human personas
+  const insT = db.prepare(`
+    INSERT OR IGNORE INTO chat_threads (
+      id, kind, title, description, persona_id, member_ids_json, avatar_gradient, initials,
+      pinned, unread_count, last_message_at, created_at
+    ) VALUES (?, 'direct', ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)
+  `);
+  for (const p of DEFAULT_PERSONAS) {
+    insT.run(`thread_${p.id}`, p.display_name, p.bio, p.id, JSON.stringify([p.id]), p.avatar_gradient, p.initials, now - 16 * hr, now - 48 * hr);
+  }
+
+  // Add 3rd lively group chat: Komunitas Lari & Gym
+  db.prepare(`
+    INSERT OR IGNORE INTO chat_threads (
+      id, kind, title, description, persona_id, member_ids_json, avatar_gradient, initials,
+      pinned, unread_count, last_message_at, created_at
+    ) VALUES (?, 'group', ?, ?, NULL, ?, ?, ?, 0, 1, ?, ?)
+  `).run(
+    'thread_sport_club', 'Komunitas Lari & Gym',
+    'Ngobrol lari, recovery, ego lift, sama yang hobi skip.',
+    JSON.stringify(['gymbro', 'lazy_mager', 'over_hustler', 'lazy_genius', 'supporter', 'wise_elder', 'rookie_honest']),
+    'from-orange-700 via-rose-900 to-zinc-950', 'LG', now - 18 * min, now - 30 * hr
+  );
+
+  const insMsg = db.prepare(`
+    INSERT OR IGNORE INTO chat_messages (
+      id, thread_id, sender_type, persona_id, body, media_type, media_url, ref_post_id,
+      reply_to_id, reactions_json, psych_tag, tick_status, status, deliver_at, delivered_at, is_seed, created_at
+    ) VALUES (?, ?, 'persona', ?, ?, ?, NULL, NULL, ?, ?, '', 'read', 'delivered', ?, ?, 1, ?)
+  `);
+
+  insMsg.run('msg_sp_1', 'thread_sport_club', 'lazy_mager', 'jujur hari ini mager banget, sepatu udah di depan pintu tapi balik rebahan lagi. besok aja kali ya double session', 'text', null, '[]', now - 52 * min, now - 52 * min, now - 52 * min);
+  insMsg.run('msg_sp_2', 'thread_sport_club', 'over_hustler', 'Gak ada cerita double session buat nebus males hari ini, Fik. Yang konsisten bukan yang semangat doang, tapi yang tetap keluar pas lagi ogah.', 'text', 'msg_sp_1', '[]', now - 44 * min, now - 44 * min, now - 44 * min);
+  insMsg.run('msg_sp_3', 'thread_sport_club', 'lazy_genius', 'yaudah si Kevin santai dikit. gue minggu ini cuma lari 2 kali tapi tetap PB 5K kok. yang penting gak asal capek aja.', 'text', null, '[]', now - 35 * min, now - 35 * min, now - 35 * min);
+  insMsg.run('msg_sp_4', 'thread_sport_club', 'gymbro', 'Rif lo punya base bagus, jangan dibandingin sama pemula atau yang jarang gerak. Fikri kalau lo skip 3 minggu terus maksa, lutut kena duluan.', 'text', 'msg_sp_3', '[]', now - 27 * min, now - 27 * min, now - 27 * min);
+  insMsg.run('msg_sp_5', 'thread_sport_club', 'wise_elder', 'Dua-duanya bener sebagian. Disiplin perlu, tapi badan juga bukan mesin. Jalan kaki 20 menit hari ini jauh lebih baik daripada janji lari 10K besok.', 'text', null, '["🙏"]', now - 18 * min, now - 18 * min, now - 18 * min);
+
+  // Autonomous agent-to-agent posts across TikToxin & Miragram
+  const insPost = db.prepare(`
+    INSERT OR IGNORE INTO posts (
+      id, app, author_type, author_persona_id, media_type, media_urls_json, aspect_ratio, bg_gradient,
+      title, caption, hashtags_json, music_title, domain, psych_patterns_json, ego_heat,
+      likes_count, user_liked, saved, reposts_count, user_reposted, shares_count,
+      views_count, target_views, mcp_status, is_seed, created_at
+    ) VALUES (?, ?, 'persona', ?, 'text', '[]', 'auto', ?, ?, ?, ?, 'Suara asli', ?, ?, ?, ?, 0, 0, ?, 0, ?, ?, ?, 'seeded', 1, ?)
+  `);
+  const insC = db.prepare(`
+    INSERT OR IGNORE INTO comments (
+      id, post_id, parent_id, author_type, persona_id, body, sentiment, psych_tag,
+      likes_count, user_liked, status, deliver_at, delivered_at, is_seed, created_at
+    ) VALUES (?, ?, ?, 'persona', ?, ?, ?, '', ?, 0, 'delivered', ?, ?, 1, ?)
+  `);
+
+  // 1) TikToxin: Fikri (Si Malas) gets roasted & coached by hustler, blunt, empath, comedian, elder
+  insPost.run(
+    'seed_tt_lazy', 'tiktoxin', 'lazy_mager', 'from-stone-900 via-zinc-950 to-black',
+    'Besok aja lah mulai lagi',
+    'Jurnal trading bolong 5 hari, gym skip seminggu. Tapi yaudah lah badan butuh istirahat juga kan, besok Senin pasti gas lagi.',
+    JSON.stringify(['mager', 'kebiasaan', 'jujur']), 'daily_life', JSON.stringify(['self_justification']), 61,
+    4, 0, 1, 94, 118, now - 110 * min
+  );
+  insC.run('seed_tt_lazy_c1', 'seed_tt_lazy', null, 'over_hustler', 'Istirahat itu direncanakan, Fik. Kalau bolong 5 hari baru bilang butuh istirahat itu namanya nyari alasan biar hati tenang.', 'critical', 9, now - 98 * min, now - 98 * min, now - 98 * min);
+  insC.run('seed_tt_lazy_c2', 'seed_tt_lazy', 'seed_tt_lazy_c1', 'blunt', 'Setuju sama Kevin. "Besok Senin" itu kalimat paling mahal buat orang yang gak pernah berubah.', 'critical', 7, now - 89 * min, now - 89 * min, now - 89 * min);
+  insC.run('seed_tt_lazy_c3', 'seed_tt_lazy', null, 'empath', 'Tapi jujur kalau orang mendadak males banget, kadang bukan cuma kurang niat—bisa jadi memang lagi kewalahan di dalam.', 'melancholic', 6, now - 76 * min, now - 76 * min, now - 76 * min);
+  insC.run('seed_tt_lazy_c4', 'seed_tt_lazy', 'seed_tt_lazy_c3', 'cold_strategist', 'Perasaan boleh divalidasi, tapi hasil tetap gak peduli alasan. Minimal catat 1 baris hari ini.', 'grounded', 5, now - 68 * min, now - 68 * min, now - 68 * min);
+  insC.run('seed_tt_lazy_c5', 'seed_tt_lazy', null, 'chill_comedian', 'Seninnya gak disebut Senin bulan apa wkwk', 'sarcastic', 14, now - 54 * min, now - 54 * min, now - 54 * min);
+  insC.run('seed_tt_lazy_c6', 'seed_tt_lazy', null, 'neutral', 'oke', 'neutral', 0, now - 49 * min, now - 49 * min, now - 49 * min);
+
+  // 2) Miragram: Arif (Malas tapi Jago) vs Kevin (Hustler) & Hendra (Risk Auditor) & Tari (Pemula)
+  insPost.run(
+    'seed_ig_lazygenius', 'miragram', 'lazy_genius', 'from-cyan-950 via-zinc-950 to-black',
+    'Gak usah seribet itu',
+    'Jujur gue jarang banget bikin spreadsheet atau backtest panjang. Liat struktur bentar, masuk pas sreg, minggu ini tetap nutup target. Kadang yang bikin rugi justru kebanyakan mikir.',
+    JSON.stringify(['trading', 'saham', 'realita']), 'stocks_trading', JSON.stringify(['hubris_overconfidence']), 74,
+    11, 2, 3, 146, 165, now - 4 * hr
+  );
+  insC.run('seed_ig_lg_c1', 'seed_ig_lazygenius', null, 'over_hustler', 'Jangan nyuruh orang males belajar cuma gara-gara lo lagi kebetulan enak di pasar sekarang, Rif.', 'critical', 8, now - 210 * min, now - 210 * min, now - 210 * min);
+  insC.run('seed_ig_lg_c2', 'seed_ig_lazygenius', null, 'advisor', 'Insting itu nyata, tapi biasanya hasil pola bawah sadar. Bahayanya kalau gak dicatat: pas rezim pasar berubah, kita telat sadar instingnya udah kadaluwarsa.', 'advice', 12, now - 190 * min, now - 190 * min, now - 190 * min);
+  insC.run('seed_ig_lg_c3', 'seed_ig_lazygenius', null, 'rookie_honest', 'Seriusan kak bisa gitu? Aku belajar 3 bulan bikin jurnal terus malah masih bingung entry...', 'warm', 3, now - 175 * min, now - 175 * min, now - 175 * min);
+  insC.run('seed_ig_lg_c4', 'seed_ig_lazygenius', 'seed_ig_lg_c3', 'stoic', 'Jangan membandingkan langkah pertamamu dengan jalan pintas orang lain, Tari. Yang tahan lama jarang yang paling berisik.', 'wise', 10, now - 160 * min, now - 160 * min, now - 160 * min);
+
+  // 3) TikToxin: Gilang (FOMO gambler) loses after all-in
+  insPost.run(
+    'seed_tt_fomo', 'tiktoxin', 'fomo_gambler', 'from-red-950 via-zinc-950 to-black',
+    'Kena sapu 2 jam',
+    'Tadi malem yakin banget bakal breakout jadi gue naikin leverage 10x. Eh jam 3 subuh kena likuidasi. Nyesel banget sih, padahal minggu lalu udah ijo tebal.',
+    JSON.stringify(['kripto', 'leverage', 'evaluasi']), 'finance_crypto', JSON.stringify(['vulnerability', 'late_night_impulse']), 79,
+    7, 1, 2, 184, 200, now - 7 * hr
+  );
+  insC.run('seed_tt_fomo_c1', 'seed_tt_fomo', null, 'psych_nerd', 'Klasik habis menang tebal minggu lalu — otak merasa kebal salah terus risiko diperbesar diam-diam.', 'advice', 9, now - 390 * min, now - 390 * min, now - 390 * min);
+  insC.run('seed_tt_fomo_c2', 'seed_tt_fomo', null, 'supporter', 'Turut prihatin ya Lang. Matikan layar dulu hari ini, jangan coba balas dendam ke market pas masih panas.', 'warm', 6, now - 370 * min, now - 370 * min, now - 370 * min);
+  insC.run('seed_tt_fomo_c3', 'seed_tt_fomo', null, 'cynic_netizen', 'Minggu lalu pas pamer profit mah gak dengerin siapa-siapa kan', 'sarcastic', 11, now - 340 * min, now - 340 * min, now - 340 * min);
+
+  // 4) Miragram: Yogi (Subtle Flexer / Cermin Ego) gets called out cleanly
+  insPost.run(
+    'seed_ig_flexer', 'miragram', 'subtle_flexer', 'from-amber-950 via-zinc-950 to-black',
+    'Masih receh kok',
+    'Padahal cuma iseng nyimpen dikit tiap bulan, eh gak kerasa udah cukup buat DP mobil kedua. Belum apa-apa sih dibanding suhu-suhu di luar sana 🙏',
+    JSON.stringify(['keuangan', 'humble']), 'career_achievement', JSON.stringify(['humblebrag', 'numeric_flex']), 88,
+    5, 0, 1, 78, 95, now - 10 * hr
+  );
+  insC.run('seed_ig_fl_c1', 'seed_ig_flexer', null, 'skeptic', '"Cuma iseng" + "belum apa-apa" + emoji doa. Paket lengkap humblebrag 2026.', 'sarcastic', 15, now - 560 * min, now - 560 * min, now - 560 * min);
+  insC.run('seed_ig_fl_c2', 'seed_ig_flexer', null, 'quiet_reader', 'yang benar-benar cukup biasanya tidak perlu disebut receh', 'wise', 19, now - 520 * min, now - 520 * min, now - 520 * min);
+  insC.run('seed_ig_fl_c3', 'seed_ig_flexer', null, 'overthinker', 'Baca ginian tuh kadang bikin ngerasa hidupku lambat banget deh...', 'melancholic', 8, now - 490 * min, now - 490 * min, now - 490 * min);
 }

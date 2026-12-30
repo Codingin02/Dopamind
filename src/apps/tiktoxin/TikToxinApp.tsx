@@ -110,6 +110,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
   const [profileTab, setProfileTab] = useState<'posts' | 'reposted' | 'saved' | 'liked'>('posts');
   const [domainFilter, setDomainFilter] = useState('all');
   const [followedSet, setFollowedSet] = useState<Record<string, boolean>>({});
+  const [showAllAccounts, setShowAllAccounts] = useState(false);
   const [dmThreadId, setDmThreadId] = useState<string | null>(null);
   const [dmMessages, setDmMessages] = useState<ChatMessage[]>([]);
   const [dmDraft, setDmDraft] = useState('');
@@ -498,7 +499,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
             <div className="min-h-0 flex-1 overflow-y-auto no-scrollbar">
               <p className="mb-2 px-2 text-[12px] font-semibold text-white/60">Following accounts</p>
               <div className="space-y-1">
-                {personas.slice(0, 5).map((p) => (
+                {(showAllAccounts ? personas : personas.slice(0, 5)).map((p) => (
                   <button
                     key={p.id}
                     onClick={() => onSwitchApp('chatarsis')}
@@ -518,6 +519,14 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                   </button>
                 ))}
               </div>
+              {personas.length > 5 && (
+                <button
+                  onClick={() => setShowAllAccounts((v) => !v)}
+                  className="mt-1 px-2 text-[12px] font-semibold text-white/55 hover:text-white"
+                >
+                  {showAllAccounts ? 'Show less' : `View all (${personas.length})`}
+                </button>
+              )}
             </div>
 
             {/* Muted footer links */}

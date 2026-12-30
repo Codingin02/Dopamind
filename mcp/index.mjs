@@ -678,6 +678,119 @@ server.tool(
   }
 );
 
+// 15) dopamind_create_agent_dialogue (autonomous agent-to-agent post + debate OR group chat debate!)
+server.tool(
+  'dopamind_create_agent_dialogue',
+  'Buat drama/diskusi realistis ANTAR-PERSONA (mis. si malas dimarahi si hustler, si malas-tapi-jago didebat senior risiko, dll.) tanpa pengguna harus memposting dulu — agar pengguna bisa mengamati dan menarik kesimpulan sendiri.',
+  {
+    app: z.enum(['tiktoxin', 'miragram', 'chatarsis']),
+    author_persona_id: z.string().optional(),
+    thread_id: z.string().optional().describe('Wajib jika app = chatarsis'),
+    title: z.string().optional(),
+    caption: z.string().optional(),
+    domain: z.string().optional(),
+    exchanges: z.array(
+      z.object({
+        persona_id: z.string(),
+        body: z.string().min(1),
+        reply_to_index: z.number().int().min(0).optional(),
+        media_type: z.enum(['text', 'sticker']).optional(),
+        delay_seconds: z.number().int().min(0).max(86400).optional(),
+      })
+    ).min(2),
+    queue_id: z.string().optional(),
+  },
+  async ({ app, author_persona_id, thread_id, title = '', caption = '', domain = 'daily_life', exchanges, queue_id }) => {
+    const db = getDb();
+    touchHeartbeat(db);
+    const now = Date.now();
+    const timingMode = getSetting(db, 'timing_mode', 'realistic');
+    const createdIds = [];
+
+    if (app === 'chatarsis') {
+      const targetThread = thread_id || 'thread_council';
+      let runningDelay = timingMode === 'instant' ? 0 : 10;
+      exchanges.forEach((ex, idx) => {
+        if (idx > 0) runningDelay += ex.delay_seconds ?? (timingMode === 'instant' ? 1 : timingMode === 'fast' ? 8 + idx * 4 : 60 + Math.floor(Math.random() * 240));
+        const deliverAt = now + runningDelay * 1000;
+        const status = runningDelay <= 1 ? 'delivered' : 'scheduled';
+        const msgId = uid('msg');
+        db.prepare(`
+          INSERT INTO chat_messages (
+            id, thread_id, sender_type, persona_id, body, media_type, reply_to_id,
+            reactions_json, psych_tag, tick_status, status, deliver_at, delivered_at, created_at
+          ) VALUES (?, ?, 'persona', ?, ?, ?, ?, '[]', '', 'read', ?, ?, ?, ?)
+        `).run(
+          msgId,
+          targetThread,
+          ex.persona_id,
+          ex.body,
+          ex.media_type || 'text',
+          ex.reply_to_index !== undefined && createdIds[ex.reply_to_index] ? createdIds[ex.reply_to_index] : null,
+          status,
+          deliverAt,
+          status === 'delivered' ? now : null,
+          now
+        );
+        if (status === 'delivered') {
+          db.prepare('UPDATE chat_threads SET last_message_at = ?, unread_count = unread_count + 1 WHERE id = ?').run(now, targetThread);
+        }
+        createdIds.push(msgId);
+      });
+    } else {
+      const postId = uid(app === 'tiktoxin' ? 'tt' : 'ig');
+      const authorId = author_persona_id || exchanges[0].persona_id;
+      db.prepare(`
+        INSERT INTO posts (
+          id, app, author_type, author_persona_id, media_type, media_urls_json, aspect_ratio, bg_gradient,
+          title, caption, hashtags_json, music_title, domain, psych_patterns_json, ego_heat,
+          likes_count, user_liked, saved, reposts_count, user_reposted, shares_count,
+          views_count, target_views, mcp_status, is_seed, created_at
+        ) VALUES (?, ?, 'persona', ?, 'text', '[]', 'auto', 'from-zinc-900 via-neutral-950 to-black', ?, ?, '[]', 'Suara asli', ?, '["open_thought"]', 45, 2, 0, 0, 0, 0, 0, 12, 95, 'seeded', 0, ?)
+      `).run(postId, app, authorId, title, caption, domain, now);
+
+      let runningDelay = timingMode === 'instant' ? 0 : 12;
+      exchanges.forEach((ex, idx) => {
+        if (idx > 0) runningDelay += ex.delay_seconds ?? (timingMode === 'instant' ? 1 : timingMode === 'fast' ? 6 + idx * 5 : 90 + Math.floor(Math.random() * 480));
+        const deliverAt = now + runningDelay * 1000;
+        const status = runningDelay <= 1 ? 'delivered' : 'scheduled';
+        const cid = uid('c');
+        db.prepare(`
+          INSERT INTO comments (
+            id, post_id, parent_id, author_type, persona_id, body, sentiment, psych_tag,
+            likes_count, user_liked, status, deliver_at, delivered_at, created_at
+          ) VALUES (?, ?, ?, 'persona', ?, ?, 'neutral', '', 0, 0, ?, ?, ?, ?)
+        `).run(
+          cid,
+          postId,
+          ex.reply_to_index !== undefined && createdIds[ex.reply_to_index] ? createdIds[ex.reply_to_index] : null,
+          ex.persona_id,
+          ex.body,
+          status,
+          deliverAt,
+          status === 'delivered' ? now : null,
+          now
+        );
+        createdIds.push(cid);
+      });
+    }
+
+    if (queue_id) {
+      db.prepare(`UPDATE mcp_queue SET status = 'done', completed_at = ? WHERE id = ?`).run(now, queue_id);
+    }
+    recordTokenUsage(db, {
+      source: 'mcp_antigravity',
+      tool_name: 'dopamind_create_agent_dialogue',
+      model_label: 'antigravity-mcp',
+      input_tokens: estimateTokens({ app, title, caption, exchanges }),
+      output_tokens: estimateTokens(createdIds),
+      is_estimated: 1,
+    });
+    await notifyUi({ type: 'full_refresh' });
+    return { content: [{ type: 'text', text: JSON.stringify({ ok: true, count: createdIds.length, ids: createdIds }) }] };
+  }
+);
+
 async function main() {
   getDb();
   const transport = new StdioServerTransport();

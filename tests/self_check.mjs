@@ -47,7 +47,10 @@ assert.ok(realDelay >= 25, `Unexpected realistic delay ${realDelay}`);
 // 3) DB schema, seed, and ticker delivery
 const db = getDb();
 const personas = db.prepare('SELECT * FROM personas').all();
-assert.ok(personas.length >= 14, `Expected >=14 human personas, got ${personas.length}`);
+assert.ok(personas.length >= 25, `Expected >=25 human personas, got ${personas.length}`);
+assert.ok(db.prepare(`SELECT 1 FROM posts WHERE id = 'seed_tt_lazy'`).get(), 'Missing lazy persona debate post');
+assert.ok(db.prepare(`SELECT 1 FROM posts WHERE id = 'seed_ig_lazygenius'`).get(), 'Missing lazy-genius debate post');
+assert.ok(db.prepare(`SELECT 1 FROM chat_threads WHERE id = 'thread_sport_club'`).get(), 'Missing Komunitas Lari & Gym group');
 const { getSetting } = await import('../server/db.mjs');
 assert.equal(getSetting(db, 'spoiler_tags', true), false, 'spoiler_tags must default to false for realism');
 const posts = db.prepare('SELECT * FROM posts').all();
@@ -88,7 +91,9 @@ assert.ok(tools.tools.some((t) => t.name === 'dopamind_submit_reaction_batch'), 
 
 const personasRes = await client.callTool({ name: 'dopamind_list_personas', arguments: {} });
 const personasJson = JSON.parse(personasRes.content[0].text);
-assert.ok(personasJson.personas.length >= 14, 'MCP list_personas failed');
+assert.ok(personasJson.personas.length >= 25, 'MCP list_personas failed');
+
+assert.ok(tools.tools.some((t) => t.name === 'dopamind_create_agent_dialogue'), 'Missing autonomous dialogue tool');
 
 // Verify psychology canon resource embeds real books
 const guideRes = await client.readResource({ uri: 'dopamind://guide/personas' });
