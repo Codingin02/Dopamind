@@ -4,6 +4,7 @@ interface DopamindLogoProps {
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
   label?: string;
   sublabel?: string;
+  isDark?: boolean;
   className?: string;
 }
 
@@ -20,6 +21,7 @@ export const DopamindLogo: React.FC<DopamindLogoProps> = ({
   size = 'sm',
   label,
   sublabel,
+  isDark = true,
   className = '',
 }) => {
   const gradId = React.useId().replace(/:/g, '');
@@ -38,8 +40,8 @@ export const DopamindLogo: React.FC<DopamindLogoProps> = ({
             <stop offset="100%" stopColor="#4A5DF9" />
           </linearGradient>
         </defs>
-        <rect width="64" height="64" rx="16" fill="#101318" />
-        <rect x="2" y="2" width="60" height="60" rx="14" stroke={`url(#${gradId})`} strokeOpacity="0.5" strokeWidth="2.4" />
+        <rect width="64" height="64" rx="16" fill={isDark ? '#101318' : '#12161c'} />
+        <rect x="2" y="2" width="60" height="60" rx="14" stroke={`url(#${gradId})`} strokeOpacity="0.55" strokeWidth="2.4" />
         <path
           d="M21 17h11.5C41.613 17 48 23.387 48 32s-6.387 15-15.5 15H21V17Z"
           stroke={`url(#${gradId})`}
@@ -52,12 +54,12 @@ export const DopamindLogo: React.FC<DopamindLogoProps> = ({
       {(label || sublabel) && (
         <span className="flex flex-col leading-tight text-left">
           {label && (
-            <span className="text-[17px] font-extrabold tracking-[-0.03em] text-white">
+            <span className={`text-[17px] font-extrabold tracking-[-0.03em] ${isDark ? 'text-white' : 'text-zinc-900'}`}>
               {label}
             </span>
           )}
           {sublabel && (
-            <span className="text-[10.5px] font-medium text-zinc-400">
+            <span className={`text-[10.5px] font-medium ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
               {sublabel}
             </span>
           )}

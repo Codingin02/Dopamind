@@ -41,8 +41,12 @@ const server = new McpServer({
 server.resource('personas-guide', 'dopamind://guide/personas', async () => {
   const db = getDb();
   const personas = db.prepare('SELECT * FROM personas WHERE active = 1').all();
+  const userProfile = getSetting(db, 'user_profile', {});
   const guide = [
     '# Panduan Manusiawi & Buku Psikologi Dopamind',
+    '',
+    '## Profil Pengguna Lokal (Sesuaikan Konteks Secara Alami)',
+    JSON.stringify(userProfile, null, 2),
     '',
     buildCanonPromptBlock(),
     '',
@@ -156,6 +160,7 @@ server.tool(
         timing_mode: timingMode,
         pending_count: events.length,
         psychology_books_count: PSYCHOLOGY_BOOKS.length,
+        user_profile: getSetting(db, 'user_profile', {}),
         reminder: 'Baca resource dopamind://guide/personas dan dopamind://guide/voice. Jangan pernah sebut AI/MCP/agen/transkrip; untuk voice note baca payload.transcript dan balas seperti manusia mendengar suara teman.',
         events,
         personas,

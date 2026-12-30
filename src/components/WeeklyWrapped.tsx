@@ -346,7 +346,7 @@ export const WeeklyWrapped: React.FC<WeeklyWrappedProps> = ({ open, onClose, onS
         {!data ? (
           <p className="text-sm text-zinc-400">Menyusun rekap mingguanmu...</p>
         ) : (
-          <div className="max-w-2xl w-full text-center space-y-5">
+          <div key={slide} className="anim-slide-up max-w-2xl w-full text-center space-y-5">
             {slide === 0 && (
               <>
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-4 py-1 text-xs font-bold uppercase tracking-[0.2em] text-[#25f4ee] backdrop-blur">

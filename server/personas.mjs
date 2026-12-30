@@ -7,6 +7,10 @@ export const DEFAULT_USER_PROFILE = {
   followers: 142,
   following: 68,
   location: 'Indonesia',
+  birth_date: '',
+  hobbies: '',
+  interests: [],
+  goals: [],
 };
 
 // 28 distinct, realistic Indonesian human accounts across all life topics.

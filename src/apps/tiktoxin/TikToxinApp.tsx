@@ -25,6 +25,7 @@ interface TikToxinAppProps {
   onSharePost: (post: Post) => void;
   onSwitchApp: (app: AppKey) => void;
   onOpenCommand: (tab?: 'mcp' | 'telemetry' | 'personas' | 'settings') => void;
+  onOpenProfileEdit: () => void;
   onReadAllNotifs: () => void;
 }
 
@@ -66,6 +67,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
   onSharePost,
   onSwitchApp,
   onOpenCommand,
+  onOpenProfileEdit,
   onReadAllNotifs,
 }) => {
   const [section, setSection] = useState<Section>('foryou');
@@ -425,7 +427,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
               <button
                 key={item.id}
                 onClick={() => (item.action ? item.action() : setSection(item.id as Section))}
-                className={`flex h-[40px] w-full items-center ${isCollapsed ? 'justify-center px-0' : 'gap-3 px-2.5'} rounded-xl text-[15px] font-semibold transition ${
+                className={`anim-btn-press flex h-[40px] w-full items-center ${isCollapsed ? 'justify-center px-0' : 'gap-3 px-2.5'} rounded-xl text-[15px] font-semibold outline-none transition ${
                   active
                     ? 'bg-white/[0.08] text-[#fe2c55]'
                     : 'text-white/92 hover:bg-white/[0.06]'
@@ -460,7 +462,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
               {!isCollapsed && <span>More</span>}
             </button>
             {moreMenuOpen && (
-              <div className="absolute bottom-11 left-0 z-40 w-[216px] rounded-2xl border border-white/12 bg-[#1f1f23] p-1.5 shadow-2xl">
+              <div className="anim-scale-in absolute bottom-11 left-0 z-40 w-[216px] rounded-2xl border border-white/12 bg-[#1f1f23] p-1.5 shadow-2xl">
                 <button
                   onClick={() => { setMoreMenuOpen(false); onSwitchApp('hub'); }}
                   className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium hover:bg-white/10"
@@ -564,8 +566,9 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
         <main className="flex min-w-0 flex-1 overflow-hidden p-4 gap-4">
           {currentPost ? (
             <div
+              key={currentPost.id}
               onDoubleClick={() => interact(currentPost, 'like')}
-              className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl bg-[#161413]"
+              className="anim-fade-in relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl bg-[#161413]"
             >
               {/* Soft blurred ambient backdrop across left/right wings just like real TikTok theater */}
               <div className="pointer-events-none absolute inset-0 overflow-hidden">
@@ -908,7 +911,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
 
           {/* Open Right Split Comment Drawer — Exact 368px inset dark card! */}
           {commentOpen && currentPost && (
-            <aside className="flex w-[368px] shrink-0 flex-col overflow-hidden rounded-2xl border border-white/[0.12] bg-[#121212]">
+            <aside className="anim-slide-right flex w-[368px] shrink-0 flex-col overflow-hidden rounded-2xl border border-white/[0.12] bg-[#121212]">
               {/* Header */}
               <div className="flex items-center justify-between px-4 py-3.5">
                 <div className="flex items-baseline gap-2">
@@ -1062,7 +1065,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
 
           {/* TikTok Tako Contextual Assistant Drawer */}
           {takoOpen && currentPost && (
-            <aside className="flex w-[368px] shrink-0 flex-col overflow-hidden rounded-2xl border border-white/[0.12] bg-[#121212]">
+            <aside className="anim-slide-right flex w-[368px] shrink-0 flex-col overflow-hidden rounded-2xl border border-white/[0.12] bg-[#121212]">
               <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3.5">
                 <div className="flex items-center gap-2">
                   <TakoIcon active />
@@ -1197,9 +1200,9 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
               >
                 <div className="relative aspect-[3/4] overflow-hidden rounded-2xl bg-[#161618]">
                   {p.media_type === 'video' && p.media_urls[0] ? (
-                    <video src={p.media_urls[0]} muted className="h-full w-full object-cover transition group-hover:scale-105" />
+                    <video src={`${p.media_urls[0]}#t=0.4`} preload="metadata" muted playsInline className="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
                   ) : p.media_type === 'image' && p.media_urls[0] ? (
-                    <img src={p.media_urls[0]} alt="" className="h-full w-full object-cover transition group-hover:scale-105" />
+                    <img src={p.media_urls[0]} alt="" className="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
                   ) : (
                     <div className={`flex h-full w-full items-center justify-center bg-gradient-to-br p-4 text-center ${p.bg_gradient}`}>
                       <p className="text-sm font-bold text-white">{p.title || p.caption}</p>
@@ -1436,8 +1439,8 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                 </div>
                 <div className="flex items-center gap-2.5 pt-1">
                   <button
-                    onClick={() => onOpenCommand('settings')}
-                    className="h-[40px] rounded-xl bg-white/[0.1] px-5 text-[14px] font-semibold hover:bg-white/[0.16]"
+                    onClick={onOpenProfileEdit}
+                    className="anim-btn-press h-[40px] rounded-xl bg-white/[0.1] px-5 text-[14px] font-semibold hover:bg-white/[0.16]"
                   >
                     Edit profile
                   </button>
@@ -1499,7 +1502,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                     className="relative aspect-[3/4] overflow-hidden rounded-2xl bg-[#161618]"
                   >
                     {p.media_type === 'video' && p.media_urls[0] ? (
-                      <video src={p.media_urls[0]} muted className="h-full w-full object-cover" />
+                      <video src={`${p.media_urls[0]}#t=0.4`} preload="metadata" muted playsInline className="h-full w-full object-cover" />
                     ) : p.media_type === 'image' && p.media_urls[0] ? (
                       <img src={p.media_urls[0]} alt="" className="h-full w-full object-cover" />
                     ) : (

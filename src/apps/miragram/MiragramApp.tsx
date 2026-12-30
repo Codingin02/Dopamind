@@ -26,6 +26,7 @@ interface MiragramAppProps {
   onSharePost: (post: Post) => void;
   onSwitchApp: (app: AppKey) => void;
   onOpenCommand: (tab?: 'mcp' | 'telemetry' | 'personas' | 'settings') => void;
+  onOpenProfileEdit: () => void;
   onToggleTheme: () => void;
   onReadAllNotifs: () => void;
 }
@@ -49,6 +50,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
   onSharePost,
   onSwitchApp,
   onOpenCommand,
+  onOpenProfileEdit,
   onToggleTheme,
   onReadAllNotifs,
 }) => {
@@ -69,6 +71,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
   const [menuPostId, setMenuPostId] = useState<string | null>(null);
   const [profileTab, setProfileTab] = useState<'posts' | 'reposted' | 'saved'>('posts');
   const [showAddStory, setShowAddStory] = useState(false);
+  const [composerKind, setComposerKind] = useState<'story' | 'note'>('story');
   const [showAllPeople, setShowAllPeople] = useState(false);
   const [newStoryText, setNewStoryText] = useState('');
   const [dmThreadId, setDmThreadId] = useState<string | null>(null);
@@ -132,6 +135,18 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
       .then((res) => setDmMessages(res.messages))
       .catch(() => {});
   }, [section, activeDmThread?.id, threads]);
+
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (detailPostId) setDetailPostId(null);
+      else if (activeStory) setActiveStory(null);
+      else if (showAllPeople) setShowAllPeople(false);
+      else if (showAddStory) setShowAddStory(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [detailPostId, activeStory, showAllPeople, showAddStory]);
 
   async function sendDm(e: React.FormEvent) {
     e.preventDefault();
@@ -371,7 +386,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
           </button>
           {moreOpen && (
             <div
-              className="absolute bottom-14 left-0 z-40 w-[230px] rounded-2xl p-2 shadow-2xl border"
+              className="anim-scale-in absolute bottom-14 left-0 z-40 w-[230px] rounded-2xl p-2 shadow-2xl border"
               style={{
                 backgroundColor: 'var(--ig-elevated-background)',
                 borderColor: 'var(--ig-separator)',
@@ -431,7 +446,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
       {/* Slide-over Search Drawer */}
       {searchOpen && (
         <div
-          className="z-10 w-[340px] shrink-0 border-r p-5 overflow-y-auto"
+          className="anim-slide-left z-10 w-[340px] shrink-0 border-r p-5 overflow-y-auto"
           style={{
             backgroundColor: 'var(--ig-primary-background)',
             borderColor: 'var(--ig-separator)',
@@ -473,7 +488,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
       {/* Slide-over Notifications Drawer */}
       {notifOpen && (
         <div
-          className="z-10 w-[360px] shrink-0 border-r p-5 overflow-y-auto"
+          className="anim-slide-left z-10 w-[360px] shrink-0 border-r p-5 overflow-y-auto"
           style={{
             backgroundColor: 'var(--ig-primary-background)',
             borderColor: 'var(--ig-separator)',
@@ -1145,8 +1160,8 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
               <div className="flex items-center gap-10">
                 <div className="relative shrink-0 pt-3">
                   <button
-                    onClick={() => setShowAddStory(true)}
-                    className="absolute top-0 left-3 z-10 rounded-full px-3 py-1 text-[11px] shadow-md"
+                    onClick={() => { setComposerKind('note'); setShowAddStory(true); }}
+                    className="anim-btn-press absolute top-0 left-3 z-10 rounded-full px-3 py-1 text-[11px] shadow-md"
                     style={{ backgroundColor: 'var(--ig-secondary-background)', color: 'var(--ig-secondary-text)' }}
                   >
                     Note...
@@ -1183,8 +1198,8 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
               {/* Full-width dual rounded buttons matching real 2026 IG Profile */}
               <div className="grid grid-cols-2 gap-2.5">
                 <button
-                  onClick={() => onOpenCommand('settings')}
-                  className="h-[44px] rounded-xl text-[14px] font-semibold transition hover:brightness-110"
+                  onClick={onOpenProfileEdit}
+                  className="anim-btn-press h-[44px] rounded-xl text-[14px] font-semibold transition hover:brightness-110"
                   style={{ backgroundColor: 'var(--ig-secondary-background)' }}
                 >
                   Edit profile
@@ -1238,23 +1253,35 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
               })}
             </div>
 
-            <div className="grid grid-cols-3 gap-3">
-              {profilePosts.map((p) => (
-                <button
-                  key={p.id}
-                  onClick={() => setDetailPostId(p.id)}
-                  className={`aspect-square overflow-hidden rounded-2xl bg-gradient-to-br ${p.bg_gradient}`}
-                >
-                  {p.media_type === 'image' && p.media_urls[0] ? (
-                    <img src={p.media_urls[0]} alt="" className="h-full w-full object-cover" />
-                  ) : (
-                    <div className="flex h-full items-center justify-center p-4 text-center">
-                      <p className="line-clamp-4 text-xs font-semibold text-white">{p.title || p.caption}</p>
-                    </div>
-                  )}
-                </button>
-              ))}
-            </div>
+            {profilePosts.length === 0 ? (
+              <div className="anim-fade-in flex flex-col items-center justify-center rounded-2xl border border-dashed py-20 text-center space-y-2" style={{ borderColor: 'var(--ig-separator)' }}>
+                <Bookmark className="h-8 w-8 opacity-45" />
+                <p className="text-sm font-bold">
+                  {profileTab === 'saved' ? 'Belum ada unggahan tersimpan' : profileTab === 'reposted' ? 'Belum ada repost' : 'Belum ada unggahan'}
+                </p>
+                <p className="text-xs" style={{ color: 'var(--ig-secondary-text)' }}>
+                  {profileTab === 'saved' ? 'Tekan ikon bookmark di postingan untuk menyimpannya di sini.' : 'Mulai bagikan catatan atau foto pertamamu.'}
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-3 gap-3">
+                {profilePosts.map((p) => (
+                  <button
+                    key={p.id}
+                    onClick={() => setDetailPostId(p.id)}
+                    className={`anim-card-lift aspect-square overflow-hidden rounded-2xl bg-gradient-to-br ${p.bg_gradient}`}
+                  >
+                    {p.media_type === 'image' && p.media_urls[0] ? (
+                      <img src={p.media_urls[0]} alt="" className="h-full w-full object-cover" />
+                    ) : (
+                      <div className="flex h-full items-center justify-center p-4 text-center">
+                        <p className="line-clamp-4 text-xs font-semibold text-white">{p.title || p.caption}</p>
+                      </div>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </main>
       )}
@@ -1305,7 +1332,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
       {detailPost && (
         <div
           onClick={() => setDetailPostId(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center p-10 backdrop-blur-[2px]"
+          className="anim-fade-in fixed inset-0 z-50 flex items-center justify-center p-10 backdrop-blur-[2px]"
           style={{ backgroundColor: 'var(--ig-overlay)' }}
         >
           <button
@@ -1317,7 +1344,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
 
           <div
             onClick={(e) => e.stopPropagation()}
-            className="flex h-[88vh] w-full max-w-[1160px] overflow-hidden rounded-2xl border shadow-2xl"
+            className="anim-scale-in flex h-[88vh] w-full max-w-[1160px] overflow-hidden rounded-2xl border shadow-2xl"
             style={{ borderColor: 'var(--ig-separator)' }}
           >
             {/* Left Media Pane */}
@@ -1549,17 +1576,18 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
         </div>
       )}
 
-      {/* Create Story Modal */}
+      {/* Create Story / Note Modal */}
       {showAddStory && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+        <div className="anim-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4" onClick={() => setShowAddStory(false)}>
           <form
+            onClick={(e) => e.stopPropagation()}
             onSubmit={createStory}
-            className="w-full max-w-sm rounded-2xl border p-5 space-y-3"
+            className="anim-scale-in w-full max-w-sm rounded-2xl border p-5 space-y-3"
             style={{ backgroundColor: 'var(--ig-elevated-background)', borderColor: 'var(--ig-separator)' }}
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold">New Story</h3>
-              <button type="button" onClick={() => setShowAddStory(false)}>
+              <h3 className="text-sm font-bold">{composerKind === 'note' ? 'New Note (24 jam)' : 'New Story'}</h3>
+              <button type="button" onClick={() => { setShowAddStory(false); setComposerKind('story'); }}>
                 <X className="h-4 w-4 opacity-70" />
               </button>
             </div>
@@ -1567,16 +1595,16 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
               rows={3}
               value={newStoryText}
               onChange={(e) => setNewStoryText(e.target.value)}
-              placeholder="Pikiran singkat 24 jam..."
+              placeholder={composerKind === 'note' ? 'Catatan singkat di atas profilmu...' : 'Pikiran singkat 24 jam...'}
               className="w-full resize-none rounded-xl border p-3 text-xs outline-none"
               style={{ backgroundColor: 'var(--ig-primary-background)', borderColor: 'var(--ig-separator)' }}
             />
             <button
               type="submit"
-              className="w-full rounded-xl py-2 text-xs font-bold text-white"
+              className="anim-btn-press w-full rounded-xl py-2 text-xs font-bold text-white"
               style={{ backgroundColor: 'var(--ig-primary-button)' }}
             >
-              Share Story
+              {composerKind === 'note' ? 'Bagikan Note' : 'Share Story'}
             </button>
           </form>
         </div>

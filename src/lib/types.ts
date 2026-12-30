@@ -31,6 +31,10 @@ export interface UserProfile {
   followers: number;
   following: number;
   location: string;
+  birth_date?: string;
+  hobbies?: string;
+  interests?: string[];
+  goals?: string[];
 }
 
 export interface AppStateOverview {
@@ -38,6 +42,7 @@ export interface AppStateOverview {
   theme: 'dark' | 'light';
   spoiler_tags: boolean;
   sound_enabled: boolean;
+  onboarding_done: boolean;
   user_profile: UserProfile;
   llm_bridge: {
     enabled: boolean;

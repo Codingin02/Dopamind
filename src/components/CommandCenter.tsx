@@ -17,6 +17,7 @@ interface CommandCenterProps {
   onStateChange: (next: AppStateOverview) => void;
   onRefreshAll: () => void;
   onOpenWrapped: () => void;
+  onOpenProfileEdit: () => void;
 }
 
 export const CommandCenter: React.FC<CommandCenterProps> = ({
@@ -28,6 +29,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
   onStateChange,
   onRefreshAll,
   onOpenWrapped,
+  onOpenProfileEdit,
 }) => {
   const [tab, setTab] = useState<'mcp' | 'telemetry' | 'personas' | 'settings'>(initialTab);
   const [queueData, setQueueData] = useState<{ mcp_pending: any[]; scheduled_items: any[] }>({
@@ -71,6 +73,13 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
   useEffect(() => {
     loadTab();
   }, [open, tab]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -119,16 +128,20 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+    <div
+      onClick={onClose}
+      className="anim-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+    >
       <div
-        className={`flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border shadow-2xl ${
+        onClick={(e) => e.stopPropagation()}
+        className={`anim-scale-in flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border shadow-2xl ${
           isDark ? 'border-white/12 bg-[#101114] text-white' : 'border-zinc-200 bg-white text-zinc-900'
         }`}
       >
         {/* Header */}
         <div className={`flex items-center justify-between border-b px-5 py-3.5 ${isDark ? 'border-white/10' : 'border-zinc-200'}`}>
           <div className="flex items-center gap-3">
-            <DopamindLogo size="sm" />
+            <DopamindLogo size="sm" isDark={isDark} />
             <div>
               <h2 className="text-sm font-bold tracking-tight">Dopamind Command Center</h2>
               <p className="text-[11px] text-zinc-400">
@@ -693,7 +706,25 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
           )}
 
           {tab === 'settings' && (
-            <div className="space-y-4">
+            <div className="anim-slide-up space-y-4">
+              {/* Profile Quick Summary Card (no login, direct edit!) */}
+              <div className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 ${isDark ? 'border-white/10 bg-white/[0.03]' : 'border-zinc-200 bg-zinc-50'}`}>
+                <div className="flex items-center gap-3 min-w-0">
+                  <Avatar initials={state.user_profile.avatar_initials} gradient={state.user_profile.avatar_color} size="md" />
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold">{state.user_profile.display_name} <span className="text-xs font-normal text-zinc-400">@{state.user_profile.handle}</span></p>
+                    <p className="truncate text-[11px] text-zinc-400">
+                      {state.user_profile.location}{state.user_profile.birth_date ? ` · ${state.user_profile.birth_date}` : ''}{state.user_profile.hobbies ? ` · ${state.user_profile.hobbies}` : ''}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={onOpenProfileEdit}
+                  className="anim-btn-press rounded-xl bg-[#21c063] px-4 py-2 text-xs font-bold text-black hover:brightness-110"
+                >
+                  Edit Profil & Hobi
+                </button>
+              </div>
               <div className="grid gap-3 sm:grid-cols-3">
                 <button
                   onClick={() => updateSettings({ theme: isDark ? 'light' : 'dark' })}

@@ -24,6 +24,13 @@ export const ShareModal: React.FC<ShareModalProps> = ({ post, onClose, onShared,
     api<{ threads: ChatThread[] }>('/api/chats').then((d) => setThreads(d.threads)).catch(() => {});
   }, [post]);
 
+  useEffect(() => {
+    if (!post) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [post, onClose]);
+
   if (!post) return null;
   const isDark = theme === 'dark';
 
@@ -42,9 +49,9 @@ export const ShareModal: React.FC<ShareModalProps> = ({ post, onClose, onShared,
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+    <div className="anim-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
       <div
-        className={`w-full max-w-md overflow-hidden rounded-2xl border shadow-2xl ${
+        className={`anim-scale-in w-full max-w-md overflow-hidden rounded-2xl border shadow-2xl ${
           isDark ? 'border-white/12 bg-[#16181c] text-white' : 'border-zinc-200 bg-white text-zinc-900'
         }`}
       >

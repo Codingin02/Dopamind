@@ -76,6 +76,13 @@ export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onCl
     }
   }, [open, defaultApp]);
 
+  React.useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const isDark = theme === 'dark';
@@ -144,9 +151,9 @@ export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onCl
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+    <div className="anim-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
       <div
-        className={`flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border shadow-2xl ${
+        className={`anim-scale-in flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border shadow-2xl ${
           isDark ? 'border-white/12 bg-[#141416] text-white' : 'border-black/10 bg-white text-zinc-900'
         }`}
       >
@@ -370,7 +377,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onCl
               <input
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="mis. FOMO beli gadget / profit / relasi / PR lari"
+                placeholder="mis. Judul singkat unggahan"
                 className={`w-full rounded-xl border px-3 py-2 text-sm outline-none focus:border-cyan-400 ${
                   isDark ? 'border-white/12 bg-black/40 text-white' : 'border-zinc-300 bg-zinc-50 text-zinc-900'
                 }`}

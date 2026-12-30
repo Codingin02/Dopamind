@@ -23,6 +23,7 @@ interface ChatarsisAppProps {
   onSwitchApp: (app: AppKey) => void;
   onOpenCommand: (tab?: 'mcp' | 'telemetry' | 'personas' | 'settings') => void;
   onToggleTheme: () => void;
+  onNotify?: (msg: string) => void;
 }
 
 const QUICK_EMOJIS = ['😅', '🙏', '🔥', '💀', '🪞', '😔', '❤️', '👍', '🤝', '😮‍💨', '📉', '📈'];
@@ -40,6 +41,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
   onSwitchApp,
   onOpenCommand,
   onToggleTheme,
+  onNotify,
 }) => {
   const isDark = state.theme === 'dark';
   const [paneTab, setPaneTab] = useState<'chats' | 'status'>('chats');
@@ -223,7 +225,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
             title="Kembali ke Launcher Hub"
             className="mb-1 flex h-10 w-10 items-center justify-center rounded-xl transition hover:bg-white/[0.06]"
           >
-            <DopamindLogo size="sm" />
+            <DopamindLogo size="sm" isDark={isDark} />
           </button>
           <button
             onClick={() => setPaneTab('chats')}
@@ -240,7 +242,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
             )}
           </button>
           <button
-            onClick={() => {}}
+            onClick={() => onNotify?.('Panggilan lokal belum aktif — pakai tombol mikrofon di chat untuk Voice Note id-ID.')}
             title="Calls"
             className="flex h-10 w-10 items-center justify-center rounded-full text-zinc-400 hover:bg-white/[0.06] hover:text-white"
           >
@@ -327,7 +329,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
           <>
             {/* Header — 2026 WA Web style (title left, 3-dots + solid white circular + button right!) */}
             <div className="flex items-center justify-between px-5 pt-4 pb-3">
-              <DopamindLogo size="sm" label="Chatarsis" />
+              <DopamindLogo size="sm" label="Chatarsis" isDark={isDark} />
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => onOpenCommand('mcp')}
@@ -525,7 +527,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                 />
                 <div className="min-w-0 leading-tight">
                   <p className="truncate text-[15.5px] font-semibold">{selectedThread.title}</p>
-                  <p className="truncate text-[12px] text-zinc-400">
+                  <p className={`truncate text-[12px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
                     {selectedThread.typing_persona ? (
                       <span className="font-medium text-[#21c063]">
                         {selectedThread.kind === 'group' ? `${selectedThread.typing_persona.display_name} ` : ''}typing...
@@ -575,10 +577,10 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
 
             {/* Chat Wallpaper Messages */}
             <div className={`flex-1 overflow-y-auto px-6 py-5 space-y-2.5 ${isDark ? 'wa-wallpaper-dark' : 'wa-wallpaper-light'}`}>
-              <div className="mx-auto mb-1 w-fit rounded-xl bg-[#1d1f1f]/90 px-3 py-1 text-[11px] font-medium text-zinc-300 shadow">
+              <div className={`mx-auto mb-1 w-fit rounded-xl px-3 py-1 text-[11px] font-medium shadow ${isDark ? 'bg-[#1d1f1f]/90 text-zinc-300' : 'border border-zinc-200 bg-white/95 text-zinc-700'}`}>
                 Today
               </div>
-              <div className="mx-auto mb-4 flex w-fit items-center gap-1.5 rounded-xl bg-[#1d1f1f]/90 px-3 py-1 text-[11px] text-zinc-400 shadow">
+              <div className={`mx-auto mb-4 flex w-fit items-center gap-1.5 rounded-xl px-3 py-1 text-[11px] shadow ${isDark ? 'bg-[#1d1f1f]/90 text-zinc-400' : 'border border-zinc-200 bg-white/95 text-zinc-600'}`}>
                 <Lock className="h-3 w-3 shrink-0" />
                 Pesan tersimpan secara lokal dan privat di perangkat ini.
               </div>
@@ -589,7 +591,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                 return (
                   <div
                     key={m.id}
-                    className={`group flex items-end gap-1.5 ${isUser ? 'justify-end' : 'justify-start'}`}
+                    className={`anim-slide-up group flex items-end gap-1.5 ${isUser ? 'justify-end' : 'justify-start'}`}
                   >
                     {!isUser && selectedThread.kind === 'group' && m.persona && (
                       <Avatar initials={m.persona.initials} gradient={m.persona.avatar_gradient} size="xs" />
@@ -837,7 +839,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
 
       {/* Right Contact / Group Info Drawer */}
       {showInfo && selectedThread && (
-        <aside className={`flex w-[320px] shrink-0 flex-col border-l overflow-y-auto ${isDark ? 'border-white/10 bg-[#161717]' : 'border-zinc-200 bg-white'}`}>
+        <aside className={`anim-slide-right flex w-[320px] shrink-0 flex-col border-l overflow-y-auto ${isDark ? 'border-white/10 bg-[#161717]' : 'border-zinc-200 bg-white'}`}>
           <div className="flex items-center gap-3 border-b border-white/10 px-4 py-4">
             <button onClick={() => setShowInfo(false)} className="text-zinc-400 hover:text-white">
               <X className="h-5 w-5" />
@@ -884,28 +886,35 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
 
       {/* New Group Modal */}
       {showNewGroup && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+        <div
+          onClick={() => setShowNewGroup(false)}
+          className="anim-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+        >
           <form
+            onClick={(e) => e.stopPropagation()}
             onSubmit={createGroup}
-            className="w-full max-w-md rounded-2xl border border-white/12 bg-[#1d1f1f] p-5 space-y-4 text-white"
+            className={`anim-scale-in w-full max-w-md rounded-2xl border p-5 space-y-4 ${isDark ? 'border-white/12 bg-[#1d1f1f] text-white' : 'border-zinc-200 bg-white text-zinc-900'}`}
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold">Buat Grup Refleksi Baru</h3>
+              <h3 className="text-sm font-bold">Buat Grup Obrolan Baru</h3>
               <button type="button" onClick={() => setShowNewGroup(false)}>
                 <X className="h-4 w-4 text-zinc-400" />
               </button>
             </div>
-            <input
-              value={groupTitle}
-              onChange={(e) => setGroupTitle(e.target.value)}
-              placeholder="mis. Obrolan Kerja & Relasi / Kontrol Ego"
-              className="w-full rounded-xl border border-white/12 bg-[#161717] px-3 py-2 text-xs outline-none"
-            />
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-zinc-400">Nama grup</label>
+              <input
+                value={groupTitle}
+                onChange={(e) => setGroupTitle(e.target.value)}
+                placeholder="mis. Obrolan Kerja, Relasi & Tidur"
+                className={`w-full rounded-xl border px-3 py-2 text-xs outline-none ${isDark ? 'border-white/12 bg-[#161717] text-white' : 'border-zinc-300 bg-zinc-50 text-zinc-900'}`}
+              />
+            </div>
             <div className="space-y-1.5 max-h-56 overflow-y-auto">
               {personas.map((p) => {
                 const checked = groupMembers.includes(p.id);
                 return (
-                  <label key={p.id} className="flex cursor-pointer items-center gap-2.5 rounded-xl p-2 hover:bg-white/5 text-xs">
+                  <label key={p.id} className={`flex cursor-pointer items-center gap-2.5 rounded-xl p-2 text-xs ${isDark ? 'hover:bg-white/5' : 'hover:bg-zinc-100'}`}>
                     <input
                       type="checkbox"
                       checked={checked}
@@ -917,14 +926,16 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                       className="accent-[#21c063]"
                     />
                     <span className="font-semibold">{p.display_name}</span>
-                    <span className="text-zinc-400">({p.short_label})</span>
+                    <span className="truncate text-zinc-400">
+                      {state.spoiler_tags ? `(${p.short_label})` : `— ${p.bio}`}
+                    </span>
                   </label>
                 );
               })}
             </div>
             <button
               type="submit"
-              className="w-full rounded-xl bg-[#21c063] py-2 text-xs font-bold text-black hover:brightness-110"
+              className="anim-btn-press w-full rounded-xl bg-[#21c063] py-2 text-xs font-bold text-black hover:brightness-110"
             >
               Buat Grup
             </button>

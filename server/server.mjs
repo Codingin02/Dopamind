@@ -221,6 +221,7 @@ function getOverviewState(db) {
     theme: getSetting(db, 'theme', 'dark'),
     spoiler_tags: getSetting(db, 'spoiler_tags', true),
     sound_enabled: getSetting(db, 'sound_enabled', false),
+    onboarding_done: Boolean(getSetting(db, 'onboarding_done', false)),
     user_profile: getSetting(db, 'user_profile', DEFAULT_USER_PROFILE),
     llm_bridge: (() => {
       const cfg = getSetting(db, 'llm_bridge', { enabled: false, provider: 'gemini', endpoint: '', model: '', api_key: '' });
@@ -288,6 +289,9 @@ app.patch('/api/settings', (req, res) => {
   }
   if (typeof body.sound_enabled === 'boolean') {
     setSetting(db, 'sound_enabled', body.sound_enabled);
+  }
+  if (typeof body.onboarding_done === 'boolean') {
+    setSetting(db, 'onboarding_done', body.onboarding_done);
   }
   if (body.user_profile && typeof body.user_profile === 'object') {
     const cur = getSetting(db, 'user_profile', DEFAULT_USER_PROFILE);

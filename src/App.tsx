@@ -18,6 +18,7 @@ import { CommandCenter } from './components/CommandCenter';
 import { WeeklyWrapped } from './components/WeeklyWrapped';
 import { DopamindLogo } from './components/DopamindLogo';
 import { LauncherHub } from './components/LauncherHub';
+import { OnboardingModal } from './components/OnboardingModal';
 
 export const App: React.FC = () => {
   const [activeApp, setActiveApp] = useState<AppKey>('hub');
@@ -36,9 +37,12 @@ export const App: React.FC = () => {
   const [commandOpen, setCommandOpen] = useState(false);
   const [commandTab, setCommandTab] = useState<'mcp' | 'telemetry' | 'personas' | 'settings'>('mcp');
   const [wrappedOpen, setWrappedOpen] = useState(false);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [profileModalMode, setProfileModalMode] = useState<'onboarding' | 'edit'>('edit');
   const [weekendRecapReady, setWeekendRecapReady] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const soundEnabledRef = useRef(false);
+  const onboardingCheckedRef = useRef(false);
 
   useEffect(() => {
     soundEnabledRef.current = Boolean(state?.sound_enabled);
@@ -55,6 +59,13 @@ export const App: React.FC = () => {
     setPersonas(data.personas);
     document.documentElement.classList.toggle('dark', data.state.theme === 'dark');
     document.documentElement.classList.toggle('light', data.state.theme === 'light');
+    if (!onboardingCheckedRef.current) {
+      onboardingCheckedRef.current = true;
+      if (!data.state.onboarding_done) {
+        setProfileModalMode('onboarding');
+        setProfileModalOpen(true);
+      }
+    }
   }, []);
 
   const refreshPosts = useCallback(async () => {
@@ -153,75 +164,92 @@ export const App: React.FC = () => {
 
   return (
     <>
-      {activeApp === 'hub' && (
-        <LauncherHub
-          state={state}
-          tiktoxinPosts={tiktoxinPosts}
-          miragramPosts={miragramPosts}
-          threads={threads}
-          notifications={notifications}
-          onLaunchApp={(app, threadId) => {
-            if (threadId) setActiveThreadId(threadId);
-            setActiveApp(app);
-          }}
-          onOpenCommand={(tab = 'mcp') => { setCommandTab(tab); setCommandOpen(true); }}
-          onOpenWrapped={() => setWrappedOpen(true)}
-          onToggleTheme={toggleTheme}
-        />
-      )}
+      <div key={activeApp} className="anim-page-enter h-screen w-screen overflow-hidden">
+        {activeApp === 'hub' && (
+          <LauncherHub
+            state={state}
+            tiktoxinPosts={tiktoxinPosts}
+            miragramPosts={miragramPosts}
+            threads={threads}
+            notifications={notifications}
+            onLaunchApp={(app, threadId) => {
+              if (threadId) setActiveThreadId(threadId);
+              setActiveApp(app);
+            }}
+            onOpenCommand={(tab = 'mcp') => { setCommandTab(tab); setCommandOpen(true); }}
+            onOpenProfileEdit={() => { setProfileModalMode('edit'); setProfileModalOpen(true); }}
+            onOpenWrapped={() => setWrappedOpen(true)}
+            onToggleTheme={toggleTheme}
+          />
+        )}
 
-      {activeApp === 'tiktoxin' && (
-        <TikToxinApp
-          posts={tiktoxinPosts}
-          state={state}
-          personas={personas}
-          threads={threads}
-          notifications={notifications}
-          onRefreshPosts={() => { refreshPosts(); refreshBootstrap(); }}
-          onRefreshChats={() => { refreshChats(); refreshBootstrap(); }}
-          onOpenUpload={(app) => { setUploadApp(app); setUploadOpen(true); }}
-          onSharePost={(p) => setSharePost(p)}
-          onSwitchApp={setActiveApp}
-          onOpenCommand={(tab = 'mcp') => { setCommandTab(tab); setCommandOpen(true); }}
-          onReadAllNotifs={readAllNotifs}
-        />
-      )}
+        {activeApp === 'tiktoxin' && (
+          <TikToxinApp
+            posts={tiktoxinPosts}
+            state={state}
+            personas={personas}
+            threads={threads}
+            notifications={notifications}
+            onRefreshPosts={() => { refreshPosts(); refreshBootstrap(); }}
+            onRefreshChats={() => { refreshChats(); refreshBootstrap(); }}
+            onOpenUpload={(app) => { setUploadApp(app); setUploadOpen(true); }}
+            onSharePost={(p) => setSharePost(p)}
+            onSwitchApp={setActiveApp}
+            onOpenCommand={(tab = 'mcp') => { setCommandTab(tab); setCommandOpen(true); }}
+            onOpenProfileEdit={() => { setProfileModalMode('edit'); setProfileModalOpen(true); }}
+            onReadAllNotifs={readAllNotifs}
+          />
+        )}
 
-      {activeApp === 'chatarsis' && (
-        <ChatarsisApp
-          threads={threads}
-          stories={stories}
-          personas={personas}
-          state={state}
-          activeThreadId={activeThreadId}
-          onSelectThread={(id) => setActiveThreadId(id)}
-          onRefreshChats={() => { refreshChats(); refreshBootstrap(); }}
-          onRefreshStories={refreshStories}
-          onSwitchApp={setActiveApp}
-          onOpenCommand={(tab = 'mcp') => { setCommandTab(tab); setCommandOpen(true); }}
-          onToggleTheme={toggleTheme}
-        />
-      )}
+        {activeApp === 'chatarsis' && (
+          <ChatarsisApp
+            threads={threads}
+            stories={stories}
+            personas={personas}
+            state={state}
+            activeThreadId={activeThreadId}
+            onSelectThread={(id) => setActiveThreadId(id)}
+            onRefreshChats={() => { refreshChats(); refreshBootstrap(); }}
+            onRefreshStories={refreshStories}
+            onSwitchApp={setActiveApp}
+            onOpenCommand={(tab = 'mcp') => { setCommandTab(tab); setCommandOpen(true); }}
+            onToggleTheme={toggleTheme}
+            onNotify={showToast}
+          />
+        )}
 
-      {activeApp === 'miragram' && (
-        <MiragramApp
-          posts={miragramPosts}
-          stories={stories}
-          personas={personas}
-          threads={threads}
-          notifications={notifications}
-          state={state}
-          onRefreshPosts={() => { refreshPosts(); refreshBootstrap(); }}
-          onRefreshStories={refreshStories}
-          onRefreshChats={() => { refreshChats(); refreshBootstrap(); }}
-          onOpenUpload={(app) => { setUploadApp(app); setUploadOpen(true); }}
-          onSharePost={(p) => setSharePost(p)}
-          onSwitchApp={setActiveApp}
-          onOpenCommand={(tab = 'mcp') => { setCommandTab(tab); setCommandOpen(true); }}
-          onToggleTheme={toggleTheme}
-          onReadAllNotifs={readAllNotifs}
-        />
-      )}
+        {activeApp === 'miragram' && (
+          <MiragramApp
+            posts={miragramPosts}
+            stories={stories}
+            personas={personas}
+            threads={threads}
+            notifications={notifications}
+            state={state}
+            onRefreshPosts={() => { refreshPosts(); refreshBootstrap(); }}
+            onRefreshStories={refreshStories}
+            onRefreshChats={() => { refreshChats(); refreshBootstrap(); }}
+            onOpenUpload={(app) => { setUploadApp(app); setUploadOpen(true); }}
+            onSharePost={(p) => setSharePost(p)}
+            onSwitchApp={setActiveApp}
+            onOpenCommand={(tab = 'mcp') => { setCommandTab(tab); setCommandOpen(true); }}
+            onOpenProfileEdit={() => { setProfileModalMode('edit'); setProfileModalOpen(true); }}
+            onToggleTheme={toggleTheme}
+            onReadAllNotifs={readAllNotifs}
+          />
+        )}
+      </div>
+
+      <OnboardingModal
+        open={profileModalOpen}
+        mode={profileModalMode}
+        state={state}
+        onClose={() => setProfileModalOpen(false)}
+        onSaved={(next) => {
+          setState(next);
+          showToast('Profil lokal berhasil disimpan.');
+        }}
+      />
 
       <UploadModal
         open={uploadOpen}
@@ -259,6 +287,7 @@ export const App: React.FC = () => {
         }}
         onRefreshAll={refreshAll}
         onOpenWrapped={() => setWrappedOpen(true)}
+        onOpenProfileEdit={() => { setCommandOpen(false); setProfileModalMode('edit'); setProfileModalOpen(true); }}
       />
 
       <WeeklyWrapped
@@ -283,7 +312,7 @@ export const App: React.FC = () => {
       )}
 
       {toast && (
-        <div className="fixed bottom-5 left-1/2 z-[60] -translate-x-1/2 rounded-full border border-white/15 bg-[#18181b]/95 px-5 py-2.5 text-xs font-semibold text-white shadow-2xl backdrop-blur">
+        <div className="anim-toast-in fixed bottom-5 left-1/2 z-[60] -translate-x-1/2 rounded-full border border-white/15 bg-[#18181b]/95 px-5 py-2.5 text-xs font-semibold text-white shadow-2xl backdrop-blur">
           {toast}
         </div>
       )}

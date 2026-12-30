@@ -122,7 +122,7 @@ export const MediaPicker: React.FC<MediaPickerProps> = ({ platform, onEmoji, onS
   const stickers = STICKER_PACKS[platform];
 
   return (
-    <div className={`w-[320px] overflow-hidden rounded-2xl border shadow-2xl ${skin.bg} ${className}`}>
+    <div className={`anim-scale-in w-[320px] overflow-hidden rounded-2xl border shadow-2xl ${skin.bg} ${className}`}>
       <div className="flex border-b border-white/[0.08] text-xs font-bold">
         <button
           type="button"

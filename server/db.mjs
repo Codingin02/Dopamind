@@ -293,6 +293,7 @@ function seedIfEmpty(db) {
     theme: 'dark',
     spoiler_tags: false, // HIDDEN by default so feed feels 100% real human social media!
     sound_enabled: false,
+    onboarding_done: false,
     user_profile: DEFAULT_USER_PROFILE,
     llm_bridge: {
       enabled: false,
@@ -403,6 +404,22 @@ function seedIfEmpty(db) {
   if (getSetting(db, 'seed_version', 1) < 5) {
     seedMultiDomainWorld(db, now, min, hr);
     setSetting(db, 'seed_version', 5);
+  }
+  if (getSetting(db, 'seed_version', 1) < 6) {
+    // Scrub legacy notification copy that leaked MCP/old names into TikToxin Activity
+    db.prepare(`UPDATE notifications SET preview = 'Nadia mengomentari unggahan profit +140% kamu' WHERE id = 'n_1'`).run();
+    db.prepare(`UPDATE notifications SET preview = 'Rendi menanggapi unggahan market kamu' WHERE id = 'n_2'`).run();
+    db.prepare(`UPDATE notifications SET preview = 'Raka memberi refleksi soal euforia kemenangan' WHERE id = 'n_3'`).run();
+    db.prepare(`UPDATE notifications SET preview = 'Tama mengirim pesan baru' WHERE id = 'n_5'`).run();
+    const curProf = getSetting(db, 'user_profile', DEFAULT_USER_PROFILE);
+    if (!curProf?.birth_date && (!curProf?.hobbies || curProf.hobbies === '')) {
+      setSetting(db, 'onboarding_done', false);
+    }
+    setSetting(db, 'seed_version', 6);
+  }
+  if (getSetting(db, 'seed_version', 1) < 7) {
+    db.prepare(`UPDATE chat_threads SET avatar_gradient = 'from-cyan-700 via-slate-800 to-zinc-950', initials = 'TM' WHERE id = 'thread_antigravity'`).run();
+    setSetting(db, 'seed_version', 7);
   }
 }
 
@@ -812,8 +829,8 @@ export function seedSampleWorld(db, now = Date.now(), min = 60_000, hr = 3_600_0
     INSERT INTO notifications (id, app, type, actor_persona_id, target_type, target_id, preview, read, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
-  insNotif.run('n_1', 'tiktoxin', 'comment', 'skeptic', 'post', 'seed_tt_1', 'Nadia menyindir humblebrag profit +140% kamu', 0, now - 39 * min);
-  insNotif.run('n_2', 'tiktoxin', 'comment', 'blunt', 'post', 'seed_tt_1', 'Rendi menampar overconfidence market kamu', 0, now - 34 * min);
+  insNotif.run('n_1', 'tiktoxin', 'comment', 'skeptic', 'post', 'seed_tt_1', 'Nadia mengomentari unggahan profit +140% kamu', 0, now - 39 * min);
+  insNotif.run('n_2', 'tiktoxin', 'comment', 'blunt', 'post', 'seed_tt_1', 'Rendi menanggapi unggahan market kamu', 0, now - 34 * min);
   insNotif.run('n_3', 'tiktoxin', 'comment', 'stoic', 'post', 'seed_tt_1', 'Raka memberi refleksi soal euforia kemenangan', 1, now - 16 * min);
   insNotif.run('n_4', 'miragram', 'comment', 'skeptic', 'post', 'seed_ig_1', 'Nadia mempertanyakan niat caption kuartal ini', 0, now - 165 * min);
   insNotif.run('n_5', 'chatarsis', 'message', 'antigravity', 'thread', 'thread_antigravity', 'Tama baru mengirim pesan', 0, now - 12 * min);
