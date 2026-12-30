@@ -183,10 +183,12 @@ export const App: React.FC = () => {
           posts={miragramPosts}
           stories={stories}
           personas={personas}
+          threads={threads}
           notifications={notifications}
           state={state}
           onRefreshPosts={() => { refreshPosts(); refreshBootstrap(); }}
           onRefreshStories={refreshStories}
+          onRefreshChats={() => { refreshChats(); refreshBootstrap(); }}
           onOpenUpload={(app) => { setUploadApp(app); setUploadOpen(true); }}
           onSharePost={(p) => setSharePost(p)}
           onSwitchApp={setActiveApp}

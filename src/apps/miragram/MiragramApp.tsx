@@ -2,21 +2,23 @@ import React, { useMemo, useState } from 'react';
 import {
   Home, Clapperboard, Send, Search, Heart, PlusSquare, Menu,
   MessageCircle, Bookmark, Repeat2, MoreHorizontal, Trash2,
-  ChevronLeft, ChevronRight, X, Eye, Smile, Grid, Cpu, Sun, Moon,
-  SlidersHorizontal,
+  ChevronLeft, ChevronRight, ChevronDown, SquarePen, X, Eye, Smile, Grid, Cpu, Sun, Moon,
+  SlidersHorizontal, Info,
 } from 'lucide-react';
 import { api, countdownLabel, formatCount, heatColor, heatLabel, timeAgo } from '../../lib/api';
-import type { AppKey, AppStateOverview, NotificationItem, Persona, Post, Story } from '../../lib/types';
+import type { AppKey, AppStateOverview, ChatMessage, ChatThread, NotificationItem, Persona, Post, Story } from '../../lib/types';
 import { Avatar, PersonaTag } from '../../components/Avatar';
 
 interface MiragramAppProps {
   posts: Post[];
   stories: Story[];
   personas: Persona[];
+  threads: ChatThread[];
   notifications: NotificationItem[];
   state: AppStateOverview;
   onRefreshPosts: () => void;
   onRefreshStories: () => void;
+  onRefreshChats: () => void;
   onOpenUpload: (app: 'tiktoxin' | 'miragram') => void;
   onSharePost: (post: Post) => void;
   onSwitchApp: (app: AppKey) => void;
@@ -25,7 +27,7 @@ interface MiragramAppProps {
   onReadAllNotifs: () => void;
 }
 
-type Section = 'home' | 'profile';
+type Section = 'home' | 'messages' | 'profile';
 
 /** Iconic rounded-square camera glyph matching 2026 Instagram narrow rail */
 const MiragramGlyph: React.FC<{ color?: string }> = ({ color = 'currentColor' }) => (
@@ -40,10 +42,12 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
   posts,
   stories,
   personas,
+  threads,
   notifications,
   state,
   onRefreshPosts,
   onRefreshStories,
+  onRefreshChats,
   onOpenUpload,
   onSharePost,
   onSwitchApp,
@@ -69,6 +73,36 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
   const [profileTab, setProfileTab] = useState<'posts' | 'reposted' | 'saved'>('posts');
   const [showAddStory, setShowAddStory] = useState(false);
   const [newStoryText, setNewStoryText] = useState('');
+  const [dmThreadId, setDmThreadId] = useState<string | null>(null);
+  const [dmSearch, setDmSearch] = useState('');
+  const [dmMessages, setDmMessages] = useState<ChatMessage[]>([]);
+  const [dmDraft, setDmDraft] = useState('');
+
+  const activeDmThread = useMemo(
+    () => (dmThreadId ? threads.find((t) => t.id === dmThreadId) || null : null),
+    [threads, dmThreadId]
+  );
+
+  React.useEffect(() => {
+    if (section !== 'messages' || !activeDmThread?.id) return;
+    api<{ messages: ChatMessage[] }>(`/api/chats/${activeDmThread.id}/messages`)
+      .then((res) => setDmMessages(res.messages))
+      .catch(() => {});
+  }, [section, activeDmThread?.id, threads]);
+
+  async function sendDm(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeDmThread || !dmDraft.trim()) return;
+    const body = dmDraft.trim();
+    setDmDraft('');
+    await api(`/api/chats/${activeDmThread.id}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({ body }),
+    });
+    const res = await api<{ messages: ChatMessage[] }>(`/api/chats/${activeDmThread.id}/messages`);
+    setDmMessages(res.messages);
+    onRefreshChats();
+  }
 
   const detailPost = useMemo(
     () => posts.find((p) => p.id === detailPostId) || null,
@@ -196,10 +230,12 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
             },
             {
               id: 'messages',
-              label: 'Messages (Chatarsis)',
+              label: 'Messages',
               icon: Send,
+              filled: section === 'messages',
+              active: section === 'messages',
               badge: state.counts.unread_chats,
-              onClick: () => onSwitchApp('chatarsis'),
+              onClick: () => { setSection('messages'); setSearchOpen(false); setNotifOpen(false); },
             },
             {
               id: 'search',
@@ -234,7 +270,9 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                 key={item.id}
                 onClick={item.onClick}
                 title={item.label}
-                className="relative flex h-[48px] w-[48px] items-center justify-center rounded-xl transition hover:bg-white/[0.08]"
+                className={`relative flex h-[48px] w-[48px] items-center justify-center rounded-xl transition ${
+                  item.active && item.id === 'messages' ? 'bg-[#25292e]' : 'hover:bg-white/[0.08]'
+                }`}
               >
                 {Icon ? (
                   <Icon
@@ -329,6 +367,12 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                 className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-medium hover:bg-white/[0.06]"
               >
                 <Clapperboard className="h-4 w-4" /> Switch to TikToxin
+              </button>
+              <button
+                onClick={() => { setMoreOpen(false); onSwitchApp('chatarsis'); }}
+                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-medium hover:bg-white/[0.06]"
+              >
+                <Send className="h-4 w-4" /> Open Chatarsis (WA)
               </button>
             </div>
           )}
@@ -734,6 +778,197 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
         </main>
       )}
 
+      {/* Native 2026 Instagram Direct Messages View (400px thread list + #4A5DF9 / #25292E bubbles!) */}
+      {section === 'messages' && (
+        <main className="flex min-w-0 flex-1 overflow-hidden">
+          <aside
+            className="flex w-[400px] shrink-0 flex-col border-r"
+            style={{ backgroundColor: 'var(--ig-primary-background)', borderColor: 'var(--ig-separator)' }}
+          >
+            <div className="flex items-center justify-between px-6 pt-7 pb-3">
+              <button className="flex items-center gap-1 text-[20px] font-bold">
+                <span>{state.user_profile.handle}</span>
+                <ChevronDown className="h-4 w-4 opacity-70" />
+              </button>
+              <button
+                onClick={() => setDmThreadId(threads[0]?.id || null)}
+                className="flex h-[40px] w-[40px] items-center justify-center rounded-full hover:bg-white/[0.08]"
+                title="New message"
+              >
+                <SquarePen className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="px-4 pb-4">
+              <div
+                className="flex h-[40px] items-center gap-2.5 rounded-full px-4"
+                style={{ backgroundColor: 'var(--ig-secondary-background)' }}
+              >
+                <Search className="h-4 w-4 opacity-50" />
+                <input
+                  value={dmSearch}
+                  onChange={(e) => setDmSearch(e.target.value)}
+                  placeholder="Search"
+                  className="w-full bg-transparent text-[14px] outline-none placeholder-[#8e8e8e]"
+                />
+              </div>
+            </div>
+
+            {/* Notes strip matching step_62_shot_1.png */}
+            <div className="flex gap-4 overflow-x-auto px-6 pb-4 no-scrollbar">
+              <button
+                onClick={() => setShowAddStory(true)}
+                className="flex shrink-0 flex-col items-center gap-1.5"
+              >
+                <div className="relative pt-4">
+                  <span
+                    className="absolute top-0 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[10px] shadow"
+                    style={{ backgroundColor: 'var(--ig-secondary-background)', color: 'var(--ig-secondary-text)' }}
+                  >
+                    What&apos;s new...
+                  </span>
+                  <Avatar
+                    initials={state.user_profile.avatar_initials}
+                    gradient={state.user_profile.avatar_color}
+                    size="lg"
+                    className="!h-[68px] !w-[68px]"
+                  />
+                </div>
+                <span className="text-[11px]" style={{ color: 'var(--ig-secondary-text)' }}>Your note</span>
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between px-6 pb-2 text-[15px]">
+              <span className="font-bold">Messages</span>
+              <span className="text-[13px] font-semibold" style={{ color: 'var(--ig-secondary-text)' }}>Requests</span>
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-2 pb-4">
+              {threads
+                .filter((t) => !dmSearch.trim() || t.title.toLowerCase().includes(dmSearch.toLowerCase()))
+                .map((t) => {
+                  const active = activeDmThread?.id === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      onClick={() => setDmThreadId(t.id)}
+                      className={`flex w-full items-center gap-3 rounded-xl px-4 py-2.5 text-left transition ${
+                        active ? 'bg-white/[0.08]' : 'hover:bg-white/[0.04]'
+                      }`}
+                    >
+                      <Avatar
+                        initials={t.initials}
+                        gradient={t.avatar_gradient}
+                        size="md"
+                        className="!h-[52px] !w-[52px]"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[14px] font-medium">{t.title}</p>
+                        <p className="truncate text-[12.5px]" style={{ color: 'var(--ig-secondary-text)' }}>
+                          {t.typing_persona
+                            ? 'Typing...'
+                            : t.last_message?.body || 'Start a conversation'}
+                        </p>
+                      </div>
+                      {t.unread_count > 0 && (
+                        <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: '#4a5df9' }} />
+                      )}
+                    </button>
+                  );
+                })}
+            </div>
+          </aside>
+
+          {/* Right DM Chat Pane */}
+          <div className="flex min-w-0 flex-1 flex-col" style={{ backgroundColor: 'var(--ig-primary-background)' }}>
+            {activeDmThread ? (
+              <>
+                <header
+                  className="flex h-[74px] shrink-0 items-center justify-between border-b px-5"
+                  style={{ borderColor: 'var(--ig-separator)' }}
+                >
+                  <div className="flex items-center gap-3">
+                    <Avatar initials={activeDmThread.initials} gradient={activeDmThread.avatar_gradient} size="sm" className="!h-[42px] !w-[42px]" />
+                    <div className="leading-tight">
+                      <p className="text-[15px] font-semibold">{activeDmThread.title}</p>
+                      <p className="text-[12px]" style={{ color: 'var(--ig-secondary-text)' }}>
+                        {activeDmThread.typing_persona ? 'Typing...' : 'Active now'}
+                      </p>
+                    </div>
+                  </div>
+                  <button onClick={() => onSwitchApp('chatarsis')} className="rounded-full p-2 hover:bg-white/[0.08]" title="Open in Chatarsis">
+                    <Info className="h-5 w-5" />
+                  </button>
+                </header>
+
+                <div className="flex-1 overflow-y-auto px-5 py-5 space-y-2">
+                  {dmMessages.map((m) => {
+                    const isUser = m.sender_type === 'user';
+                    return (
+                      <div key={m.id} className={`flex items-end gap-2 ${isUser ? 'justify-end' : 'justify-start'}`}>
+                        {!isUser && m.persona && (
+                          <Avatar initials={m.persona.initials} gradient={m.persona.avatar_gradient} size="xs" className="!h-7 !w-7 !text-[9px]" />
+                        )}
+                        <div
+                          className="max-w-[58%] rounded-[18px] px-3 py-2 text-[14px] leading-snug"
+                          style={{
+                            backgroundColor: isUser ? '#4a5df9' : 'var(--ig-secondary-background)',
+                            color: isUser ? '#ffffff' : 'var(--ig-primary-text)',
+                          }}
+                        >
+                          {!isUser && activeDmThread.kind === 'group' && m.persona && (
+                            <p className="mb-0.5 text-[11px] font-semibold opacity-70">{m.persona.display_name}</p>
+                          )}
+                          <p className="whitespace-pre-wrap">{m.body}</p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <form onSubmit={sendDm} className="px-5 py-4">
+                  <div
+                    className="flex h-[44px] items-center gap-3 rounded-full border px-4"
+                    style={{ borderColor: 'var(--ig-separator)' }}
+                  >
+                    <Smile className="h-5 w-5 opacity-75" />
+                    <input
+                      value={dmDraft}
+                      onChange={(e) => setDmDraft(e.target.value)}
+                      placeholder="Message..."
+                      className="flex-1 bg-transparent text-[14px] outline-none placeholder-[#8e8e8e]"
+                    />
+                    {dmDraft.trim() && (
+                      <button type="submit" className="text-[14px] font-semibold" style={{ color: 'var(--ig-link)' }}>
+                        Send
+                      </button>
+                    )}
+                  </div>
+                </form>
+              </>
+            ) : (
+              /* Exact Empty Inbox View from step_62_shot_1.png */
+              <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
+                <div className="flex h-[96px] w-[96px] items-center justify-center rounded-full border-2 border-white/85">
+                  <Send className="h-11 w-11" strokeWidth={1.6} />
+                </div>
+                <h2 className="text-[20px] font-normal">Your messages</h2>
+                <p className="text-[14px]" style={{ color: 'var(--ig-secondary-text)' }}>
+                  Send a message to start a chat.
+                </p>
+                <button
+                  onClick={() => setDmThreadId(threads[0]?.id || null)}
+                  className="mt-1 h-[32px] rounded-[8px] px-4 text-[14px] font-semibold text-white transition hover:brightness-110"
+                  style={{ backgroundColor: '#4a5df9' }}
+                >
+                  Send message
+                </button>
+              </div>
+            )}
+          </div>
+        </main>
+      )}
+
       {/* Profile Page — Exact 2026 Instagram Web (680px header, 150px avatar + Note pill, full-width Edit/Archive buttons, icon-only tabs!) */}
       {section === 'profile' && (
         <main className="flex-1 overflow-y-auto px-8 py-9">
@@ -856,41 +1091,47 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
         </main>
       )}
 
-      {/* Floating Bottom-Right Messages Pill — Exact 2026 Instagram Web! */}
-      <button
-        onClick={() => onSwitchApp('chatarsis')}
-        className="fixed right-7 bottom-7 z-30 flex h-[52px] w-[244px] items-center justify-between rounded-full px-5 shadow-2xl border transition hover:brightness-110"
-        style={{
-          backgroundColor: 'var(--ig-secondary-background)',
-          borderColor: 'var(--ig-separator)',
-        }}
-      >
-        <span className="flex items-center gap-2.5 text-[15px] font-semibold">
-          <span className="relative">
-            <Send className="h-5 w-5" strokeWidth={1.9} />
-            {state.counts.unread_chats > 0 && (
-              <span
-                className="absolute -top-2 -right-2 flex h-[16px] min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-bold text-white"
-                style={{ backgroundColor: 'var(--ig-badge)' }}
-              >
-                {state.counts.unread_chats}
-              </span>
-            )}
+      {/* Floating Bottom-Right Messages Pill — hidden while already inside Messages view */}
+      {section !== 'messages' && (
+        <button
+          onClick={() => {
+            setSection('messages');
+            setSearchOpen(false);
+            setNotifOpen(false);
+          }}
+          className="fixed right-7 bottom-7 z-30 flex h-[52px] w-[244px] items-center justify-between rounded-full px-5 shadow-2xl border transition hover:brightness-110"
+          style={{
+            backgroundColor: 'var(--ig-secondary-background)',
+            borderColor: 'var(--ig-separator)',
+          }}
+        >
+          <span className="flex items-center gap-2.5 text-[15px] font-semibold">
+            <span className="relative">
+              <Send className="h-5 w-5" strokeWidth={1.9} />
+              {state.counts.unread_chats > 0 && (
+                <span
+                  className="absolute -top-2 -right-2 flex h-[16px] min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-bold text-white"
+                  style={{ backgroundColor: 'var(--ig-badge)' }}
+                >
+                  {state.counts.unread_chats}
+                </span>
+              )}
+            </span>
+            Messages
           </span>
-          Messages
-        </span>
-        <span className="flex -space-x-2">
-          {personas.slice(0, 3).map((p) => (
-            <Avatar
-              key={p.id}
-              initials={p.initials}
-              gradient={p.avatar_gradient}
-              size="xs"
-              className="!h-6 !w-6 !text-[8px] ring-2 ring-[#25292e]"
-            />
-          ))}
-        </span>
-      </button>
+          <span className="flex -space-x-2">
+            {personas.slice(0, 3).map((p) => (
+              <Avatar
+                key={p.id}
+                initials={p.initials}
+                gradient={p.avatar_gradient}
+                size="xs"
+                className="!h-6 !w-6 !text-[8px] ring-2 ring-[#25292e]"
+              />
+            ))}
+          </span>
+        </button>
+      )}
 
       {/* Split Post Detail Modal — Exact 2026 Instagram (#212328 elevated pane, #2B3036 dividers) */}
       {detailPost && (
