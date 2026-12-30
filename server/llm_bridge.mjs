@@ -2,14 +2,65 @@
 // Primary brain is Antigravity via Dopamind MCP Server (no API key needed).
 
 import { computeStaggeredDelaySeconds } from './psych.mjs';
-import { getSetting, uid } from './db.mjs';
+import { getSetting, recordTokenUsage, uid } from './db.mjs';
 import { buildCanonPromptBlock } from './psychology_canon.mjs';
+
+export const OMNIROUTE_DEFAULT_BASE = 'http://127.0.0.1:20128/v1';
 
 export function isBridgeEnabled(db) {
   const cfg = getSetting(db, 'llm_bridge', null);
   if (!cfg || !cfg.enabled) return false;
   if (cfg.provider === 'ollama') return Boolean(cfg.endpoint && cfg.model);
+  if (cfg.provider === 'omniroute') return Boolean(cfg.model || true);
   return Boolean(cfg.api_key && cfg.model);
+}
+
+export async function testBridgeConnection(cfg) {
+  const provider = cfg?.provider || 'omniroute';
+  const start = Date.now();
+  try {
+    if (provider === 'omniroute' || provider === 'openai') {
+      const base = (
+        cfg?.endpoint ||
+        (provider === 'omniroute' ? OMNIROUTE_DEFAULT_BASE : 'https://api.openai.com/v1')
+      ).replace(/\/$/, '');
+      const headers = {};
+      if (cfg?.api_key && cfg.api_key !== '••••••••') {
+        headers.Authorization = `Bearer ${cfg.api_key}`;
+      }
+      const res = await fetch(`${base}/models`, { headers, signal: AbortSignal.timeout(4000) });
+      const latency_ms = Date.now() - start;
+      if (!res.ok) {
+        return { ok: false, provider, endpoint: base, status: res.status, latency_ms, error: `HTTP ${res.status}` };
+      }
+      const data = await res.json().catch(() => ({}));
+      const models = Array.isArray(data?.data) ? data.data.slice(0, 12).map((m) => m.id || m.name).filter(Boolean) : [];
+      return { ok: true, provider, endpoint: base, status: res.status, latency_ms, models };
+    }
+    if (provider === 'ollama') {
+      const base = (cfg?.endpoint || 'http://127.0.0.1:11434').replace(/\/$/, '');
+      const res = await fetch(`${base}/api/tags`, { signal: AbortSignal.timeout(4000) });
+      const latency_ms = Date.now() - start;
+      const data = await res.json().catch(() => ({}));
+      const models = Array.isArray(data?.models) ? data.models.slice(0, 12).map((m) => m.name) : [];
+      return { ok: res.ok, provider, endpoint: base, status: res.status, latency_ms, models };
+    }
+    return {
+      ok: Boolean(cfg?.api_key && cfg?.model),
+      provider,
+      endpoint: cfg?.endpoint || 'Gemini API',
+      latency_ms: Date.now() - start,
+      error: cfg?.api_key ? undefined : 'API key Gemini belum diisi.',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      provider,
+      endpoint: cfg?.endpoint || (provider === 'omniroute' ? OMNIROUTE_DEFAULT_BASE : ''),
+      latency_ms: Date.now() - start,
+      error: err?.message || 'Koneksi gagal',
+    };
+  }
 }
 
 export async function runOptionalBridge(db, queueEvent, context, notifyFn) {
@@ -30,6 +81,9 @@ export async function runOptionalBridge(db, queueEvent, context, notifyFn) {
   const userPrompt = JSON.stringify({ event: queueEvent, context }, null, 2);
 
   let text = '';
+  let exactUsage = null;
+  let usedModel = cfg.model || (cfg.provider === 'omniroute' ? 'auto' : '');
+
   if (cfg.provider === 'gemini') {
     const endpoint =
       cfg.endpoint ||
@@ -46,6 +100,12 @@ export async function runOptionalBridge(db, queueEvent, context, notifyFn) {
     if (!res.ok) throw new Error(`Gemini HTTP ${res.status}`);
     const data = await res.json();
     text = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    if (data?.usageMetadata) {
+      exactUsage = {
+        input: data.usageMetadata.promptTokenCount || 0,
+        output: data.usageMetadata.candidatesTokenCount || 0,
+      };
+    }
   } else if (cfg.provider === 'ollama') {
     const base = cfg.endpoint.replace(/\/$/, '');
     const res = await fetch(`${base}/api/chat`, {
@@ -64,16 +124,21 @@ export async function runOptionalBridge(db, queueEvent, context, notifyFn) {
     if (!res.ok) throw new Error(`Ollama HTTP ${res.status}`);
     const data = await res.json();
     text = data?.message?.content || '';
+    if (data?.prompt_eval_count || data?.eval_count) {
+      exactUsage = { input: data.prompt_eval_count || 0, output: data.eval_count || 0 };
+    }
   } else {
-    const endpoint = (cfg.endpoint || 'https://api.openai.com/v1').replace(/\/$/, '') + '/chat/completions';
+    // Handles both 'omniroute' (http://127.0.0.1:20128/v1) and 'openai'-compatible endpoints
+    const defaultBase = cfg.provider === 'omniroute' ? OMNIROUTE_DEFAULT_BASE : 'https://api.openai.com/v1';
+    const base = (cfg.endpoint || defaultBase).replace(/\/$/, '');
+    const endpoint = base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
+    const headers = { 'Content-Type': 'application/json' };
+    if (cfg.api_key) headers.Authorization = `Bearer ${cfg.api_key}`;
     const res = await fetch(endpoint, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${cfg.api_key}`,
-      },
+      headers,
       body: JSON.stringify({
-        model: cfg.model,
+        model: usedModel || 'auto',
         response_format: { type: 'json_object' },
         temperature: 0.9,
         messages: [
@@ -82,10 +147,26 @@ export async function runOptionalBridge(db, queueEvent, context, notifyFn) {
         ],
       }),
     });
-    if (!res.ok) throw new Error(`LLM HTTP ${res.status}`);
+    if (!res.ok) throw new Error(`${cfg.provider} HTTP ${res.status}`);
     const data = await res.json();
     text = data?.choices?.[0]?.message?.content || '';
+    if (data?.model) usedModel = data.model;
+    if (data?.usage) {
+      exactUsage = {
+        input: data.usage.prompt_tokens || 0,
+        output: data.usage.completion_tokens || 0,
+      };
+    }
   }
+
+  recordTokenUsage(db, {
+    source: cfg.provider || 'openai',
+    tool_name: queueEvent.event_type || 'bridge_reply',
+    model_label: usedModel || cfg.provider,
+    input_tokens: exactUsage ? exactUsage.input : Math.ceil((systemPrompt.length + userPrompt.length) / 4),
+    output_tokens: exactUsage ? exactUsage.output : Math.ceil(text.length / 4),
+    is_estimated: exactUsage ? 0 : 1,
+  });
 
   const parsed = JSON.parse(text);
   const now = Date.now();

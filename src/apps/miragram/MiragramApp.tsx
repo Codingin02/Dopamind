@@ -8,6 +8,7 @@ import {
 import { api, countdownLabel, formatClock, formatCount, heatColor, heatLabel, timeAgo, uploadMediaFile } from '../../lib/api';
 import type { AppKey, AppStateOverview, ChatMessage, ChatThread, NotificationItem, Persona, Post, Story } from '../../lib/types';
 import { Avatar, PersonaTag } from '../../components/Avatar';
+import { MediaPicker, StickerBubble } from '../../components/MediaPickers';
 
 interface MiragramAppProps {
   posts: Post[];
@@ -77,7 +78,21 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
   const [dmSearch, setDmSearch] = useState('');
   const [dmMessages, setDmMessages] = useState<ChatMessage[]>([]);
   const [dmDraft, setDmDraft] = useState('');
+  const [dmPickerOpen, setDmPickerOpen] = useState(false);
+  const [modalEmojiOpen, setModalEmojiOpen] = useState(false);
   const dmFileRef = React.useRef<HTMLInputElement>(null);
+
+  async function sendDmSticker(stickerId: string) {
+    if (!activeDmThread) return;
+    setDmPickerOpen(false);
+    await api(`/api/chats/${activeDmThread.id}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({ body: `stk:${stickerId}`, media_type: 'sticker' }),
+    });
+    const res = await api<{ messages: ChatMessage[] }>(`/api/chats/${activeDmThread.id}/messages`);
+    setDmMessages(res.messages);
+    onRefreshChats();
+  }
 
   async function sendDmMedia(file?: File) {
     if (!file || !activeDmThread) return;
@@ -981,36 +996,49 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                         {!isUser && m.persona && (
                           <Avatar initials={m.persona.initials} gradient={m.persona.avatar_gradient} size="xs" className="!h-7 !w-7 !text-[9px]" />
                         )}
-                        <div
-                          className="max-w-[58%] rounded-[18px] px-3 py-[7.5px] text-[14px] leading-snug"
-                          style={{
-                            backgroundColor: isUser ? '#4a5df9' : 'var(--ig-secondary-background)',
-                            color: isUser ? '#ffffff' : 'var(--ig-primary-text)',
-                          }}
-                        >
-                          {!isUser && activeDmThread.kind === 'group' && m.persona && (
-                            <p className="mb-0.5 text-[11px] font-semibold opacity-70">{m.persona.display_name}</p>
-                          )}
-                          {m.media_url && m.media_type === 'image' && (
-                            <img src={m.media_url} alt="" className="mb-1.5 max-h-[260px] max-w-full rounded-xl object-contain" />
-                          )}
-                          {m.media_url && m.media_type === 'video' && (
-                            <video src={m.media_url} controls className="mb-1.5 max-h-[260px] max-w-full rounded-xl" />
-                          )}
-                          <p className="whitespace-pre-wrap">{m.body}</p>
-                        </div>
+                        {m.media_type === 'sticker' ? (
+                          <StickerBubble code={m.body} compact />
+                        ) : (
+                          <div
+                            className="max-w-[58%] rounded-[18px] px-3 py-[7.5px] text-[14px] leading-snug"
+                            style={{
+                              backgroundColor: isUser ? '#4a5df9' : 'var(--ig-secondary-background)',
+                              color: isUser ? '#ffffff' : 'var(--ig-primary-text)',
+                            }}
+                          >
+                            {!isUser && activeDmThread.kind === 'group' && m.persona && (
+                              <p className="mb-0.5 text-[11px] font-semibold opacity-70">{m.persona.display_name}</p>
+                            )}
+                            {m.media_url && m.media_type === 'image' && (
+                              <img src={m.media_url} alt="" className="mb-1.5 max-h-[260px] max-w-full rounded-xl object-contain" />
+                            )}
+                            {m.media_url && m.media_type === 'video' && (
+                              <video src={m.media_url} controls className="mb-1.5 max-h-[260px] max-w-full rounded-xl" />
+                            )}
+                            <p className="whitespace-pre-wrap">{m.body}</p>
+                          </div>
+                        )}
                       </div>
                     );
                   })}
                 </div>
 
-                {/* Exact 44px Instagram DM composer pill matching step_84_shot_1.png */}
-                <form onSubmit={sendDm} className="px-7 pb-4 pt-2">
+                {/* Exact 44px Instagram DM composer pill with Emoji & Animated Sticker picker */}
+                <form onSubmit={sendDm} className="relative px-7 pb-4 pt-2">
+                  {dmPickerOpen && (
+                    <div className="absolute bottom-16 left-7 z-40">
+                      <MediaPicker
+                        platform="miragram"
+                        onEmoji={(em) => setDmDraft((d) => d + em)}
+                        onSticker={sendDmSticker}
+                      />
+                    </div>
+                  )}
                   <div
                     className="flex h-[44px] items-center gap-3 rounded-[22px] border px-4"
                     style={{ borderColor: 'var(--ig-stroke)' }}
                   >
-                    <button type="button" onClick={() => setDmDraft((d) => d + '🙂')} className="opacity-85 hover:opacity-100">
+                    <button type="button" onClick={() => setDmPickerOpen((v) => !v)} className={`hover:opacity-100 ${dmPickerOpen ? 'text-[#708dff]' : 'opacity-85'}`} title="Emoji & Stiker">
                       <Smile className="h-[22px] w-[22px]" strokeWidth={1.8} />
                     </button>
                     <input
@@ -1038,7 +1066,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                         <button type="button" onClick={() => dmFileRef.current?.click()} className="hover:opacity-100" title="Add photo or video">
                           <ImageIcon className="h-[21px] w-[21px]" strokeWidth={1.8} />
                         </button>
-                        <button type="button" onClick={() => setDmDraft((d) => d + '✨')} className="hover:opacity-100" title="Sticker">
+                        <button type="button" onClick={() => setDmPickerOpen((v) => !v)} className="hover:opacity-100" title="Animated Stickers">
                           <Sticker className="h-[21px] w-[21px]" strokeWidth={1.8} />
                         </button>
                       </div>
@@ -1359,10 +1387,17 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
 
               <form
                 onSubmit={submitModalComment}
-                className="flex items-center gap-3 border-t px-4 py-3"
+                className="relative flex items-center gap-3 border-t px-4 py-3"
                 style={{ borderColor: 'var(--ig-separator)' }}
               >
-                <Smile className="h-5 w-5 opacity-75" />
+                {modalEmojiOpen && (
+                  <div className="absolute bottom-14 left-3 z-50">
+                    <MediaPicker platform="miragram" onEmoji={(em) => setModalComment((c) => c + em)} />
+                  </div>
+                )}
+                <button type="button" onClick={() => setModalEmojiOpen((v) => !v)} className="opacity-80 hover:opacity-100">
+                  <Smile className="h-5 w-5" />
+                </button>
                 <input
                   value={modalComment}
                   onChange={(e) => setModalComment(e.target.value)}

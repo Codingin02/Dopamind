@@ -215,13 +215,49 @@ function initSchema(db) {
       completed_at INTEGER
     );
 
+    CREATE TABLE IF NOT EXISTS token_usage (
+      id TEXT PRIMARY KEY,
+      source TEXT NOT NULL,
+      tool_name TEXT NOT NULL DEFAULT '',
+      model_label TEXT NOT NULL DEFAULT '',
+      input_tokens INTEGER NOT NULL DEFAULT 0,
+      output_tokens INTEGER NOT NULL DEFAULT 0,
+      total_tokens INTEGER NOT NULL DEFAULT 0,
+      is_estimated INTEGER NOT NULL DEFAULT 1,
+      created_at INTEGER NOT NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_posts_app_created ON posts(app, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_comments_post ON comments(post_id, status, deliver_at);
     CREATE INDEX IF NOT EXISTS idx_comments_status_deliver ON comments(status, deliver_at);
     CREATE INDEX IF NOT EXISTS idx_reactions_status_deliver ON reactions(status, deliver_at);
     CREATE INDEX IF NOT EXISTS idx_chat_messages_thread ON chat_messages(thread_id, status, deliver_at);
     CREATE INDEX IF NOT EXISTS idx_mcp_queue_status ON mcp_queue(status, created_at);
+    CREATE INDEX IF NOT EXISTS idx_token_usage_created ON token_usage(created_at DESC);
   `);
+}
+
+export function estimateTokens(text = '') {
+  const s = typeof text === 'string' ? text : JSON.stringify(text || '');
+  return Math.max(1, Math.ceil(s.length / 4));
+}
+
+export function recordTokenUsage(db, {
+  source = 'mcp_antigravity',
+  tool_name = '',
+  model_label = 'antigravity-mcp',
+  input_tokens = 0,
+  output_tokens = 0,
+  is_estimated = 1,
+}) {
+  const inp = Math.max(0, Math.round(Number(input_tokens) || 0));
+  const out = Math.max(0, Math.round(Number(output_tokens) || 0));
+  const total = inp + out;
+  db.prepare(`
+    INSERT INTO token_usage (id, source, tool_name, model_label, input_tokens, output_tokens, total_tokens, is_estimated, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(uid('tok'), source, tool_name, model_label, inp, out, total, is_estimated ? 1 : 0, Date.now());
+  return total;
 }
 
 export function getSetting(db, key, fallback = null) {

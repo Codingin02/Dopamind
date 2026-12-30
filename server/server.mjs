@@ -5,8 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getDb, getSetting, setSetting, seedSampleWorld, UPLOADS_DIR, PROJECT_ROOT, uid } from './db.mjs';
-import { analyzePsychology, computeStaggeredDelaySeconds, domainLabel, patternLabel } from './psych.mjs';
-import { isBridgeEnabled, runOptionalBridge } from './llm_bridge.mjs';
+import { analyzePsychology, computeStaggeredDelaySeconds, computeUserEvaluation, domainLabel, patternLabel } from './psych.mjs';
+import { isBridgeEnabled, runOptionalBridge, testBridgeConnection } from './llm_bridge.mjs';
 import { DEFAULT_PERSONAS, DEFAULT_USER_PROFILE } from './personas.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -302,6 +302,20 @@ app.patch('/api/settings', (req, res) => {
   const state = getOverviewState(db);
   broadcast({ type: 'state_updated', state });
   res.json({ state });
+});
+
+// Test OmniRoute / Gemini / OpenAI / Ollama connection cleanly
+app.post('/api/llm-bridge/test', async (req, res) => {
+  const db = getDb();
+  const saved = getSetting(db, 'llm_bridge', {});
+  const body = req.body || {};
+  const cfg = {
+    ...saved,
+    ...body,
+    api_key: body.api_key === '••••••••' ? saved.api_key || '' : (body.api_key ?? saved.api_key ?? ''),
+  };
+  const result = await testBridgeConnection(cfg);
+  res.json(result);
 });
 
 // Personas
@@ -966,6 +980,15 @@ app.get('/api/analytics', (_req, res) => {
     .slice(0, 8);
 
   const postsCount = db.prepare('SELECT app, COUNT(*) as c FROM posts GROUP BY app').all();
+  const evaluation = computeUserEvaluation(db);
+  const tokRows = db.prepare('SELECT * FROM token_usage ORDER BY created_at DESC LIMIT 30').all();
+  const tokBySource = db
+    .prepare('SELECT source, COUNT(*) as calls, COALESCE(SUM(input_tokens), 0) as input_tokens, COALESCE(SUM(output_tokens), 0) as output_tokens, COALESCE(SUM(total_tokens), 0) as total_tokens FROM token_usage GROUP BY source ORDER BY total_tokens DESC')
+    .all();
+  const tokSummary = db
+    .prepare('SELECT COUNT(*) as total_calls, COALESCE(SUM(total_tokens), 0) as total_tokens, COALESCE(SUM(CASE WHEN is_estimated = 1 THEN 1 ELSE 0 END), 0) as estimated_calls, COALESCE(SUM(CASE WHEN is_estimated = 0 THEN 1 ELSE 0 END), 0) as exact_calls FROM token_usage')
+    .get();
+
   res.json({
     overview: getOverviewState(db),
     by_domain: byDomain,
@@ -973,6 +996,14 @@ app.get('/api/analytics', (_req, res) => {
     persona_stats: personaStats,
     recent_telemetry: telemetry.slice(0, 15),
     posts_count: postsCount,
+    evaluation,
+    token_stats: {
+      ...tokSummary,
+      mcp_tokens: tokBySource.find((x) => x.source === 'mcp_antigravity')?.total_tokens || 0,
+      omniroute_tokens: tokBySource.find((x) => x.source === 'omniroute')?.total_tokens || 0,
+      by_source: tokBySource,
+      recent_logs: tokRows.slice(0, 12),
+    },
   });
 });
 

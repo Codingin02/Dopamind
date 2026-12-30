@@ -41,7 +41,7 @@ export interface AppStateOverview {
   user_profile: UserProfile;
   llm_bridge: {
     enabled: boolean;
-    provider: 'gemini' | 'openai' | 'ollama';
+    provider: 'omniroute' | 'gemini' | 'openai' | 'ollama';
     endpoint: string;
     model: string;
     api_key: string;
@@ -210,4 +210,53 @@ export interface AnalyticsData {
     created_at: number;
   }[];
   posts_count: { app: string; c: number }[];
+  evaluation?: {
+    ego_trend: {
+      index: number;
+      ego_heat: number;
+      source_app: string;
+      domain_label: string;
+      date_label: string;
+      summary: string;
+    }[];
+    balance: {
+      wrong_count: number;
+      right_count: number;
+      wrong_reasons: { pattern: string; label: string; count: number }[];
+      right_reasons: { pattern: string; label: string; count: number }[];
+      wrong_examples: { app: string; domain_label: string; ego_heat: number; text: string }[];
+      right_examples: { app: string; domain_label: string; ego_heat: number; text: string }[];
+    };
+    word_stats: {
+      total_entries: number;
+      total_words: number;
+      total_sentences: number;
+      avg_words_per_entry: number;
+      avg_words_per_sentence: number;
+      ego_word_count: number;
+      reflection_word_count: number;
+      top_words: { word: string; count: number }[];
+      hour_histogram: { hour: number; count: number }[];
+    };
+  };
+  token_stats?: {
+    total_calls: number;
+    total_tokens: number;
+    estimated_calls: number;
+    exact_calls: number;
+    mcp_tokens: number;
+    omniroute_tokens: number;
+    by_source: { source: string; calls: number; input_tokens: number; output_tokens: number; total_tokens: number }[];
+    recent_logs: {
+      id: string;
+      source: string;
+      tool_name: string;
+      model_label: string;
+      input_tokens: number;
+      output_tokens: number;
+      total_tokens: number;
+      is_estimated: number;
+      created_at: number;
+    }[];
+  };
 }

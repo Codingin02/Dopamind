@@ -7,6 +7,7 @@ import {
 import { api, countdownLabel, formatClock, timeAgo, uploadMediaFile } from '../../lib/api';
 import type { AppKey, AppStateOverview, ChatMessage, ChatThread, Persona, Story } from '../../lib/types';
 import { Avatar, PersonaTag } from '../../components/Avatar';
+import { MediaPicker, StickerBubble } from '../../components/MediaPickers';
 
 interface ChatarsisAppProps {
   threads: ChatThread[];
@@ -138,6 +139,17 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
       }),
     });
     setDraft('');
+    await loadMessages(selectedThread.id);
+    onRefreshChats();
+  }
+
+  async function sendSticker(stickerId: string) {
+    if (!selectedThread) return;
+    setShowEmoji(false);
+    await api(`/api/chats/${selectedThread.id}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({ body: `stk:${stickerId}`, media_type: 'sticker' }),
+    });
     await loadMessages(selectedThread.id);
     onRefreshChats();
   }
@@ -580,14 +592,27 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                           </div>
                         )}
 
-                        {m.media_url && m.media_type === 'image' && (
-                          <img src={m.media_url} alt="" className="mb-1.5 max-h-[320px] max-w-full w-auto rounded-lg object-contain bg-black/20" />
-                        )}
-                        {m.media_url && m.media_type === 'video' && (
-                          <video src={m.media_url} controls className="mb-1.5 max-h-[320px] max-w-full w-auto rounded-lg bg-black" />
-                        )}
+                        {m.media_type === 'sticker' ? (
+                          <div className="space-y-1">
+                            {!isUser && m.persona && selectedThread.kind === 'group' && (
+                              <span className="block text-[11px] font-bold" style={{ color: m.persona.accent_color }}>
+                                {m.persona.display_name}
+                              </span>
+                            )}
+                            <StickerBubble code={m.body} />
+                          </div>
+                        ) : (
+                          <>
+                            {m.media_url && m.media_type === 'image' && (
+                              <img src={m.media_url} alt="" className="mb-1.5 max-h-[320px] max-w-full w-auto rounded-lg object-contain bg-black/20" />
+                            )}
+                            {m.media_url && m.media_type === 'video' && (
+                              <video src={m.media_url} controls className="mb-1.5 max-h-[320px] max-w-full w-auto rounded-lg bg-black" />
+                            )}
 
-                        <p className="whitespace-pre-wrap text-[13.5px] leading-relaxed">{m.body}</p>
+                            <p className="whitespace-pre-wrap text-[13.5px] leading-relaxed">{m.body}</p>
+                          </>
+                        )}
 
                         <div className="mt-1 flex items-center justify-end gap-1 text-[10px] opacity-65">
                           <span>{formatClock(m.created_at)}</span>
@@ -682,19 +707,16 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
               </div>
             )}
 
-            {/* Emoji popover */}
+            {/* WhatsApp Web 2026 Emoji + Animated Sticker popover */}
             {showEmoji && (
-              <div className={`flex flex-wrap gap-2 border-t px-4 py-2.5 ${isDark ? 'border-white/10 bg-[#202c33]' : 'bg-white'}`}>
-                {QUICK_EMOJIS.map((em) => (
-                  <button
-                    key={em}
-                    type="button"
-                    onClick={() => setDraft((d) => d + em)}
-                    className="text-xl transition hover:scale-125"
-                  >
-                    {em}
-                  </button>
-                ))}
+              <div className="relative px-4">
+                <div className="absolute bottom-1 left-4 z-40">
+                  <MediaPicker
+                    platform="chatarsis"
+                    onEmoji={(em) => setDraft((d) => d + em)}
+                    onSticker={sendSticker}
+                  />
+                </div>
               </div>
             )}
 

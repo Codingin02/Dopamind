@@ -37,6 +37,14 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
   const [flushing, setFlushing] = useState(false);
   const [llmForm, setLlmForm] = useState(state.llm_bridge);
   const [savingLlm, setSavingLlm] = useState(false);
+  const [testingBridge, setTestingBridge] = useState(false);
+  const [bridgeTestResult, setBridgeTestResult] = useState<{
+    ok: boolean;
+    endpoint?: string;
+    latency_ms?: number;
+    models?: string[];
+    error?: string;
+  } | null>(null);
 
   useEffect(() => {
     setTab(initialTab);
@@ -332,7 +340,8 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
 
           {tab === 'telemetry' && analytics && (
             <div className="space-y-5">
-              <div className="grid gap-3 md:grid-cols-3">
+              {/* Top KPI Strip */}
+              <div className="grid gap-3 md:grid-cols-4">
                 <div className={`rounded-xl border p-4 ${isDark ? 'border-white/10 bg-white/[0.03]' : 'border-zinc-200 bg-zinc-50'}`}>
                   <p className="text-[11px] text-zinc-400">Rata-rata Panas Ego</p>
                   <div className="mt-1.5 flex items-center gap-2">
@@ -343,27 +352,191 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                   </div>
                 </div>
                 <div className={`rounded-xl border p-4 ${isDark ? 'border-white/10 bg-white/[0.03]' : 'border-zinc-200 bg-zinc-50'}`}>
-                  <p className="text-[11px] text-zinc-400">Distribusi Unggahan</p>
-                  <div className="mt-2 flex gap-4 text-sm font-bold">
-                    {analytics.posts_count.map((pc) => (
-                      <div key={pc.app}>
-                        <span className="capitalize text-zinc-400 text-xs block">{pc.app}</span>
-                        <span>{pc.c}</span>
-                      </div>
-                    ))}
+                  <p className="text-[11px] text-zinc-400">Evaluasi Diri</p>
+                  <div className="mt-1.5 flex items-baseline gap-2.5 text-sm font-bold">
+                    <span className="text-emerald-400">{analytics.evaluation?.balance.right_count ?? 0} benar</span>
+                    <span className="text-zinc-600">/</span>
+                    <span className="text-rose-400">{analytics.evaluation?.balance.wrong_count ?? 0} waspada</span>
                   </div>
+                  <p className="mt-0.5 text-[10px] text-zinc-500">reflektif vs bias ego</p>
                 </div>
                 <div className={`rounded-xl border p-4 ${isDark ? 'border-white/10 bg-white/[0.03]' : 'border-zinc-200 bg-zinc-50'}`}>
-                  <p className="text-[11px] text-zinc-400">Pola Terkuat</p>
-                  <p className="mt-2 text-sm font-bold text-rose-300">
-                    {analytics.top_patterns[0]?.label || 'Belum cukup data'}
+                  <p className="text-[11px] text-zinc-400">Total Kata & Kalimat</p>
+                  <p className="mt-1.5 text-xl font-black">
+                    {analytics.evaluation?.word_stats.total_words ?? 0} <span className="text-xs font-medium text-zinc-400">kata</span>
                   </p>
-                  <p className="text-[11px] text-zinc-500">
-                    {analytics.top_patterns[0]?.count || 0} kemunculan
+                  <p className="mt-0.5 text-[10px] text-zinc-500">
+                    {analytics.evaluation?.word_stats.total_sentences ?? 0} kalimat • avg {analytics.evaluation?.word_stats.avg_words_per_entry ?? 0} kata/post
+                  </p>
+                </div>
+                <div className={`rounded-xl border p-4 ${isDark ? 'border-white/10 bg-white/[0.03]' : 'border-zinc-200 bg-zinc-50'}`}>
+                  <p className="text-[11px] text-zinc-400">Token Antigravity & Bridge</p>
+                  <p className="mt-1.5 text-xl font-black text-cyan-400">
+                    {(analytics.token_stats?.total_tokens ?? 0).toLocaleString('id-ID')}
+                  </p>
+                  <p className="mt-0.5 text-[10px] text-zinc-500">
+                    MCP {(analytics.token_stats?.mcp_tokens ?? 0).toLocaleString('id-ID')} • Omni {(analytics.token_stats?.omniroute_tokens ?? 0).toLocaleString('id-ID')}
                   </p>
                 </div>
               </div>
 
+              {/* SVG Trend Line Chart: Panas Ego vs Ketenangan */}
+              {analytics.evaluation && analytics.evaluation.ego_trend.length > 0 && (() => {
+                const pts = analytics.evaluation!.ego_trend;
+                const W = 680;
+                const H = 150;
+                const padX = 28;
+                const padY = 18;
+                const innerW = W - padX * 2;
+                const innerH = H - padY * 2;
+                const xy = pts.map((p, i) => ({
+                  x: padX + (pts.length === 1 ? innerW / 2 : (i / (pts.length - 1)) * innerW),
+                  y: padY + ((100 - p.ego_heat) / 100) * innerH,
+                  ...p,
+                }));
+                const lineD = xy.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+                const areaD = `${lineD} L ${xy[xy.length - 1].x.toFixed(1)} ${H - padY} L ${xy[0].x.toFixed(1)} ${H - padY} Z`;
+                return (
+                  <div className={`rounded-xl border p-4 space-y-2 ${isDark ? 'border-white/10 bg-white/[0.02]' : 'border-zinc-200'}`}>
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">Grafik Tren Panas Ego (0 = tenang, 100 = impulsif/pamer)</h3>
+                      <span className="text-[10px] text-zinc-500">{pts.length} catatan</span>
+                    </div>
+                    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[150px]">
+                      <defs>
+                        <linearGradient id="egoGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#f43f5e" stopOpacity="0.38" />
+                          <stop offset="100%" stopColor="#10b981" stopOpacity="0.02" />
+                        </linearGradient>
+                      </defs>
+                      {[25, 50, 75].map((lv) => {
+                        const y = padY + ((100 - lv) / 100) * innerH;
+                        return (
+                          <g key={lv}>
+                            <line x1={padX} y1={y} x2={W - padX} y2={y} stroke="rgba(255,255,255,0.08)" strokeDasharray="4 4" />
+                            <text x={4} y={y + 3} fill="#71717a" fontSize="9">{lv}</text>
+                          </g>
+                        );
+                      })}
+                      <path d={areaD} fill="url(#egoGrad)" />
+                      <path d={lineD} fill="none" stroke="#f43f5e" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+                      {xy.map((p, i) => (
+                        <g key={i}>
+                          <circle cx={p.x} cy={p.y} r="4.5" fill={p.ego_heat >= 62 ? '#f43f5e' : p.ego_heat <= 42 ? '#34d399' : '#fbbf24'} stroke="#0b0b0d" strokeWidth="1.5" />
+                          <text x={p.x} y={H - 3} textAnchor="middle" fill="#a1a1aa" fontSize="9">{p.date_label}</text>
+                        </g>
+                      ))}
+                    </svg>
+                  </div>
+                );
+              })()}
+
+              {/* Kapan Aku Salah vs Kapan Aku Benar */}
+              {analytics.evaluation && (
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className={`rounded-xl border p-4 space-y-2.5 ${isDark ? 'border-rose-500/25 bg-rose-500/[0.04]' : 'border-rose-200 bg-rose-50'}`}>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-rose-400">
+                      Bagian yang Perlu Dikoreksi ({analytics.evaluation.balance.wrong_count})
+                    </h3>
+                    <div className="flex flex-wrap gap-1.5">
+                      {analytics.evaluation.balance.wrong_reasons.map((r) => (
+                        <span key={r.pattern} className="rounded-md bg-rose-500/15 px-2 py-0.5 text-[10px] font-semibold text-rose-300">
+                          {r.label} ({r.count})
+                        </span>
+                      ))}
+                    </div>
+                    <div className="space-y-1.5 text-xs">
+                      {analytics.evaluation.balance.wrong_examples.map((ex, i) => (
+                        <div key={i} className="rounded-lg bg-black/25 p-2 text-zinc-300">
+                          <span className="text-[10px] font-semibold text-rose-300 uppercase">{ex.app} • {ex.domain_label} • Ego {ex.ego_heat}</span>
+                          <p className="mt-0.5">{ex.text}</p>
+                        </div>
+                      ))}
+                      {analytics.evaluation.balance.wrong_examples.length === 0 && (
+                        <p className="text-zinc-500 text-xs">Belum ada pola ego tinggi tercatat.</p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className={`rounded-xl border p-4 space-y-2.5 ${isDark ? 'border-emerald-500/25 bg-emerald-500/[0.04]' : 'border-emerald-200 bg-emerald-50'}`}>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-400">
+                      Bagian yang Sudah Benar / Membumi ({analytics.evaluation.balance.right_count})
+                    </h3>
+                    <div className="flex flex-wrap gap-1.5">
+                      {analytics.evaluation.balance.right_reasons.map((r) => (
+                        <span key={r.pattern} className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                          {r.label} ({r.count})
+                        </span>
+                      ))}
+                    </div>
+                    <div className="space-y-1.5 text-xs">
+                      {analytics.evaluation.balance.right_examples.map((ex, i) => (
+                        <div key={i} className="rounded-lg bg-black/25 p-2 text-zinc-300">
+                          <span className="text-[10px] font-semibold text-emerald-300 uppercase">{ex.app} • {ex.domain_label} • Ego {ex.ego_heat}</span>
+                          <p className="mt-0.5">{ex.text}</p>
+                        </div>
+                      ))}
+                      {analytics.evaluation.balance.right_examples.length === 0 && (
+                        <p className="text-zinc-500 text-xs">Tulis refleksi jujur untuk melihat progresmu di sini.</p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Word & Sentence Statistics + 24-hour Impulse Histogram */}
+              {analytics.evaluation && (
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className={`rounded-xl border p-4 space-y-3 ${isDark ? 'border-white/10 bg-white/[0.02]' : 'border-zinc-200'}`}>
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">Statistik Kata & Kalimat</h3>
+                      <span className="text-[10px] text-zinc-500">{analytics.evaluation.word_stats.total_entries} tulisanmu</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <div className="rounded-lg bg-rose-500/10 px-3 py-2">
+                        <span className="text-[10px] text-rose-300 block">Kata Ego / Flex</span>
+                        <span className="text-lg font-black text-rose-200">{analytics.evaluation.word_stats.ego_word_count}</span>
+                      </div>
+                      <div className="rounded-lg bg-emerald-500/10 px-3 py-2">
+                        <span className="text-[10px] text-emerald-300 block">Kata Refleksi / Tenang</span>
+                        <span className="text-lg font-black text-emerald-200">{analytics.evaluation.word_stats.reflection_word_count}</span>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {analytics.evaluation.word_stats.top_words.map((tw) => (
+                        <span key={tw.word} className="rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-0.5 text-[11px] text-zinc-200">
+                          {tw.word} <strong className="text-cyan-300">{tw.count}</strong>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className={`rounded-xl border p-4 space-y-3 ${isDark ? 'border-white/10 bg-white/[0.02]' : 'border-zinc-200'}`}>
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">Jam Aktif Menulis (00–23 WIB)</h3>
+                      <span className="text-[10px] text-rose-300">merah = rawan impuls malam</span>
+                    </div>
+                    <div className="flex h-[92px] items-end gap-1 pt-2">
+                      {analytics.evaluation.word_stats.hour_histogram.map((h) => {
+                        const maxH = Math.max(1, ...analytics.evaluation!.word_stats.hour_histogram.map((x) => x.count));
+                        const pct = Math.max(h.count > 0 ? 18 : 4, Math.round((h.count / maxH) * 100));
+                        const isLate = h.hour >= 23 || h.hour < 5;
+                        return (
+                          <div key={h.hour} className="flex flex-1 flex-col items-center gap-1" title={`${String(h.hour).padStart(2, '0')}:00 — ${h.count} tulisan`}>
+                            <div
+                              className={`w-full rounded-t-sm ${isLate ? 'bg-rose-400/80' : 'bg-cyan-400/75'}`}
+                              style={{ height: `${pct}%`, opacity: h.count > 0 ? 1 : 0.2 }}
+                            />
+                            {h.hour % 6 === 0 && <span className="text-[8px] text-zinc-500">{String(h.hour).padStart(2, '0')}</span>}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Existing Domain & Persona Bars */}
               <div className="grid gap-4 md:grid-cols-2">
                 <div className={`rounded-xl border p-4 space-y-2.5 ${isDark ? 'border-white/10 bg-white/[0.02]' : 'border-zinc-200'}`}>
                   <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">Panas Ego per Sektor</h3>
@@ -388,7 +561,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
 
                 <div className={`rounded-xl border p-4 space-y-2 ${isDark ? 'border-white/10 bg-white/[0.02]' : 'border-zinc-200'}`}>
                   <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">Porsi Suara Persona</h3>
-                  {analytics.persona_stats.map((ps) => {
+                  {analytics.persona_stats.slice(0, 10).map((ps) => {
                     const max = Math.max(1, ...analytics.persona_stats.map((x) => x.delivered_count));
                     return (
                       <div key={ps.id} className="flex items-center gap-2 text-xs">
@@ -408,6 +581,34 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                   })}
                 </div>
               </div>
+
+              {/* Token Ledger (Antigravity MCP & OmniRoute) */}
+              {analytics.token_stats && (
+                <div className={`rounded-xl border p-4 space-y-2.5 ${isDark ? 'border-cyan-500/20 bg-cyan-500/[0.03]' : 'border-zinc-200'}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-cyan-300">Pemakaian Token (Antigravity MCP & OmniRoute)</h3>
+                    <span className="text-[10px] text-zinc-500">
+                      {analytics.token_stats.total_calls} panggilan • MCP estimasi (~4 karakter/token), OmniRoute/API exact
+                    </span>
+                  </div>
+                  {analytics.token_stats.recent_logs.length === 0 ? (
+                    <p className="text-xs text-zinc-500">Belum ada panggilan MCP atau OmniRoute tercatat di sesi ini.</p>
+                  ) : (
+                    <div className="space-y-1 text-[11px]">
+                      {analytics.token_stats.recent_logs.slice(0, 6).map((log) => (
+                        <div key={log.id} className="flex items-center justify-between rounded-lg bg-black/25 px-3 py-1.5">
+                          <span className="truncate text-zinc-300">
+                            <strong className="text-cyan-300">{log.source}</strong> • {log.tool_name} ({log.model_label})
+                          </span>
+                          <span className="shrink-0 font-mono text-zinc-200">
+                            {log.total_tokens.toLocaleString('id-ID')} tok {log.is_estimated ? '~est' : 'exact'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="space-y-2">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">Log Cermin Terbaru</h3>
@@ -485,13 +686,13 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                 </button>
               </div>
 
-              {/* Optional autonomous LLM bridge */}
+              {/* Optional autonomous LLM bridge (including OmniRoute!) */}
               <div className={`rounded-xl border p-4 space-y-3 ${isDark ? 'border-white/10 bg-white/[0.02]' : 'border-zinc-200'}`}>
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-xs font-bold">Bridge LLM Otonom (Opsional — Nonaktif Default)</p>
+                    <p className="text-xs font-bold">Bridge LLM Otonom & OmniRoute (Opsional — Nonaktif Default)</p>
                     <p className="text-[11px] text-zinc-400">
-                      Secara default Dopamind memakai kecerdasan Antigravity lewat MCP tanpa API key. Aktifkan ini hanya jika ingin balasan otomatis 24/7 lewat Gemini / OpenAI-compatible / Ollama lokal.
+                      Default memakai MCP Antigravity tanpa API key. Bisa dihubungkan ke <strong>OmniRoute</strong> lokal (<code>http://127.0.0.1:20128/v1</code>), Gemini, OpenAI-compatible, atau Ollama.
                     </p>
                   </div>
                   <input
@@ -501,48 +702,85 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                     className="h-4 w-4 accent-cyan-400"
                   />
                 </div>
-                {llmForm.enabled && (
-                  <div className="grid gap-2.5 sm:grid-cols-2">
-                    <select
-                      value={llmForm.provider}
-                      onChange={(e) => setLlmForm({ ...llmForm, provider: e.target.value as any })}
-                      className="rounded-lg border border-white/15 bg-black/40 px-3 py-2 text-xs"
-                    >
-                      <option value="gemini">Google Gemini API</option>
-                      <option value="openai">OpenAI-compatible</option>
-                      <option value="ollama">Ollama Lokal</option>
-                    </select>
-                    <input
-                      value={llmForm.model}
-                      onChange={(e) => setLlmForm({ ...llmForm, model: e.target.value })}
-                      placeholder="Model (mis. gemini-2.5-flash / llama3.1)"
-                      className="rounded-lg border border-white/15 bg-black/40 px-3 py-2 text-xs"
-                    />
-                    <input
-                      value={llmForm.endpoint}
-                      onChange={(e) => setLlmForm({ ...llmForm, endpoint: e.target.value })}
-                      placeholder="Endpoint (opsional utk Gemini/OpenAI, wajib utk Ollama)"
-                      className="rounded-lg border border-white/15 bg-black/40 px-3 py-2 text-xs"
-                    />
-                    <input
-                      type="password"
-                      value={llmForm.api_key}
-                      onChange={(e) => setLlmForm({ ...llmForm, api_key: e.target.value })}
-                      placeholder="API Key (disimpan lokal di data/)"
-                      className="rounded-lg border border-white/15 bg-black/40 px-3 py-2 text-xs"
-                    />
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <select
+                    value={llmForm.provider}
+                    onChange={(e) => {
+                      const nextP = e.target.value as any;
+                      setBridgeTestResult(null);
+                      setLlmForm({
+                        ...llmForm,
+                        provider: nextP,
+                        endpoint: nextP === 'omniroute' ? 'http://127.0.0.1:20128/v1' : nextP === 'ollama' ? 'http://127.0.0.1:11434' : '',
+                        model: nextP === 'omniroute' ? 'auto' : llmForm.model,
+                      });
+                    }}
+                    className="rounded-lg border border-white/15 bg-black/40 px-3 py-2 text-xs"
+                  >
+                    <option value="omniroute">OmniRoute (localhost:20128/v1)</option>
+                    <option value="gemini">Google Gemini API</option>
+                    <option value="openai">OpenAI-compatible</option>
+                    <option value="ollama">Ollama Lokal</option>
+                  </select>
+                  <input
+                    value={llmForm.model}
+                    onChange={(e) => setLlmForm({ ...llmForm, model: e.target.value })}
+                    placeholder="Model (mis. auto / gemini-2.5-flash)"
+                    className="rounded-lg border border-white/15 bg-black/40 px-3 py-2 text-xs"
+                  />
+                  <input
+                    value={llmForm.endpoint}
+                    onChange={(e) => setLlmForm({ ...llmForm, endpoint: e.target.value })}
+                    placeholder="http://127.0.0.1:20128/v1"
+                    className="rounded-lg border border-white/15 bg-black/40 px-3 py-2 text-xs"
+                  />
+                  <input
+                    type="password"
+                    value={llmForm.api_key}
+                    onChange={(e) => setLlmForm({ ...llmForm, api_key: e.target.value })}
+                    placeholder="API Key (opsional utk OmniRoute/Ollama)"
+                    className="rounded-lg border border-white/15 bg-black/40 px-3 py-2 text-xs"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    onClick={async () => {
+                      setSavingLlm(true);
+                      await updateSettings({ llm_bridge: llmForm });
+                      setSavingLlm(false);
+                    }}
+                    className="rounded-lg bg-white/12 px-3.5 py-1.5 text-xs font-semibold hover:bg-white/20"
+                  >
+                    {savingLlm ? 'Menyimpan...' : 'Simpan Pengaturan Bridge'}
+                  </button>
+                  <button
+                    onClick={async () => {
+                      setTestingBridge(true);
+                      setBridgeTestResult(null);
+                      try {
+                        const r = await api('/api/llm-bridge/test', {
+                          method: 'POST',
+                          body: JSON.stringify(llmForm),
+                        });
+                        setBridgeTestResult(r);
+                      } catch (err: any) {
+                        setBridgeTestResult({ ok: false, error: err.message });
+                      } finally {
+                        setTestingBridge(false);
+                      }
+                    }}
+                    className="rounded-lg border border-cyan-500/35 bg-cyan-500/10 px-3.5 py-1.5 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/20"
+                  >
+                    {testingBridge ? 'Menguji...' : 'Tes Koneksi OmniRoute / Bridge'}
+                  </button>
+                </div>
+                {bridgeTestResult && (
+                  <div className={`rounded-lg border px-3 py-2 text-[11px] ${bridgeTestResult.ok ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300' : 'border-amber-500/30 bg-amber-500/10 text-amber-200'}`}>
+                    {bridgeTestResult.ok
+                      ? `Terhubung (${bridgeTestResult.latency_ms}ms) ke ${bridgeTestResult.endpoint}${bridgeTestResult.models?.length ? ` • Models: ${bridgeTestResult.models.slice(0, 4).join(', ')}` : ''}`
+                      : `Belum terhubung ke ${bridgeTestResult.endpoint || 'endpoint'}: ${bridgeTestResult.error || 'pastikan OmniRoute sedang berjalan di port 20128.'}`}
                   </div>
                 )}
-                <button
-                  onClick={async () => {
-                    setSavingLlm(true);
-                    await updateSettings({ llm_bridge: llmForm });
-                    setSavingLlm(false);
-                  }}
-                  className="rounded-lg bg-white/12 px-3.5 py-1.5 text-xs font-semibold hover:bg-white/20"
-                >
-                  {savingLlm ? 'Menyimpan...' : 'Simpan Pengaturan Bridge'}
-                </button>
               </div>
 
               <div className="flex flex-wrap gap-2 pt-1">

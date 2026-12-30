@@ -140,6 +140,24 @@ const batchJson = JSON.parse(batchRes.content[0].text);
 assert.equal(batchJson.ok, true);
 assert.equal(batchJson.scheduled.length, 2);
 
+// Verify token usage ledger recorded automatically during MCP tool calls
+const tokRow = db.prepare('SELECT COUNT(*) as c, COALESCE(SUM(total_tokens), 0) as t FROM token_usage').get();
+assert.ok(tokRow.c >= 2 && tokRow.t > 0, `Expected MCP token usage logged, got ${JSON.stringify(tokRow)}`);
+
+// Verify evaluation & word/sentence stats computation
+const { computeUserEvaluation } = await import('../server/psych.mjs');
+const ev = computeUserEvaluation(db);
+assert.ok(ev.word_stats.total_words > 0, 'Expected word stats > 0');
+assert.ok(ev.word_stats.total_sentences > 0, 'Expected sentence stats > 0');
+assert.ok(ev.ego_trend.length > 0, 'Expected ego trend points');
+assert.equal(ev.word_stats.hour_histogram.length, 24, 'Expected 24-hour histogram');
+
+// Verify OmniRoute testBridgeConnection returns cleanly even when offline
+const { testBridgeConnection, OMNIROUTE_DEFAULT_BASE } = await import('../server/llm_bridge.mjs');
+assert.equal(OMNIROUTE_DEFAULT_BASE, 'http://127.0.0.1:20128/v1');
+const offTest = await testBridgeConnection({ provider: 'omniroute', endpoint: 'http://127.0.0.1:1/v1' });
+assert.equal(offTest.ok, false);
+
 await client.close();
 db.close();
 fs.rmSync(tmpDir, { recursive: true, force: true });

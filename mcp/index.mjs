@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { getDb, getSetting, setSetting, uid } from '../server/db.mjs';
+import { estimateTokens, getDb, getSetting, recordTokenUsage, setSetting, uid } from '../server/db.mjs';
 import { computeStaggeredDelaySeconds, domainLabel, patternLabel } from '../server/psych.mjs';
 import { buildCanonPromptBlock, PSYCHOLOGY_BOOKS } from '../server/psychology_canon.mjs';
 
@@ -131,25 +131,27 @@ server.tool(
       .prepare('SELECT id, handle, display_name, archetype, short_label, role_summary, voice_guide, min_delay_sec, max_delay_sec FROM personas WHERE active = 1')
       .all();
 
-    return {
-      content: [
-        {
-          type: 'text',
-          text: JSON.stringify(
-            {
-              timing_mode: timingMode,
-              pending_count: events.length,
-              psychology_books_count: PSYCHOLOGY_BOOKS.length,
-              reminder: 'Baca resource dopamind://guide/personas. Jangan pernah sebut AI/MCP/agen; balas seperti manusia biasa Indonesia dengan variasi panjang & emosi dan jeda acak bertahap.',
-              events,
-              personas,
-            },
-            null,
-            2
-          ),
-        },
-      ],
-    };
+    const payloadText = JSON.stringify(
+      {
+        timing_mode: timingMode,
+        pending_count: events.length,
+        psychology_books_count: PSYCHOLOGY_BOOKS.length,
+        reminder: 'Baca resource dopamind://guide/personas. Jangan pernah sebut AI/MCP/agen; balas seperti manusia biasa Indonesia dengan variasi panjang & emosi dan jeda acak bertahap.',
+        events,
+        personas,
+      },
+      null,
+      2
+    );
+    recordTokenUsage(db, {
+      source: 'mcp_antigravity',
+      tool_name: 'dopamind_get_pending_events',
+      model_label: 'antigravity-mcp',
+      input_tokens: estimateTokens({ limit }),
+      output_tokens: estimateTokens(payloadText),
+      is_estimated: 1,
+    });
+    return { content: [{ type: 'text', text: payloadText }] };
   }
 );
 
@@ -367,6 +369,14 @@ server.tool(
       db.prepare(`UPDATE posts SET mcp_status = 'responded' WHERE id = ?`).run(target_id);
     }
 
+    recordTokenUsage(db, {
+      source: 'mcp_antigravity',
+      tool_name: 'dopamind_submit_reaction_batch',
+      model_label: 'antigravity-mcp',
+      input_tokens: estimateTokens({ queue_id, target_type, target_id, reactions, reflection_summary, grounding_prompt }),
+      output_tokens: estimateTokens(scheduled),
+      is_estimated: 1,
+    });
     await notifyUi({ type: 'mcp_batch_submitted', target_type, target_id, count: scheduled.length });
     return {
       content: [
@@ -468,6 +478,14 @@ server.tool(
     if (queue_id) {
       db.prepare(`UPDATE mcp_queue SET status = 'done', completed_at = ? WHERE id = ?`).run(now, queue_id);
     }
+    recordTokenUsage(db, {
+      source: 'mcp_antigravity',
+      tool_name: 'dopamind_send_chat_reply',
+      model_label: 'antigravity-mcp',
+      input_tokens: estimateTokens({ thread_id, persona_id, bubbles }),
+      output_tokens: estimateTokens(ids),
+      is_estimated: 1,
+    });
     await notifyUi({ type: 'chat_updated', thread_id });
     return { content: [{ type: 'text', text: JSON.stringify({ ok: true, bubbles: ids }, null, 2) }] };
   }

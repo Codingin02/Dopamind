@@ -288,3 +288,159 @@ export function patternLabel(pattern) {
   };
   return map[pattern] || pattern;
 }
+
+const ID_STOPWORDS = new Set([
+  'yang', 'dan', 'di', 'ke', 'dari', 'ini', 'itu', 'aja', 'kok', 'sih', 'ya', 'ga', 'gak',
+  'nggak', 'tidak', 'yg', 'dg', 'dengan', 'untuk', 'pada', 'juga', 'ada', 'bisa', 'udah',
+  'sudah', 'lagi', 'kalau', 'kalo', 'cuma', 'padahal', 'tapi', 'namun', 'atau', 'karena',
+  'jadi', 'kayak', 'seperti', 'apa', 'saja', 'lah', 'deh', 'nih', 'tuh', 'nya', 'kan',
+  'mau', 'biar', 'sama', 'buat', 'lebih', 'masih', 'belum', 'emang', 'bikin', 'terus',
+  'semua', 'orang', 'hari', 'minggu', 'bulan', 'tadi', 'kemarin', 'besok', 'kita', 'kamu',
+  'aku', 'gue', 'gua', 'lo', 'lu', 'nya', 'pun', 'banget', 'sekali', 'hanya', 'akan',
+]);
+
+const EGO_WORDS = new Set([
+  'gampang', 'mudah', 'ez', 'jenius', 'paling', 'jago', 'level', 'profit', 'cuan', 'menang',
+  'juara', 'rekor', 'altcoin', 'kripto', 'crypto', 'saham', 'porto', 'portofolio', 'pamer',
+  'iseng', 'seberapa', 'hebat', 'sombong', 'unggul', 'lancar', 'dewa', 'mudahnya',
+]);
+
+const REFLECTION_WORDS = new Set([
+  'belajar', 'sadar', 'tenang', 'evaluasi', 'refleksi', 'jujur', 'maaf', 'salah', 'syukur',
+  'alhamdulillah', 'istirahat', 'rem', 'ego', 'takut', 'ragu', 'proses', 'sabar', 'disiplin',
+  'batas', 'risiko', 'kendali', 'introspeksi', 'terima', 'kasih', 'niat', 'capek',
+]);
+
+const WRONG_PATTERNS = new Set([
+  'hubris_overconfidence', 'humblebrag', 'sadfishing', 'dopamine_bait',
+  'numeric_flex', 'self_justification', 'late_night_impulse', 'high_arousal',
+]);
+const RIGHT_PATTERNS = new Set(['genuine_reflection', 'vulnerability']);
+
+export function computeUserEvaluation(db) {
+  const posts = db
+    .prepare(`SELECT id, app, title, caption, domain, psych_patterns_json, ego_heat, created_at FROM posts WHERE author_type = 'user' ORDER BY created_at ASC`)
+    .all();
+  const comments = db
+    .prepare(`SELECT id, post_id, body, created_at FROM comments WHERE author_type = 'user' ORDER BY created_at ASC`)
+    .all();
+  const stories = db
+    .prepare(`SELECT id, text, created_at FROM stories WHERE author_type = 'user' ORDER BY created_at ASC`)
+    .all();
+  const chats = db
+    .prepare(`SELECT id, thread_id, body, media_type, created_at FROM chat_messages WHERE sender_type = 'user' AND media_type != 'sticker' ORDER BY created_at ASC`)
+    .all();
+
+  const allEntries = [
+    ...posts.map((p) => ({ text: `${p.title} ${p.caption}`.trim(), app: p.app, created_at: p.created_at })),
+    ...comments.map((c) => ({ text: c.body, app: 'comment', created_at: c.created_at })),
+    ...stories.map((s) => ({ text: s.text, app: 'story', created_at: s.created_at })),
+    ...chats.map((m) => ({ text: m.body, app: 'chat', created_at: m.created_at })),
+  ].filter((e) => e.text.length > 0);
+
+  let totalWords = 0;
+  let totalSentences = 0;
+  let egoWords = 0;
+  let reflectionWords = 0;
+  const wordFreq = {};
+  const hourHistogram = Array.from({ length: 24 }, (_, hour) => ({ hour, count: 0 }));
+
+  for (const entry of allEntries) {
+    const h = new Date(entry.created_at).getHours();
+    if (hourHistogram[h]) hourHistogram[h].count += 1;
+
+    const sentences = entry.text
+      .split(/[.!?\n]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    totalSentences += Math.max(1, sentences.length);
+
+    const words = entry.text
+      .toLowerCase()
+      .replace(/[^a-z0-9%+\s]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length >= 2);
+    totalWords += words.length;
+
+    for (const w of words) {
+      if (EGO_WORDS.has(w)) egoWords += 1;
+      if (REFLECTION_WORDS.has(w)) reflectionWords += 1;
+      if (w.length >= 3 && !ID_STOPWORDS.has(w) && !/^\d+$/.test(w)) {
+        wordFreq[w] = (wordFreq[w] || 0) + 1;
+      }
+    }
+  }
+
+  const topWords = Object.entries(wordFreq)
+    .map(([word, count]) => ({ word, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 14);
+
+  // Ego trend & "Kapan Aku Salah vs Kapan Aku Benar" from telemetry + user posts
+  const telRows = db
+    .prepare(`SELECT * FROM telemetry ORDER BY created_at ASC LIMIT 40`)
+    .all()
+    .map((t) => {
+      let pats = [];
+      try {
+        pats = JSON.parse(t.patterns_json || '[]');
+      } catch {}
+      return { ...t, patterns: pats };
+    });
+
+  const egoTrend = telRows.map((t, i) => ({
+    index: i + 1,
+    ego_heat: t.ego_heat,
+    source_app: t.source_app,
+    domain_label: domainLabel(t.domain),
+    date_label: new Date(t.created_at).toLocaleDateString('id-ID', { day: '2-digit', month: 'short' }),
+    summary: t.reflection_summary || domainLabel(t.domain),
+  }));
+
+  const wrongMap = {};
+  const rightMap = {};
+  const wrongExamples = [];
+  const rightExamples = [];
+
+  for (const t of telRows) {
+    const hasWrong = t.patterns.some((p) => WRONG_PATTERNS.has(p)) || t.ego_heat >= 62;
+    const hasRight = t.patterns.some((p) => RIGHT_PATTERNS.has(p)) || t.ego_heat <= 42;
+    for (const p of t.patterns) {
+      if (WRONG_PATTERNS.has(p)) wrongMap[p] = (wrongMap[p] || 0) + 1;
+      if (RIGHT_PATTERNS.has(p)) rightMap[p] = (rightMap[p] || 0) + 1;
+    }
+    if (hasWrong && t.reflection_summary) {
+      wrongExamples.push({ app: t.source_app, domain_label: domainLabel(t.domain), ego_heat: t.ego_heat, text: t.reflection_summary });
+    }
+    if (hasRight && t.reflection_summary) {
+      rightExamples.push({ app: t.source_app, domain_label: domainLabel(t.domain), ego_heat: t.ego_heat, text: t.reflection_summary });
+    }
+  }
+
+  return {
+    ego_trend: egoTrend,
+    balance: {
+      wrong_count: wrongExamples.length,
+      right_count: rightExamples.length,
+      wrong_reasons: Object.entries(wrongMap)
+        .map(([k, count]) => ({ pattern: k, label: patternLabel(k), count }))
+        .sort((a, b) => b.count - a.count),
+      right_reasons: Object.entries(rightMap)
+        .map(([k, count]) => ({ pattern: k, label: patternLabel(k), count }))
+        .sort((a, b) => b.count - a.count),
+      wrong_examples: wrongExamples.slice(-4).reverse(),
+      right_examples: rightExamples.slice(-4).reverse(),
+    },
+    word_stats: {
+      total_entries: allEntries.length,
+      total_words: totalWords,
+      total_sentences: totalSentences,
+      avg_words_per_entry: allEntries.length ? Math.round((totalWords / allEntries.length) * 10) / 10 : 0,
+      avg_words_per_sentence: totalSentences ? Math.round((totalWords / totalSentences) * 10) / 10 : 0,
+      ego_word_count: egoWords,
+      reflection_word_count: reflectionWords,
+      top_words: topWords,
+      hour_histogram: hourHistogram,
+    },
+  };
+}

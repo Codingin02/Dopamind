@@ -9,6 +9,7 @@ import {
 import { api, countdownLabel, formatClock, formatCount, heatColor, heatLabel, timeAgo, uploadMediaFile } from '../../lib/api';
 import type { AppKey, AppStateOverview, ChatMessage, ChatThread, NotificationItem, Persona, Post, PostComment } from '../../lib/types';
 import { Avatar, PersonaTag } from '../../components/Avatar';
+import { MediaPicker, StickerBubble } from '../../components/MediaPickers';
 
 interface TikToxinAppProps {
   posts: Post[];
@@ -112,6 +113,8 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
   const [dmThreadId, setDmThreadId] = useState<string | null>(null);
   const [dmMessages, setDmMessages] = useState<ChatMessage[]>([]);
   const [dmDraft, setDmDraft] = useState('');
+  const [dmPickerOpen, setDmPickerOpen] = useState(false);
+  const [commentPickerOpen, setCommentPickerOpen] = useState(false);
   const dmFileRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
 
@@ -149,6 +152,18 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
       body: JSON.stringify({ body: dmDraft.trim() || up.original_name, media_url: up.url, media_type: up.media_type }),
     });
     setDmDraft('');
+    const res = await api<{ messages: ChatMessage[] }>(`/api/chats/${activeDmThread.id}/messages`);
+    setDmMessages(res.messages);
+    onRefreshChats();
+  }
+
+  async function sendTikTokSticker(stickerId: string) {
+    if (!activeDmThread) return;
+    setDmPickerOpen(false);
+    await api(`/api/chats/${activeDmThread.id}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({ body: `stk:${stickerId}`, media_type: 'sticker' }),
+    });
     const res = await api<{ messages: ChatMessage[] }>(`/api/chats/${activeDmThread.id}/messages`);
     setDmMessages(res.messages);
     onRefreshChats();
@@ -994,7 +1009,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                     size="xs"
                     className="!h-8 !w-8 !text-[10px]"
                   />
-                  <div className="flex h-[42px] flex-1 items-center gap-1 rounded-xl bg-white/[0.08] px-3">
+                  <div className="relative flex h-[42px] flex-1 items-center gap-1 rounded-xl bg-white/[0.08] px-3">
                     <input
                       value={commentText}
                       onChange={(e) => setCommentText(e.target.value)}
@@ -1002,7 +1017,22 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                       className="flex-1 bg-transparent text-[13px] text-white placeholder-white/45 outline-none"
                     />
                     <AtSign className="h-4 w-4 text-white/55" />
-                    <Smile className="h-4 w-4 text-white/55" />
+                    <button
+                      type="button"
+                      onClick={() => setCommentPickerOpen((v) => !v)}
+                      className="rounded p-0.5 text-white/65 hover:text-white"
+                      title="Emoji"
+                    >
+                      <Smile className="h-4 w-4" />
+                    </button>
+                    {commentPickerOpen && (
+                      <div className="absolute right-0 bottom-12 z-40">
+                        <MediaPicker
+                          platform="tiktoxin"
+                          onEmoji={(em) => setCommentText((t) => t + em)}
+                        />
+                      </div>
+                    )}
                   </div>
                   <button
                     type="submit"
@@ -1232,22 +1262,26 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                             className="!h-[32px] !w-[32px] !text-[10px]"
                           />
                         )}
-                        <div
-                          className={`max-w-[58%] rounded-[10px] px-3 py-2 text-[14px] leading-snug ${
-                            isUser ? 'bg-[#14a2f9] text-white' : 'bg-[#1f1f23] text-white'
-                          }`}
-                        >
-                          {!isUser && activeDmThread.kind === 'group' && m.persona && (
-                            <p className="mb-0.5 text-[11px] font-semibold text-white/60">{m.persona.display_name}</p>
-                          )}
-                          {m.media_url && m.media_type === 'image' && (
-                            <img src={m.media_url} alt="" className="mb-1.5 max-h-[260px] max-w-full rounded-lg object-contain" />
-                          )}
-                          {m.media_url && m.media_type === 'video' && (
-                            <video src={m.media_url} controls className="mb-1.5 max-h-[260px] max-w-full rounded-lg" />
-                          )}
-                          <p className="whitespace-pre-wrap">{m.body}</p>
-                        </div>
+                        {m.media_type === 'sticker' ? (
+                          <StickerBubble code={m.body} compact />
+                        ) : (
+                          <div
+                            className={`max-w-[58%] rounded-[10px] px-3 py-2 text-[14px] leading-snug ${
+                              isUser ? 'bg-[#14a2f9] text-white' : 'bg-[#1f1f23] text-white'
+                            }`}
+                          >
+                            {!isUser && activeDmThread.kind === 'group' && m.persona && (
+                              <p className="mb-0.5 text-[11px] font-semibold text-white/60">{m.persona.display_name}</p>
+                            )}
+                            {m.media_url && m.media_type === 'image' && (
+                              <img src={m.media_url} alt="" className="mb-1.5 max-h-[260px] max-w-full rounded-lg object-contain" />
+                            )}
+                            {m.media_url && m.media_type === 'video' && (
+                              <video src={m.media_url} controls className="mb-1.5 max-h-[260px] max-w-full rounded-lg" />
+                            )}
+                            <p className="whitespace-pre-wrap">{m.body}</p>
+                          </div>
+                        )}
                         {isUser && (
                           <Avatar
                             initials={state.user_profile.avatar_initials}
@@ -1261,8 +1295,17 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                   })}
                 </div>
 
-                {/* Exact 38px flat TikTok Messages composer bar */}
-                <form onSubmit={sendTikTokDm} className="px-4 pb-3 pt-1">
+                {/* Exact 38px flat TikTok Messages composer bar with interactive Emoji & Animated Sticker picker */}
+                <form onSubmit={sendTikTokDm} className="relative px-4 pb-3 pt-1">
+                  {dmPickerOpen && (
+                    <div className="absolute right-4 bottom-12 z-40">
+                      <MediaPicker
+                        platform="tiktoxin"
+                        onEmoji={(em) => setDmDraft((d) => d + em)}
+                        onSticker={sendTikTokSticker}
+                      />
+                    </div>
+                  )}
                   <div className="flex h-[38px] items-center gap-2 rounded-[8px] bg-[#1f1f1f] px-3">
                     <input
                       value={dmDraft}
@@ -1287,9 +1330,9 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setDmDraft((d) => d + '🙂')}
-                      className="text-white/75 hover:text-white"
-                      title="Emoji"
+                      onClick={() => setDmPickerOpen((v) => !v)}
+                      className={`hover:text-white ${dmPickerOpen ? 'text-[#fe2c55]' : 'text-white/75'}`}
+                      title="Emoji & Animated Stickers"
                     >
                       <Smile className="h-[20px] w-[20px]" />
                     </button>
