@@ -153,7 +153,7 @@ export const MediaPicker: React.FC<MediaPickerProps> = ({ platform, onEmoji, onS
                     key={em}
                     type="button"
                     onClick={() => onEmoji(em)}
-                    className="flex h-9 items-center justify-center rounded-lg text-xl transition hover:scale-125 hover:bg-white/[0.08]"
+                    className="flex h-9 items-center justify-center rounded-xl text-xl transition hover:scale-125 hover:bg-white/[0.08]"
                   >
                     {em}
                   </button>

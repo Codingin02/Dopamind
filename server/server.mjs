@@ -4,7 +4,7 @@ import multer from 'multer';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getDb, getSetting, setSetting, seedSampleWorld, UPLOADS_DIR, PROJECT_ROOT, uid } from './db.mjs';
+import { getDb, getSetting, setSetting, seedSampleWorld, seedAutonomousDebates, seedMultiDomainWorld, UPLOADS_DIR, PROJECT_ROOT, uid } from './db.mjs';
 import { analyzePsychology, computeStaggeredDelaySeconds, computeUserEvaluation, domainLabel, patternLabel } from './psych.mjs';
 import { isBridgeEnabled, runOptionalBridge, testBridgeConnection } from './llm_bridge.mjs';
 import { DEFAULT_PERSONAS, DEFAULT_USER_PROFILE } from './personas.mjs';
@@ -1040,7 +1040,7 @@ app.post('/api/world/request-dialogue', (req, res) => {
   const db = getDb();
   const now = Date.now();
   const queueId = uid('mcpq');
-  const topic = String(req.body?.topic || 'Debat spontan antar-warga: si malas vs si hustler vs si malas-tapi-jago, atau FOMO kripto vs manajemen risiko').trim();
+  const topic = String(req.body?.topic || 'Debat spontan antar-warga lintas topik (karier, AI/gadget, FOMO belanja, relasi/batas diri, kesehatan tidur, belajar, hobi, keuangan, olahraga, dan makna hidup)').trim();
   const targetApp = ['tiktoxin', 'miragram', 'chatarsis'].includes(req.body?.app) ? req.body.app : 'tiktoxin';
   const payload = { topic, app: targetApp, requested_by: 'user_pulse' };
   db.prepare(`
@@ -1066,6 +1066,8 @@ app.post('/api/reset-seed', (_req, res) => {
   const tables = ['comments', 'reactions', 'chat_messages', 'chat_threads', 'notifications', 'telemetry', 'mcp_queue', 'stories', 'posts'];
   for (const t of tables) db.exec(`DELETE FROM ${t}`);
   seedSampleWorld(db);
+  seedAutonomousDebates(db);
+  seedMultiDomainWorld(db);
   broadcast({ type: 'full_refresh' });
   res.json({ ok: true });
 });

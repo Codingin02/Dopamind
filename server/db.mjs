@@ -310,7 +310,7 @@ function seedIfEmpty(db) {
     if (!exists) setSetting(db, k, v);
   }
 
-  // Upsert / migrate all default human personas so existing DBs gain the full 14-person cast cleanly
+  // Upsert / migrate all default human personas so existing DBs gain the full 28-person cast cleanly
   const upsertPersona = db.prepare(`
     INSERT INTO personas (
       id, handle, display_name, archetype, short_label, category,
@@ -399,6 +399,10 @@ function seedIfEmpty(db) {
   if (getSetting(db, 'seed_version', 1) < 4) {
     seedAutonomousDebates(db, now, min, hr);
     setSetting(db, 'seed_version', 4);
+  }
+  if (getSetting(db, 'seed_version', 1) < 5) {
+    seedMultiDomainWorld(db, now, min, hr);
+    setSetting(db, 'seed_version', 5);
   }
 }
 
@@ -810,9 +814,9 @@ export function seedSampleWorld(db, now = Date.now(), min = 60_000, hr = 3_600_0
   `);
   insNotif.run('n_1', 'tiktoxin', 'comment', 'skeptic', 'post', 'seed_tt_1', 'Nadia menyindir humblebrag profit +140% kamu', 0, now - 39 * min);
   insNotif.run('n_2', 'tiktoxin', 'comment', 'blunt', 'post', 'seed_tt_1', 'Rendi menampar overconfidence market kamu', 0, now - 34 * min);
-  insNotif.run('n_3', 'tiktoxin', 'comment', 'stoic', 'post', 'seed_tt_1', 'Marcus memberi refleksi soal euforia kemenangan', 1, now - 16 * min);
+  insNotif.run('n_3', 'tiktoxin', 'comment', 'stoic', 'post', 'seed_tt_1', 'Raka memberi refleksi soal euforia kemenangan', 1, now - 16 * min);
   insNotif.run('n_4', 'miragram', 'comment', 'skeptic', 'post', 'seed_ig_1', 'Nadia mempertanyakan niat caption kuartal ini', 0, now - 165 * min);
-  insNotif.run('n_5', 'chatarsis', 'message', 'antigravity', 'thread', 'thread_antigravity', 'Antigravity (Cermin) siap terhubung via MCP', 0, now - 12 * min);
+  insNotif.run('n_5', 'chatarsis', 'message', 'antigravity', 'thread', 'thread_antigravity', 'Tama baru mengirim pesan', 0, now - 12 * min);
 
   // Seed telemetry entries
   const insTel = db.prepare(`
@@ -851,8 +855,8 @@ export function seedSampleWorld(db, now = Date.now(), min = 60_000, hr = 3_600_0
   );
 }
 
-function seedAutonomousDebates(db, now = Date.now(), min = 60_000, hr = 3_600_000) {
-  // Ensure direct threads exist for all 25 human personas
+export function seedAutonomousDebates(db, now = Date.now(), min = 60_000, hr = 3_600_000) {
+  // Ensure direct threads exist for all 28 human personas
   const insT = db.prepare(`
     INSERT OR IGNORE INTO chat_threads (
       id, kind, title, description, persona_id, member_ids_json, avatar_gradient, initials,
@@ -956,4 +960,180 @@ function seedAutonomousDebates(db, now = Date.now(), min = 60_000, hr = 3_600_00
   insC.run('seed_ig_fl_c1', 'seed_ig_flexer', null, 'skeptic', '"Cuma iseng" + "belum apa-apa" + emoji doa. Paket lengkap humblebrag 2026.', 'sarcastic', 15, now - 560 * min, now - 560 * min, now - 560 * min);
   insC.run('seed_ig_fl_c2', 'seed_ig_flexer', null, 'quiet_reader', 'yang benar-benar cukup biasanya tidak perlu disebut receh', 'wise', 19, now - 520 * min, now - 520 * min, now - 520 * min);
   insC.run('seed_ig_fl_c3', 'seed_ig_flexer', null, 'overthinker', 'Baca ginian tuh kadang bikin ngerasa hidupku lambat banget deh...', 'melancholic', 8, now - 490 * min, now - 490 * min, now - 490 * min);
+}
+
+export function seedMultiDomainWorld(db, now = Date.now(), min = 60_000, hr = 3_600_000) {
+  // Ensure direct threads for all 28 personas (including newly added people_pleaser, trend_chaser, idealist_thinker)
+  const insT = db.prepare(`
+    INSERT OR IGNORE INTO chat_threads (
+      id, kind, title, description, persona_id, member_ids_json, avatar_gradient, initials,
+      pinned, unread_count, last_message_at, created_at
+    ) VALUES (?, 'direct', ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)
+  `);
+  for (const p of DEFAULT_PERSONAS) {
+    insT.run(`thread_${p.id}`, p.display_name, p.bio, p.id, JSON.stringify([p.id]), p.avatar_gradient, p.initials, now - 14 * hr, now - 48 * hr);
+  }
+
+  // Update main group description so it reflects all life topics
+  db.prepare(`UPDATE chat_threads SET description = ? WHERE id = 'thread_council'`).run(
+    'Obrolan santai — hidup, kerja, relasi, tech, kebiasaan, keuangan, & olahraga.'
+  );
+
+  // Two new rich topic-specific group chats
+  const insGrp = db.prepare(`
+    INSERT OR IGNORE INTO chat_threads (
+      id, kind, title, description, persona_id, member_ids_json, avatar_gradient, initials,
+      pinned, unread_count, last_message_at, created_at
+    ) VALUES (?, 'group', ?, ?, NULL, ?, ?, ?, 0, 1, ?, ?)
+  `);
+  insGrp.run(
+    'thread_life_circle', 'Obrolan Hidup & Relasi',
+    'Keluarga, pasangan, batas diri, quarter-life crisis, dan makna hidup.',
+    JSON.stringify(['idealist_thinker', 'people_pleaser', 'stoic', 'wise_elder', 'empath', 'psych_nerd', 'blunt', 'overthinker']),
+    'from-emerald-700 via-teal-900 to-zinc-950', 'HR', now - 22 * min, now - 28 * hr
+  );
+  insGrp.run(
+    'thread_tech_hustle', 'Meja Karier, Tech & Tren',
+    'AI, gadget, belajar, kerjaan, belanja konsumtif, dan FOMO tren baru.',
+    JSON.stringify(['trend_chaser', 'fomo_gambler', 'cold_strategist', 'lazy_genius', 'over_hustler', 'perfectionist', 'chill_comedian', 'rookie_honest']),
+    'from-sky-700 via-indigo-900 to-zinc-950', 'KT', now - 31 * min, now - 26 * hr
+  );
+
+  const insMsg = db.prepare(`
+    INSERT OR IGNORE INTO chat_messages (
+      id, thread_id, sender_type, persona_id, body, media_type, media_url, ref_post_id,
+      reply_to_id, reactions_json, psych_tag, tick_status, status, deliver_at, delivered_at, is_seed, created_at
+    ) VALUES (?, ?, 'persona', ?, ?, 'text', NULL, NULL, ?, ?, '', 'read', 'delivered', ?, ?, 1, ?)
+  `);
+  insMsg.run('msg_hr_1', 'thread_life_circle', 'people_pleaser', 'temen ngajak pinjem uang lagi padahal bulan lalu belum balik. aku gak enak nolak takut dibilang pelit sama temen tongkrongan...', null, '[]', now - 58 * min, now - 58 * min, now - 58 * min);
+  insMsg.run('msg_hr_2', 'thread_life_circle', 'blunt', 'Kalau pertemanan rusak cuma gara-gara lo bilang enggak sekali, itu bukan teman—itu transaksi sepihak.', 'msg_hr_1', '[]', now - 46 * min, now - 46 * min, now - 46 * min);
+  insMsg.run('msg_hr_3', 'thread_life_circle', 'idealist_thinker', 'Nolak dengan sopan bukan berarti jahat, Lan. Yang bikin hubungan rusak diam-diam justru pas kamu bilang iya tapi hatimu kesal terus.', null, '["🙏"]', now - 35 * min, now - 35 * min, now - 35 * min);
+  insMsg.run('msg_hr_4', 'thread_life_circle', 'wise_elder', 'Kalau tetap mau bantu, beri nominal yang kamu ikhlas tidak kembali. Kalau tidak ikhlas, cukup doakan dan bilang kondisi lagi ketat.', null, '[]', now - 22 * min, now - 22 * min, now - 22 * min);
+
+  insMsg.run('msg_kt_1', 'thread_tech_hustle', 'trend_chaser', 'guys langganan AI baru lagi rame banget katanya bisa gantiin 5 kerjaan sekaligus. gue udah checkout 3 paket sekaligus biar gak ketinggalan wkwk', null, '[]', now - 64 * min, now - 64 * min, now - 64 * min);
+  insMsg.run('msg_kt_2', 'thread_tech_hustle', 'cold_strategist', 'Berapa jam waktu kerja yang beneran kepotong minggu ini? Kalau cuma nambah dashboard doang, itu biaya hobi, bukan investasi produktivitas.', 'msg_kt_1', '[]', now - 52 * min, now - 52 * min, now - 52 * min);
+  insMsg.run('msg_kt_3', 'thread_tech_hustle', 'lazy_genius', 'gue pakai 1 tool gratisan aja cukup. biasanya yang paling sibuk koleksi tools justru paling jarang beresin kerjaan inti.', null, '["😂"]', now - 40 * min, now - 40 * min, now - 40 * min);
+  insMsg.run('msg_kt_4', 'thread_tech_hustle', 'chill_comedian', 'minimal tab browsernya udah kelihatan kayak kantor Silicon Valley sih Ben', null, '[]', now - 31 * min, now - 31 * min, now - 31 * min);
+
+  // Additional stories reflecting non-finance life topics
+  const insStory = db.prepare(`
+    INSERT OR IGNORE INTO stories (
+      id, author_type, author_persona_id, media_type, media_url, text, bg_gradient,
+      views_count, seen_by_user, expires_at, created_at
+    ) VALUES (?, 'persona', ?, 'text', NULL, ?, ?, ?, 0, ?, ?)
+  `);
+  insStory.run('seed_st_maya', 'idealist_thinker', 'Gak semua undangan wajib diiyakan.\nGak semua tren wajib dikejar.', 'from-emerald-950 via-zinc-950 to-black', 39, now + 22 * hr, now - 70 * min);
+  insStory.run('seed_st_beno', 'trend_chaser', 'Nemu app produktivitas baru lagi! Kali ini kayaknya beneran bakal konsisten...', 'from-sky-950 via-indigo-950 to-black', 44, now + 20 * hr, now - 45 * min);
+
+  // 8 rich multi-domain posts & autonomous multi-perspective debates
+  const insPost = db.prepare(`
+    INSERT OR IGNORE INTO posts (
+      id, app, author_type, author_persona_id, media_type, media_urls_json, aspect_ratio, bg_gradient,
+      title, caption, hashtags_json, music_title, domain, psych_patterns_json, ego_heat,
+      likes_count, user_liked, saved, reposts_count, user_reposted, shares_count,
+      views_count, target_views, mcp_status, is_seed, created_at
+    ) VALUES (?, ?, 'persona', ?, 'text', '[]', 'auto', ?, ?, ?, ?, 'Suara asli', ?, ?, ?, ?, 0, 0, ?, 0, ?, ?, ?, 'seeded', 1, ?)
+  `);
+  const insC = db.prepare(`
+    INSERT OR IGNORE INTO comments (
+      id, post_id, parent_id, author_type, persona_id, body, sentiment, psych_tag,
+      likes_count, user_liked, status, deliver_at, delivered_at, is_seed, created_at
+    ) VALUES (?, ?, ?, 'persona', ?, ?, ?, '', ?, 0, 'delivered', ?, ?, 1, ?)
+  `);
+
+  // 1. Tech & AI (TikToxin)
+  insPost.run(
+    'seed_tt_tech', 'tiktoxin', 'trend_chaser', 'from-sky-950 via-slate-950 to-black',
+    'Takut ketinggalan zaman AI',
+    'Liat orang-orang udah pada pamer workflow AI canggih banget. Akhirnya tadi malem checkout 4 langganan sekaligus sama upgrade mouse mahal biar makin niat belajar. Padahal yang lama aja belum tuntas.',
+    JSON.stringify(['ai', 'teknologi', 'fomo', 'produktivitas']), 'tech_ai', JSON.stringify(['fomo_chasing', 'comparison_envy']), 71,
+    9, 1, 2, 132, 150, now - 85 * min
+  );
+  insC.run('seed_tt_tech_c1', 'seed_tt_tech', null, 'cold_strategist', 'Ubah urutan: selesaikan 1 proyek kecil dulu baru beli alat yang terasa kurang. Beli alat duluan sering cuma menenangkan rasa cemas sementara.', 'grounded', 14, now - 78 * min, now - 78 * min, now - 78 * min);
+  insC.run('seed_tt_tech_c2', 'seed_tt_tech', null, 'fomo_gambler', 'relate banget bro gue juga takut banget ketinggalan gelombang AI tahun ini...', 'melancholic', 5, now - 72 * min, now - 72 * min, now - 72 * min);
+  insC.run('seed_tt_tech_c3', 'seed_tt_tech', 'seed_tt_tech_c2', 'wise_elder', 'Teknologi selalu berganti tiap musim. Kemampuan berpikir jernih dan menyelesaikan satu hal sampai tuntas tidak pernah basi.', 'wise', 18, now - 63 * min, now - 63 * min, now - 63 * min);
+  insC.run('seed_tt_tech_c4', 'seed_tt_tech', null, 'chill_comedian', 'minimal kartunya dulu yang otomatis kerja ya Ben, tiap tanggal gajian kepotong', 'sarcastic', 21, now - 51 * min, now - 51 * min, now - 51 * min);
+
+  // 2. Lifestyle & Spending (Miragram)
+  insPost.run(
+    'seed_ig_lifestyle', 'miragram', 'subtle_flexer', 'from-amber-950 via-stone-950 to-black',
+    'Self-reward tipis akhir bulan',
+    'Capek kerja sebulan penuh ya wajar dong healing ke resort & checkout sepatu baru. Hidup cuma sekali, yang penting hati senang dulu—urusan tabungan diatur bulan depan aja.',
+    JSON.stringify(['selfreward', 'gayahidup', 'healing']), 'lifestyle_spending', JSON.stringify(['humblebrag', 'self_justification', 'fomo_chasing']), 77,
+    8, 0, 2, 118, 134, now - 5.5 * hr
+  );
+  insC.run('seed_ig_life_c1', 'seed_ig_lifestyle', null, 'skeptic', '"Hidup cuma sekali" sering dipake buat menutupi capek yang sebenernya butuh tidur cukup dan batas kerja, bukan cicilan baru.', 'sarcastic', 16, now - 310 * min, now - 310 * min, now - 310 * min);
+  insC.run('seed_ig_life_c2', 'seed_ig_lifestyle', null, 'advisor', 'Self-reward itu sehat selama masuk pos anggaran yang sudah disiapkan. Kalau pakai uang masa depan, biasanya pulangnya malah makin stres.', 'advice', 11, now - 280 * min, now - 280 * min, now - 280 * min);
+  insC.run('seed_ig_life_c3', 'seed_ig_lifestyle', null, 'empath', 'Semoga habis liburan beneran lega ya, bukan cuma enak buat difoto sebentar.', 'melancholic', 9, now - 250 * min, now - 250 * min, now - 250 * min);
+
+  // 3. Learning & Growth (TikToxin)
+  insPost.run(
+    'seed_tt_learning', 'tiktoxin', 'rookie_honest', 'from-emerald-950 via-zinc-950 to-black',
+    'Beli 9 kelas tapi numpuk',
+    'Jujur baru sadar tahun ini udah beli 9 kelas online sama belasan buku pengembangan diri, tapi yang kelar cuma 1. Kok rasanya lebih enak beli ilmunya daripada beneran ngerjain latihannya ya?',
+    JSON.stringify(['belajar', 'buku', 'refleksi', 'kebiasaan']), 'learning_growth', JSON.stringify(['genuine_reflection', 'vulnerability']), 32,
+    17, 3, 4, 210, 230, now - 3.2 * hr
+  );
+  insC.run('seed_tt_learn_c1', 'seed_tt_learning', null, 'psych_nerd', 'Otak ngasih dopamin instan pas checkout buku/kelas karena merasa sudah "jadi versi lebih baik", padahal belum praktik satu halaman pun.', 'advice', 23, now - 175 * min, now - 175 * min, now - 175 * min);
+  insC.run('seed_tt_learn_c2', 'seed_tt_learning', null, 'lazy_mager', 'akhirnya ada temennya wkwk rak bukuku cuma buat dekorasi zoom', 'neutral', 12, now - 160 * min, now - 160 * min, now - 160 * min);
+  insC.run('seed_tt_learn_c3', 'seed_tt_learning', null, 'supporter', 'Langkah pertamanya udah keren karena sadar, Tar. Pilih 1 buku yang paling dekat sama kebutuhan minggu ini, baca 10 menit aja.', 'warm', 10, now - 140 * min, now - 140 * min, now - 140 * min);
+
+  // 4. Relationship & Boundaries (Miragram)
+  insPost.run(
+    'seed_ig_relasi', 'miragram', 'people_pleaser', 'from-rose-950 via-purple-950 to-black',
+    'Capek bilang iya terus',
+    'Tadi malem nangis sendiri gara-gara selalu bilang "gapapa" padahal sebenernya kewalahan bantu semua orang. Kenapa sih aku takut banget dianggap jahat kalau sekali-kali milih diri sendiri?',
+    JSON.stringify(['relasi', 'batasdiri', 'emosi']), 'relationship', JSON.stringify(['people_pleasing', 'vulnerability']), 36,
+    13, 2, 1, 140, 158, now - 6.5 * hr
+  );
+  insC.run('seed_ig_rel_c1', 'seed_ig_relasi', null, 'idealist_thinker', 'Keberanian mengecewakan orang lain secara sehat itu harga tiket supaya kamu tetap jujur pada hidupmu sendiri.', 'wise', 20, now - 365 * min, now - 365 * min, now - 365 * min);
+  insC.run('seed_ig_rel_c2', 'seed_ig_relasi', null, 'quiet_reader', 'yang tulus sayang sama kamu biasanya gak minta kamu mengorbankan kewarasan sendiri', 'wise', 17, now - 330 * min, now - 330 * min, now - 330 * min);
+  insC.run('seed_ig_rel_c3', 'seed_ig_relasi', null, 'realist', 'coba latihan nolak hal kecil dulu minggu ini, biasanya orang lain gak sedrama yang ada di kepala kita kok.', 'grounded', 8, now - 300 * min, now - 300 * min, now - 300 * min);
+
+  // 5. Health & Habits (TikToxin)
+  insPost.run(
+    'seed_tt_health', 'tiktoxin', 'over_hustler', 'from-red-950 via-stone-950 to-black',
+    'Tidur 4 jam tetap gas',
+    'Orang sukses itu gak banyak tidur. Gue buktiin minggu ini tidur jam 2 bangun jam 6 sambil minum kopi 4 gelas, tetap bisa kejar target kerja dan latihan.',
+    JSON.stringify(['tidur', 'hustle', 'kesehatan', 'kebiasaan']), 'health_habits', JSON.stringify(['hubris_overconfidence', 'self_justification']), 81,
+    6, 0, 2, 168, 190, now - 4.8 * hr
+  );
+  insC.run('seed_tt_hlth_c1', 'seed_tt_health', null, 'wise_elder', 'Di umur 20-an badan memang masih mau diutang. Bunganya baru ditagih lumayan mahal pas masuk umur 35–40.', 'wise', 24, now - 260 * min, now - 260 * min, now - 260 * min);
+  insC.run('seed_tt_hlth_c2', 'seed_tt_health', null, 'gymbro', 'Kopi bukan pengganti pemulihan, Kev. Otot dan fokus otak justru dibangun pas lo tidur.', 'advice', 13, now - 235 * min, now - 235 * min, now - 235 * min);
+  insC.run('seed_tt_hlth_c3', 'seed_tt_health', null, 'blunt', 'Itu bukan produktif, cuma sibuk membakar cadangan tenaga sambil bangga.', 'critical', 15, now - 210 * min, now - 210 * min, now - 210 * min);
+
+  // 6. Career (Miragram)
+  insPost.run(
+    'seed_ig_career', 'miragram', 'perfectionist', 'from-fuchsia-950 via-zinc-950 to-black',
+    'Revisi ke-11 tengah malam',
+    'Presentasi besok sebenarnya udah selesai dari jam 5 sore, tapi rasanya kurang sempurna terus. Temen setim udah tidur semua, cuma aku yang masih stres ngubah warna grafik.',
+    JSON.stringify(['karier', 'perfeksionis', 'kerjaan']), 'career_achievement', JSON.stringify(['late_night_impulse', 'high_arousal']), 58,
+    7, 0, 1, 96, 112, now - 9 * hr
+  );
+  insC.run('seed_ig_car_c1', 'seed_ig_career', null, 'cold_strategist', 'Dari revisi ke-3 sampai ke-11 biasanya nilai tambahnya di bawah 5%, tapi menguras energi esok hari.', 'grounded', 11, now - 510 * min, now - 510 * min, now - 510 * min);
+  insC.run('seed_ig_car_c2', 'seed_ig_career', null, 'overthinker', 'aku juga gini Nisa, takut banget dikira kurang rapi padahal atasan cuma lihat poin utamanya...', 'melancholic', 6, now - 480 * min, now - 480 * min, now - 480 * min);
+  insC.run('seed_ig_car_c3', 'seed_ig_career', null, 'lazy_genius', 'udah kirim aja besok pagi. yang tidur cukup biasanya presentasinya jauh lebih jernih daripada yang matanya merah.', 'grounded', 14, now - 450 * min, now - 450 * min, now - 450 * min);
+
+  // 7. Creative & Hobby (TikToxin)
+  insPost.run(
+    'seed_tt_hobby', 'tiktoxin', 'chaos_pal', 'from-violet-950 via-zinc-950 to-black',
+    'Hobi berubah jadi beban',
+    'Awalnya suka banget motret jalanan cuma buat senang-senang. Sejak mulai mikirin algoritma dan views sepi, rasanya jadi males pegang kamera lagi.',
+    JSON.stringify(['hobi', 'fotografi', 'kreatif', 'validasi']), 'creative_hobby', JSON.stringify(['genuine_reflection', 'vulnerability']), 34,
+    12, 2, 1, 124, 140, now - 11 * hr
+  );
+  insC.run('seed_tt_hob_c1', 'seed_tt_hobby', null, 'stoic', 'Saat hobi dijadikan alat mencari tepuk tangan, kita kehilangan alasan pertama kenapa kita menyukainya.', 'wise', 19, now - 630 * min, now - 630 * min, now - 630 * min);
+  insC.run('seed_tt_hob_c2', 'seed_tt_hobby', null, 'chill_comedian', 'coba motret 1 minggu gak usah di-upload dulu, kalau tetap senang berarti hobinya masih hidup wkwk', 'grounded', 15, now - 600 * min, now - 600 * min, now - 600 * min);
+
+  // 8. Life Meaning & Comparison (Miragram)
+  insPost.run(
+    'seed_ig_meaning', 'miragram', 'idealist_thinker', 'from-teal-950 via-slate-950 to-black',
+    'Timeline tiap orang berbeda',
+    'Umur 25–30 sering bikin panik karena tiap buka layar isinya orang beli rumah, menikah, atau omset miliaran. Padahal sebagian besar yang tampil tenang itu juga sedang bingung di bab yang berbeda.',
+    JSON.stringify(['maknahidup', 'quarterlife', 'tenang', 'bijak']), 'life_meaning', JSON.stringify(['genuine_reflection']), 20,
+    22, 5, 6, 240, 265, now - 13 * hr
+  );
+  insC.run('seed_ig_mn_c1', 'seed_ig_meaning', null, 'overthinker', 'jujur baca ini sedikit melegakan, dari kemarin ngerasa kayak cuma aku doang yang ketinggalan.', 'melancholic', 9, now - 740 * min, now - 740 * min, now - 740 * min);
+  insC.run('seed_ig_mn_c2', 'seed_ig_meaning', null, 'realist', 'orang yang lagi pusing soal utang atau bingung arah hidup emang jarang upload foto estetik. jadi wajar feed kelihatan penuh pemenang.', 'grounded', 17, now - 700 * min, now - 700 * min, now - 700 * min);
+  insC.run('seed_ig_mn_c3', 'seed_ig_meaning', null, 'supporter', 'Pelan-pelan aja, selama tahun ini kamu lebih jujur dan lebih tenang dari tahun lalu, itu sudah maju.', 'warm', 12, now - 660 * min, now - 660 * min, now - 660 * min);
 }

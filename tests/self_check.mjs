@@ -36,6 +36,23 @@ const sadFish = analyzePsychology('Yaudah lah gak ada yang peduli juga, capek ja
 });
 assert.ok(sadFish.patterns.includes('sadfishing'), 'Should flag sadfishing');
 
+const techFomo = analyzePsychology('Semua orang udah pake tools AI baru, gue takut ketinggalan jadi checkout langganan viral', { app: 'tiktoxin' });
+assert.equal(techFomo.domain, 'tech_ai', `Expected tech_ai, got ${techFomo.domain}`);
+assert.ok(techFomo.patterns.includes('fomo_chasing'), 'Should flag fomo_chasing');
+
+const lifeSpending = analyzePsychology('Capek kerja yaudah healing staycation sama checkout sepatu baru buat self-reward', { app: 'miragram' });
+assert.equal(lifeSpending.domain, 'lifestyle_spending', `Expected lifestyle_spending, got ${lifeSpending.domain}`);
+
+const peoplePlease = analyzePsychology('Aku gak enakan nolak temen pinjem uang padahal takut ngecewain', { app: 'chatarsis' });
+assert.ok(peoplePlease.patterns.includes('people_pleasing'), 'Should flag people_pleasing');
+
+const learningReflect = analyzePsychology('Beli 9 kelas online dan buku tapi belum kebaca, sadar kemarin kebanyakan FOMO belajar', { app: 'tiktoxin' });
+assert.equal(learningReflect.domain, 'learning_growth', `Expected learning_growth, got ${learningReflect.domain}`);
+
+const meaningPost = analyzePsychology('Umur 27 bingung arah hidup, seumuranku udah pada sukses dan aku ngerasa ketinggalan jauh', { app: 'miragram' });
+assert.equal(meaningPost.domain, 'life_meaning', `Expected life_meaning, got ${meaningPost.domain}`);
+assert.ok(meaningPost.patterns.includes('comparison_envy'), 'Should flag comparison_envy');
+
 // 2) Staggered randomized delay checks
 const mockPersona = { min_delay_sec: 120, max_delay_sec: 900 };
 assert.equal(computeStaggeredDelaySeconds(mockPersona, 'instant', 0), 1);
@@ -47,10 +64,15 @@ assert.ok(realDelay >= 25, `Unexpected realistic delay ${realDelay}`);
 // 3) DB schema, seed, and ticker delivery
 const db = getDb();
 const personas = db.prepare('SELECT * FROM personas').all();
-assert.ok(personas.length >= 25, `Expected >=25 human personas, got ${personas.length}`);
+assert.ok(personas.length >= 28, `Expected >=28 human personas, got ${personas.length}`);
 assert.ok(db.prepare(`SELECT 1 FROM posts WHERE id = 'seed_tt_lazy'`).get(), 'Missing lazy persona debate post');
 assert.ok(db.prepare(`SELECT 1 FROM posts WHERE id = 'seed_ig_lazygenius'`).get(), 'Missing lazy-genius debate post');
+assert.ok(db.prepare(`SELECT 1 FROM posts WHERE id = 'seed_tt_tech'`).get(), 'Missing tech_ai debate post');
+assert.ok(db.prepare(`SELECT 1 FROM posts WHERE id = 'seed_ig_relasi'`).get(), 'Missing relationship debate post');
+assert.ok(db.prepare(`SELECT 1 FROM posts WHERE id = 'seed_ig_meaning'`).get(), 'Missing life_meaning debate post');
 assert.ok(db.prepare(`SELECT 1 FROM chat_threads WHERE id = 'thread_sport_club'`).get(), 'Missing Komunitas Lari & Gym group');
+assert.ok(db.prepare(`SELECT 1 FROM chat_threads WHERE id = 'thread_life_circle'`).get(), 'Missing Obrolan Hidup & Relasi group');
+assert.ok(db.prepare(`SELECT 1 FROM chat_threads WHERE id = 'thread_tech_hustle'`).get(), 'Missing Meja Karier, Tech & Tren group');
 const { getSetting } = await import('../server/db.mjs');
 assert.equal(getSetting(db, 'spoiler_tags', true), false, 'spoiler_tags must default to false for realism');
 const posts = db.prepare('SELECT * FROM posts').all();

@@ -2,6 +2,11 @@
 
 :root {
   color-scheme: dark;
+  /* Unified corner radius tokens */
+  --r-surface: 16px;
+  --r-control: 12px;
+  --r-bubble: 16px;
+
   /* Exact 2026 TikTok dark tokens */
   --tt-bg: #000000;
   --tt-surface: #121212;

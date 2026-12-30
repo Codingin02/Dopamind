@@ -374,10 +374,10 @@ export const WeeklyWrapped: React.FC<WeeklyWrappedProps> = ({ open, onClose, onS
                   <span className="text-3xl font-bold text-zinc-400">/100</span>
                 </div>
                 <div className="flex justify-center gap-6 pt-2 text-lg font-bold">
-                  <span className="rounded-xl bg-emerald-500/20 px-5 py-2 text-emerald-300 border border-emerald-400/30">
+                  <span className="rounded-2xl bg-emerald-500/20 px-5 py-2 text-emerald-300 border border-emerald-400/30">
                     {data.right_count} Benar / Membumi
                   </span>
-                  <span className="rounded-xl bg-rose-500/20 px-5 py-2 text-rose-300 border border-rose-400/30">
+                  <span className="rounded-2xl bg-rose-500/20 px-5 py-2 text-rose-300 border border-rose-400/30">
                     {data.wrong_count} Perlu Koreksi
                   </span>
                 </div>
@@ -418,7 +418,7 @@ export const WeeklyWrapped: React.FC<WeeklyWrappedProps> = ({ open, onClose, onS
                 </h2>
                 <div className="mx-auto max-w-md space-y-2.5 pt-2 text-left">
                   {data.top_domains.slice(0, 4).map((d, idx) => (
-                    <div key={d.domain} className="flex items-center justify-between rounded-xl border border-white/10 bg-black/40 px-4 py-2.5 backdrop-blur">
+                    <div key={d.domain} className="flex items-center justify-between rounded-2xl border border-white/10 bg-black/40 px-4 py-2.5 backdrop-blur">
                       <span className="text-sm font-semibold">
                         #{idx + 1} {d.label}
                       </span>
@@ -434,7 +434,7 @@ export const WeeklyWrapped: React.FC<WeeklyWrappedProps> = ({ open, onClose, onS
                 <p className="text-xs font-bold uppercase tracking-[0.24em] text-amber-300">Suara yang Paling Mengingatkan</p>
                 <div className="grid grid-cols-2 gap-3 pt-1 max-w-lg mx-auto">
                   {data.top_voices.map((v) => (
-                    <div key={v.id} className="rounded-xl border border-white/12 bg-black/45 p-3 text-left backdrop-blur">
+                    <div key={v.id} className="rounded-2xl border border-white/12 bg-black/45 p-3 text-left backdrop-blur">
                       <p className="text-sm font-bold" style={{ color: v.accent_color }}>{v.display_name}</p>
                       <p className="text-[11px] text-zinc-400">@{v.handle} • {v.count} respons</p>
                     </div>
@@ -464,7 +464,7 @@ export const WeeklyWrapped: React.FC<WeeklyWrappedProps> = ({ open, onClose, onS
                   <input
                     value={commitment}
                     onChange={(e) => setCommitment(e.target.value)}
-                    placeholder="mis. Tunggu 24 jam sebelum posting profit / tidur jam 23.00"
+                    placeholder="mis. Tunggu 24 jam sebelum posting / tidur jam 23"
                     className="flex-1 rounded-full border border-white/20 bg-black/50 px-5 py-3 text-sm text-white outline-none placeholder-zinc-400 backdrop-blur"
                   />
                   <button

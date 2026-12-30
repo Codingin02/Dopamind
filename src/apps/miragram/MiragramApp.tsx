@@ -358,7 +358,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
           </button>
           {moreOpen && (
             <div
-              className="absolute bottom-14 left-0 z-40 w-[230px] rounded-[20px] p-2 shadow-2xl border"
+              className="absolute bottom-14 left-0 z-40 w-[230px] rounded-2xl p-2 shadow-2xl border"
               style={{
                 backgroundColor: 'var(--ig-elevated-background)',
                 borderColor: 'var(--ig-separator)',
@@ -424,7 +424,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search"
-            className="w-full rounded-[12px] px-4 py-2.5 text-sm outline-none"
+            className="w-full rounded-full px-4 py-2.5 text-sm outline-none"
             style={{ backgroundColor: 'var(--ig-secondary-background)', color: 'var(--ig-primary-text)' }}
           />
           <div className="mt-5 space-y-2">
@@ -434,7 +434,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                 onClick={() => setDetailPostId(p.id)}
                 className="flex w-full items-center gap-3 rounded-xl p-2 text-left hover:bg-white/[0.06]"
               >
-                <div className={`h-11 w-11 shrink-0 overflow-hidden rounded-md bg-gradient-to-br ${p.bg_gradient}`}>
+                <div className={`h-11 w-11 shrink-0 overflow-hidden rounded-xl bg-gradient-to-br ${p.bg_gradient}`}>
                   {p.media_urls[0] && p.media_type === 'image' && (
                     <img src={p.media_urls[0]} alt="" className="h-full w-full object-cover" />
                   )}
@@ -579,7 +579,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                             onClick={() =>
                               setFollowedSet((prev) => ({ ...prev, [post.id]: !prev[post.id] }))
                             }
-                            className="h-[32px] rounded-lg px-3.5 text-[13px] font-semibold transition hover:opacity-90"
+                            className="h-[32px] rounded-xl px-3.5 text-[13px] font-semibold transition hover:opacity-90"
                             style={{
                               backgroundColor: 'var(--ig-secondary-background)',
                               color: 'var(--ig-primary-text)',
@@ -590,7 +590,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                         ) : state.spoiler_tags ? (
                           <button
                             onClick={() => onOpenCommand('telemetry')}
-                            className="h-[32px] rounded-lg px-3.5 text-[13px] font-semibold transition hover:opacity-90"
+                            className="h-[32px] rounded-xl px-3.5 text-[13px] font-semibold transition hover:opacity-90"
                             style={{
                               backgroundColor: 'var(--ig-secondary-background)',
                               color: post.ego_heat >= 75 ? '#ff7b89' : 'var(--ig-primary-text)',
@@ -607,25 +607,25 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                         </button>
                         {menuPostId === post.id && (
                           <div
-                            className="absolute top-9 right-0 z-20 w-44 rounded-xl border p-1.5 text-xs shadow-xl"
+                            className="absolute top-9 right-0 z-20 w-44 rounded-2xl border p-1.5 text-xs shadow-xl"
                             style={{ backgroundColor: 'var(--ig-elevated-background)', borderColor: 'var(--ig-separator)' }}
                           >
                             <button
                               onClick={() => { setDetailPostId(post.id); setMenuPostId(null); }}
-                              className="flex w-full items-center gap-2 rounded-lg px-3 py-2 hover:bg-white/[0.06]"
+                              className="flex w-full items-center gap-2 rounded-xl px-3 py-2 hover:bg-white/[0.06]"
                             >
                               <Eye className="h-3.5 w-3.5" /> Detail & Komentar
                             </button>
                             <button
                               onClick={() => { interact(post, 'repost'); setMenuPostId(null); }}
-                              className="flex w-full items-center gap-2 rounded-lg px-3 py-2 hover:bg-white/[0.06]"
+                              className="flex w-full items-center gap-2 rounded-xl px-3 py-2 hover:bg-white/[0.06]"
                             >
                               <Repeat2 className="h-3.5 w-3.5" /> {post.user_reposted ? 'Batal Repost' : 'Repost'}
                             </button>
                             {post.author_type === 'user' && (
                               <button
                                 onClick={() => deletePost(post.id)}
-                                className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-rose-400 hover:bg-rose-500/10"
+                                className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-rose-400 hover:bg-rose-500/10"
                               >
                                 <Trash2 className="h-3.5 w-3.5" /> Hapus
                               </button>
@@ -638,7 +638,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                     {/* Media Frame: 468px wide, supports Asli (natural 16:9 / 1:1 / 4:5 / 9:16), 1:1, 4:5, 9:16, 16:9 cleanly */}
                     <div
                       onDoubleClick={() => interact(post, 'like')}
-                      className={`relative flex items-center justify-center overflow-hidden rounded-[4px] border bg-black ${
+                      className={`relative flex items-center justify-center overflow-hidden rounded-2xl border bg-black ${
                         post.aspect_ratio === '1:1'
                           ? 'aspect-square'
                           : post.aspect_ratio === '4:5'
@@ -977,7 +977,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                     </p>
                     <button
                       onClick={() => setSection('profile')}
-                      className="mt-2 h-[32px] rounded-[8px] px-4 text-[13px] font-semibold transition hover:brightness-110"
+                      className="mt-2 h-[32px] rounded-xl px-4 text-[13px] font-semibold transition hover:brightness-110"
                       style={{ backgroundColor: 'var(--ig-secondary-background)' }}
                     >
                       View profile
@@ -1001,7 +1001,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                           <StickerBubble code={m.body} compact />
                         ) : (
                           <div
-                            className="max-w-[58%] rounded-[18px] px-3 py-[7.5px] text-[14px] leading-snug"
+                            className="max-w-[58%] rounded-2xl px-3.5 py-2 text-[14px] leading-snug"
                             style={{
                               backgroundColor: isUser ? '#4a5df9' : 'var(--ig-secondary-background)',
                               color: isUser ? '#ffffff' : 'var(--ig-primary-text)',
@@ -1036,7 +1036,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                     </div>
                   )}
                   <div
-                    className="flex h-[44px] items-center gap-3 rounded-[22px] border px-4"
+                    className="flex h-[44px] items-center gap-3 rounded-full border px-4"
                     style={{ borderColor: 'var(--ig-stroke)' }}
                   >
                     <button type="button" onClick={() => setDmPickerOpen((v) => !v)} className={`hover:opacity-100 ${dmPickerOpen ? 'text-[#708dff]' : 'opacity-85'}`} title="Emoji & Stiker">
@@ -1087,7 +1087,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                 </p>
                 <button
                   onClick={() => setDmThreadId(threads[0]?.id || null)}
-                  className="mt-1 h-[32px] rounded-[8px] px-4 text-[14px] font-semibold text-white transition hover:brightness-110"
+                  className="mt-1 h-[32px] rounded-xl px-4 text-[14px] font-semibold text-white transition hover:brightness-110"
                   style={{ backgroundColor: '#4a5df9' }}
                 >
                   Send message
@@ -1145,14 +1145,14 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
               <div className="grid grid-cols-2 gap-2.5">
                 <button
                   onClick={() => onOpenCommand('settings')}
-                  className="h-[44px] rounded-[8px] text-[14px] font-semibold transition hover:brightness-110"
+                  className="h-[44px] rounded-xl text-[14px] font-semibold transition hover:brightness-110"
                   style={{ backgroundColor: 'var(--ig-secondary-background)' }}
                 >
                   Edit profile
                 </button>
                 <button
                   onClick={() => setProfileTab('saved')}
-                  className="h-[44px] rounded-[8px] text-[14px] font-semibold transition hover:brightness-110"
+                  className="h-[44px] rounded-xl text-[14px] font-semibold transition hover:brightness-110"
                   style={{ backgroundColor: 'var(--ig-secondary-background)' }}
                 >
                   View archive
@@ -1199,12 +1199,12 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
               })}
             </div>
 
-            <div className="grid grid-cols-3 gap-[2px]">
+            <div className="grid grid-cols-3 gap-3">
               {profilePosts.map((p) => (
                 <button
                   key={p.id}
                   onClick={() => setDetailPostId(p.id)}
-                  className={`aspect-square overflow-hidden bg-gradient-to-br ${p.bg_gradient}`}
+                  className={`aspect-square overflow-hidden rounded-2xl bg-gradient-to-br ${p.bg_gradient}`}
                 >
                   {p.media_type === 'image' && p.media_urls[0] ? (
                     <img src={p.media_urls[0]} alt="" className="h-full w-full object-cover" />
@@ -1278,7 +1278,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
 
           <div
             onClick={(e) => e.stopPropagation()}
-            className="flex h-[88vh] w-full max-w-[1160px] overflow-hidden rounded-[6px] border shadow-2xl"
+            className="flex h-[88vh] w-full max-w-[1160px] overflow-hidden rounded-2xl border shadow-2xl"
             style={{ borderColor: 'var(--ig-separator)' }}
           >
             {/* Left Media Pane */}
@@ -1428,7 +1428,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`relative flex aspect-[9/16] max-h-[85vh] w-[360px] flex-col justify-between overflow-hidden rounded-xl border border-white/15 bg-gradient-to-br p-5 ${activeStory.bg_gradient}`}
+            className={`relative flex aspect-[9/16] max-h-[85vh] w-[360px] flex-col justify-between overflow-hidden rounded-2xl border border-white/15 bg-gradient-to-br p-5 ${activeStory.bg_gradient}`}
           >
             <div>
               <div className="h-0.5 w-full overflow-hidden rounded-full bg-white/25">
@@ -1475,7 +1475,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[80vh] w-full max-w-md flex-col overflow-hidden rounded-[20px] border shadow-2xl"
+            className="flex max-h-[80vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border shadow-2xl"
             style={{ backgroundColor: 'var(--ig-elevated-background)', borderColor: 'var(--ig-separator)' }}
           >
             <div className="flex items-center justify-between border-b px-5 py-3.5" style={{ borderColor: 'var(--ig-separator)' }}>

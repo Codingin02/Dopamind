@@ -55,7 +55,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ post, onClose, onShared,
           </button>
         </div>
         <div className="p-4 space-y-3">
-          <div className={`rounded-xl border p-3 text-xs ${isDark ? 'border-white/10 bg-black/40 text-zinc-300' : 'border-zinc-200 bg-zinc-50 text-zinc-700'}`}>
+          <div className={`rounded-2xl border p-3 text-xs ${isDark ? 'border-white/10 bg-black/40 text-zinc-300' : 'border-zinc-200 bg-zinc-50 text-zinc-700'}`}>
             <span className="font-semibold uppercase tracking-wide text-cyan-400">{post.app}</span>
             <p className="mt-1 line-clamp-2">{post.title || post.caption}</p>
           </div>

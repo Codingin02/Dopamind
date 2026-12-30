@@ -170,7 +170,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
               <button
                 key={item.id}
                 onClick={() => setTab(item.id as any)}
-                className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                className={`flex items-center gap-2 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
                   active
                     ? isDark
                       ? 'bg-white/12 text-cyan-300'
@@ -190,17 +190,17 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
           {tab === 'mcp' && (
             <div className="space-y-4">
               <div className="grid gap-3 md:grid-cols-3">
-                <div className={`rounded-xl border p-3.5 ${isDark ? 'border-white/10 bg-white/[0.03]' : 'border-zinc-200 bg-zinc-50'}`}>
+                <div className={`rounded-2xl border p-3.5 ${isDark ? 'border-white/10 bg-white/[0.03]' : 'border-zinc-200 bg-zinc-50'}`}>
                   <p className="text-[11px] uppercase tracking-wider text-zinc-400">Menunggu Antigravity</p>
                   <p className="mt-1 text-2xl font-bold text-cyan-400">{state.counts.pending_mcp}</p>
                   <p className="mt-0.5 text-[11px] text-zinc-500">event belum dianalisis</p>
                 </div>
-                <div className={`rounded-xl border p-3.5 ${isDark ? 'border-white/10 bg-white/[0.03]' : 'border-zinc-200 bg-zinc-50'}`}>
+                <div className={`rounded-2xl border p-3.5 ${isDark ? 'border-white/10 bg-white/[0.03]' : 'border-zinc-200 bg-zinc-50'}`}>
                   <p className="text-[11px] uppercase tracking-wider text-zinc-400">Terjadwal Acak</p>
                   <p className="mt-1 text-2xl font-bold text-amber-300">{state.counts.scheduled_total}</p>
                   <p className="mt-0.5 text-[11px] text-zinc-500">balasan sedang mengantre waktu</p>
                 </div>
-                <div className={`rounded-xl border p-3.5 ${isDark ? 'border-white/10 bg-white/[0.03]' : 'border-zinc-200 bg-zinc-50'}`}>
+                <div className={`rounded-2xl border p-3.5 ${isDark ? 'border-white/10 bg-white/[0.03]' : 'border-zinc-200 bg-zinc-50'}`}>
                   <p className="text-[11px] uppercase tracking-wider text-zinc-400">Heartbeat MCP</p>
                   <p className="mt-1 text-sm font-semibold text-emerald-300">
                     {state.last_mcp_heartbeat ? `Aktif ${timeAgo(state.last_mcp_heartbeat)}` : 'Belum dipanggil'}
@@ -210,7 +210,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
               </div>
 
               {/* Timing mode selector */}
-              <div className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3.5 ${isDark ? 'border-white/10 bg-white/[0.03]' : 'border-zinc-200 bg-zinc-50'}`}>
+              <div className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-3.5 ${isDark ? 'border-white/10 bg-white/[0.03]' : 'border-zinc-200 bg-zinc-50'}`}>
                 <div>
                   <p className="text-xs font-semibold flex items-center gap-1.5">
                     <Clock className="h-3.5 w-3.5 text-cyan-400" />
@@ -225,7 +225,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                     <button
                       key={m}
                       onClick={() => updateSettings({ timing_mode: m })}
-                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                      className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
                         state.timing_mode === m
                           ? 'bg-cyan-400 text-black'
                           : isDark
@@ -240,7 +240,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
               </div>
 
               {/* Quick prompt copier + Autonomous debate trigger */}
-              <div className={`rounded-xl border p-4 space-y-2.5 ${isDark ? 'border-cyan-500/25 bg-cyan-500/[0.04]' : 'border-cyan-600/25 bg-cyan-50'}`}>
+              <div className={`rounded-2xl border p-4 space-y-2.5 ${isDark ? 'border-cyan-500/25 bg-cyan-500/[0.04]' : 'border-cyan-600/25 bg-cyan-50'}`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-xs font-bold text-cyan-300">Pemicu Cepat Antigravity (via MCP)</p>
                   <div className="flex flex-wrap gap-1.5">
@@ -250,13 +250,13 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                           method: 'POST',
                           body: JSON.stringify({
                             app: 'tiktoxin',
-                            topic: 'Debat antar 4–5 warga: si malas vs si hustler vs si malas-tapi-jago, atau FOMO kripto vs risiko nyata',
+                            topic: 'Debat antar 4–5 warga lintas topik: karier, AI/gadget, FOMO belanja, relasi/batas diri, tidur & kebiasaan, belajar, hobi, keuangan, olahraga, atau makna hidup',
                           }),
                         });
                         await loadTab();
                         onRefreshAll();
                       }}
-                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/15 px-3 py-1 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/25"
+                      className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-3 py-1 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/25"
                     >
                       + Picu Obrolan Antar-Warga
                     </button>
@@ -266,7 +266,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                         setCopiedPrompt(true);
                         setTimeout(() => setCopiedPrompt(false), 1800);
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-400 px-3 py-1 text-[11px] font-bold text-black hover:bg-cyan-300"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-400 px-3 py-1 text-[11px] font-bold text-black hover:bg-cyan-300"
                     >
                       {copiedPrompt ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                       {copiedPrompt ? 'Disalin' : 'Salin Prompt'}
@@ -288,13 +288,13 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                   </button>
                 </div>
                 {queueData.mcp_pending.length === 0 ? (
-                  <p className="rounded-xl border border-dashed border-white/10 p-4 text-center text-xs text-zinc-500">
+                  <p className="rounded-2xl border border-dashed border-white/10 p-4 text-center text-xs text-zinc-500">
                     Tidak ada antrian menunggu. Saat kamu memposting atau mengirim chat baru, event akan masuk ke sini.
                   </p>
                 ) : (
                   <div className="space-y-2">
                     {queueData.mcp_pending.map((q) => (
-                      <div key={q.id} className={`rounded-xl border p-3 text-xs ${isDark ? 'border-white/10 bg-black/30' : 'border-zinc-200'}`}>
+                      <div key={q.id} className={`rounded-2xl border p-3 text-xs ${isDark ? 'border-white/10 bg-black/30' : 'border-zinc-200'}`}>
                         <div className="flex items-center justify-between">
                           <span className="font-semibold uppercase text-cyan-400">
                             {q.app} • {q.event_type}
@@ -320,7 +320,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                     <button
                       onClick={flushNow}
                       disabled={flushing}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-amber-400/20 px-2.5 py-1 text-[11px] font-semibold text-amber-300 hover:bg-amber-400/30"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400/20 px-2.5 py-1 text-[11px] font-semibold text-amber-300 hover:bg-amber-400/30"
                     >
                       <Zap className="h-3 w-3" /> Kirim Semua Sekarang
                     </button>
@@ -331,7 +331,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                 ) : (
                   <div className="space-y-1.5">
                     {queueData.scheduled_items.map((it) => (
-                      <div key={it.id} className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs ${isDark ? 'border-white/8 bg-white/[0.02]' : 'border-zinc-200'}`}>
+                      <div key={it.id} className={`flex items-center justify-between rounded-2xl border px-3 py-2 text-xs ${isDark ? 'border-white/8 bg-white/[0.02]' : 'border-zinc-200'}`}>
                         <div className="min-w-0">
                           <span className="font-semibold" style={{ color: it.persona?.accent_color || '#fff' }}>
                             {it.persona?.display_name || it.persona_id}
@@ -349,7 +349,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
               </div>
 
               {/* MCP Config snippet */}
-              <div className={`rounded-xl border p-3.5 ${isDark ? 'border-white/10 bg-black/40' : 'border-zinc-200 bg-zinc-50'}`}>
+              <div className={`rounded-2xl border p-3.5 ${isDark ? 'border-white/10 bg-black/40' : 'border-zinc-200 bg-zinc-50'}`}>
                 <div className="mb-2 flex items-center justify-between">
                   <p className="text-[11px] font-semibold text-zinc-400">Konfigurasi `mcp_config.json`</p>
                   <button
@@ -373,7 +373,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
             <div className="space-y-5">
               {/* Top KPI Strip */}
               <div className="grid gap-3 md:grid-cols-4">
-                <div className={`rounded-xl border p-4 ${isDark ? 'border-white/10 bg-white/[0.03]' : 'border-zinc-200 bg-zinc-50'}`}>
+                <div className={`rounded-2xl border p-4 ${isDark ? 'border-white/10 bg-white/[0.03]' : 'border-zinc-200 bg-zinc-50'}`}>
                   <p className="text-[11px] text-zinc-400">Rata-rata Panas Ego</p>
                   <div className="mt-1.5 flex items-center gap-2">
                     <span className="text-3xl font-black">{analytics.overview.avg_ego_heat}</span>
@@ -382,7 +382,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                     </span>
                   </div>
                 </div>
-                <div className={`rounded-xl border p-4 ${isDark ? 'border-white/10 bg-white/[0.03]' : 'border-zinc-200 bg-zinc-50'}`}>
+                <div className={`rounded-2xl border p-4 ${isDark ? 'border-white/10 bg-white/[0.03]' : 'border-zinc-200 bg-zinc-50'}`}>
                   <p className="text-[11px] text-zinc-400">Evaluasi Diri</p>
                   <div className="mt-1.5 flex items-baseline gap-2.5 text-sm font-bold">
                     <span className="text-emerald-400">{analytics.evaluation?.balance.right_count ?? 0} benar</span>
@@ -391,7 +391,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                   </div>
                   <p className="mt-0.5 text-[10px] text-zinc-500">reflektif vs bias ego</p>
                 </div>
-                <div className={`rounded-xl border p-4 ${isDark ? 'border-white/10 bg-white/[0.03]' : 'border-zinc-200 bg-zinc-50'}`}>
+                <div className={`rounded-2xl border p-4 ${isDark ? 'border-white/10 bg-white/[0.03]' : 'border-zinc-200 bg-zinc-50'}`}>
                   <p className="text-[11px] text-zinc-400">Total Kata & Kalimat</p>
                   <p className="mt-1.5 text-xl font-black">
                     {analytics.evaluation?.word_stats.total_words ?? 0} <span className="text-xs font-medium text-zinc-400">kata</span>
@@ -400,7 +400,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                     {analytics.evaluation?.word_stats.total_sentences ?? 0} kalimat • avg {analytics.evaluation?.word_stats.avg_words_per_entry ?? 0} kata/post
                   </p>
                 </div>
-                <div className={`rounded-xl border p-4 ${isDark ? 'border-white/10 bg-white/[0.03]' : 'border-zinc-200 bg-zinc-50'}`}>
+                <div className={`rounded-2xl border p-4 ${isDark ? 'border-white/10 bg-white/[0.03]' : 'border-zinc-200 bg-zinc-50'}`}>
                   <p className="text-[11px] text-zinc-400">Token Antigravity & Bridge</p>
                   <p className="mt-1.5 text-xl font-black text-cyan-400">
                     {(analytics.token_stats?.total_tokens ?? 0).toLocaleString('id-ID')}
@@ -428,7 +428,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                 const lineD = xy.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
                 const areaD = `${lineD} L ${xy[xy.length - 1].x.toFixed(1)} ${H - padY} L ${xy[0].x.toFixed(1)} ${H - padY} Z`;
                 return (
-                  <div className={`rounded-xl border p-4 space-y-2 ${isDark ? 'border-white/10 bg-white/[0.02]' : 'border-zinc-200'}`}>
+                  <div className={`rounded-2xl border p-4 space-y-2 ${isDark ? 'border-white/10 bg-white/[0.02]' : 'border-zinc-200'}`}>
                     <div className="flex items-center justify-between">
                       <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">Grafik Tren Panas Ego (0 = tenang, 100 = impulsif/pamer)</h3>
                       <span className="text-[10px] text-zinc-500">{pts.length} catatan</span>
@@ -465,20 +465,20 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
               {/* Kapan Aku Salah vs Kapan Aku Benar */}
               {analytics.evaluation && (
                 <div className="grid gap-4 md:grid-cols-2">
-                  <div className={`rounded-xl border p-4 space-y-2.5 ${isDark ? 'border-rose-500/25 bg-rose-500/[0.04]' : 'border-rose-200 bg-rose-50'}`}>
+                  <div className={`rounded-2xl border p-4 space-y-2.5 ${isDark ? 'border-rose-500/25 bg-rose-500/[0.04]' : 'border-rose-200 bg-rose-50'}`}>
                     <h3 className="text-xs font-bold uppercase tracking-wider text-rose-400">
                       Bagian yang Perlu Dikoreksi ({analytics.evaluation.balance.wrong_count})
                     </h3>
                     <div className="flex flex-wrap gap-1.5">
                       {analytics.evaluation.balance.wrong_reasons.map((r) => (
-                        <span key={r.pattern} className="rounded-md bg-rose-500/15 px-2 py-0.5 text-[10px] font-semibold text-rose-300">
+                        <span key={r.pattern} className="rounded-full bg-rose-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-rose-300">
                           {r.label} ({r.count})
                         </span>
                       ))}
                     </div>
                     <div className="space-y-1.5 text-xs">
                       {analytics.evaluation.balance.wrong_examples.map((ex, i) => (
-                        <div key={i} className="rounded-lg bg-black/25 p-2 text-zinc-300">
+                        <div key={i} className="rounded-xl bg-black/25 p-2.5 text-zinc-300">
                           <span className="text-[10px] font-semibold text-rose-300 uppercase">{ex.app} • {ex.domain_label} • Ego {ex.ego_heat}</span>
                           <p className="mt-0.5">{ex.text}</p>
                         </div>
@@ -489,20 +489,20 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                     </div>
                   </div>
 
-                  <div className={`rounded-xl border p-4 space-y-2.5 ${isDark ? 'border-emerald-500/25 bg-emerald-500/[0.04]' : 'border-emerald-200 bg-emerald-50'}`}>
+                  <div className={`rounded-2xl border p-4 space-y-2.5 ${isDark ? 'border-emerald-500/25 bg-emerald-500/[0.04]' : 'border-emerald-200 bg-emerald-50'}`}>
                     <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-400">
                       Bagian yang Sudah Benar / Membumi ({analytics.evaluation.balance.right_count})
                     </h3>
                     <div className="flex flex-wrap gap-1.5">
                       {analytics.evaluation.balance.right_reasons.map((r) => (
-                        <span key={r.pattern} className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                        <span key={r.pattern} className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-300">
                           {r.label} ({r.count})
                         </span>
                       ))}
                     </div>
                     <div className="space-y-1.5 text-xs">
                       {analytics.evaluation.balance.right_examples.map((ex, i) => (
-                        <div key={i} className="rounded-lg bg-black/25 p-2 text-zinc-300">
+                        <div key={i} className="rounded-xl bg-black/25 p-2.5 text-zinc-300">
                           <span className="text-[10px] font-semibold text-emerald-300 uppercase">{ex.app} • {ex.domain_label} • Ego {ex.ego_heat}</span>
                           <p className="mt-0.5">{ex.text}</p>
                         </div>
@@ -518,17 +518,17 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
               {/* Word & Sentence Statistics + 24-hour Impulse Histogram */}
               {analytics.evaluation && (
                 <div className="grid gap-4 md:grid-cols-2">
-                  <div className={`rounded-xl border p-4 space-y-3 ${isDark ? 'border-white/10 bg-white/[0.02]' : 'border-zinc-200'}`}>
+                  <div className={`rounded-2xl border p-4 space-y-3 ${isDark ? 'border-white/10 bg-white/[0.02]' : 'border-zinc-200'}`}>
                     <div className="flex items-center justify-between">
                       <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">Statistik Kata & Kalimat</h3>
                       <span className="text-[10px] text-zinc-500">{analytics.evaluation.word_stats.total_entries} tulisanmu</span>
                     </div>
                     <div className="grid grid-cols-2 gap-2 text-xs">
-                      <div className="rounded-lg bg-rose-500/10 px-3 py-2">
+                      <div className="rounded-xl bg-rose-500/10 px-3 py-2">
                         <span className="text-[10px] text-rose-300 block">Kata Ego / Flex</span>
                         <span className="text-lg font-black text-rose-200">{analytics.evaluation.word_stats.ego_word_count}</span>
                       </div>
-                      <div className="rounded-lg bg-emerald-500/10 px-3 py-2">
+                      <div className="rounded-xl bg-emerald-500/10 px-3 py-2">
                         <span className="text-[10px] text-emerald-300 block">Kata Refleksi / Tenang</span>
                         <span className="text-lg font-black text-emerald-200">{analytics.evaluation.word_stats.reflection_word_count}</span>
                       </div>
@@ -542,7 +542,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                     </div>
                   </div>
 
-                  <div className={`rounded-xl border p-4 space-y-3 ${isDark ? 'border-white/10 bg-white/[0.02]' : 'border-zinc-200'}`}>
+                  <div className={`rounded-2xl border p-4 space-y-3 ${isDark ? 'border-white/10 bg-white/[0.02]' : 'border-zinc-200'}`}>
                     <div className="flex items-center justify-between">
                       <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">Jam Aktif Menulis (00–23 WIB)</h3>
                       <span className="text-[10px] text-rose-300">merah = rawan impuls malam</span>
@@ -571,7 +571,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
 
               {/* Existing Domain & Persona Bars */}
               <div className="grid gap-4 md:grid-cols-2">
-                <div className={`rounded-xl border p-4 space-y-2.5 ${isDark ? 'border-white/10 bg-white/[0.02]' : 'border-zinc-200'}`}>
+                <div className={`rounded-2xl border p-4 space-y-2.5 ${isDark ? 'border-white/10 bg-white/[0.02]' : 'border-zinc-200'}`}>
                   <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">Panas Ego per Sektor</h3>
                   {analytics.by_domain.map((d) => (
                     <div key={d.domain} className="space-y-1">
@@ -592,7 +592,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                   ))}
                 </div>
 
-                <div className={`rounded-xl border p-4 space-y-2 ${isDark ? 'border-white/10 bg-white/[0.02]' : 'border-zinc-200'}`}>
+                <div className={`rounded-2xl border p-4 space-y-2 ${isDark ? 'border-white/10 bg-white/[0.02]' : 'border-zinc-200'}`}>
                   <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">Porsi Suara Persona</h3>
                   {analytics.persona_stats.slice(0, 10).map((ps) => {
                     const max = Math.max(1, ...analytics.persona_stats.map((x) => x.delivered_count));
@@ -617,7 +617,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
 
               {/* Token Ledger (Antigravity MCP & OmniRoute) */}
               {analytics.token_stats && (
-                <div className={`rounded-xl border p-4 space-y-2.5 ${isDark ? 'border-cyan-500/20 bg-cyan-500/[0.03]' : 'border-zinc-200'}`}>
+                <div className={`rounded-2xl border p-4 space-y-2.5 ${isDark ? 'border-cyan-500/20 bg-cyan-500/[0.03]' : 'border-zinc-200'}`}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-cyan-300">Pemakaian Token (Antigravity MCP & OmniRoute)</h3>
                     <span className="text-[10px] text-zinc-500">
@@ -629,7 +629,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                   ) : (
                     <div className="space-y-1 text-[11px]">
                       {analytics.token_stats.recent_logs.slice(0, 6).map((log) => (
-                        <div key={log.id} className="flex items-center justify-between rounded-lg bg-black/25 px-3 py-1.5">
+                        <div key={log.id} className="flex items-center justify-between rounded-xl bg-black/25 px-3 py-1.5">
                           <span className="truncate text-zinc-300">
                             <strong className="text-cyan-300">{log.source}</strong> • {log.tool_name} ({log.model_label})
                           </span>
@@ -646,7 +646,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
               <div className="space-y-2">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">Log Cermin Terbaru</h3>
                 {analytics.recent_telemetry.map((t) => (
-                  <div key={t.id} className={`rounded-xl border p-3 text-xs ${isDark ? 'border-white/8 bg-black/30' : 'border-zinc-200'}`}>
+                  <div key={t.id} className={`rounded-2xl border p-3 text-xs ${isDark ? 'border-white/8 bg-black/30' : 'border-zinc-200'}`}>
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold text-zinc-200">
                         {t.source_app.toUpperCase()} • {t.domain_label}
@@ -668,7 +668,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
           {tab === 'personas' && (
             <div className="grid gap-3 md:grid-cols-2">
               {personas.map((p) => (
-                <div key={p.id} className={`rounded-xl border p-3.5 space-y-2 ${isDark ? 'border-white/10 bg-white/[0.025]' : 'border-zinc-200'}`}>
+                <div key={p.id} className={`rounded-2xl border p-3.5 space-y-2 ${isDark ? 'border-white/10 bg-white/[0.025]' : 'border-zinc-200'}`}>
                   <div className="flex items-start gap-3">
                     <Avatar initials={p.initials} gradient={p.avatar_gradient} verified={Boolean(p.verified)} size="md" />
                     <div className="min-w-0 flex-1">
@@ -720,7 +720,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
               </div>
 
               {/* Optional autonomous LLM bridge (including OmniRoute!) */}
-              <div className={`rounded-xl border p-4 space-y-3 ${isDark ? 'border-white/10 bg-white/[0.02]' : 'border-zinc-200'}`}>
+              <div className={`rounded-2xl border p-4 space-y-3 ${isDark ? 'border-white/10 bg-white/[0.02]' : 'border-zinc-200'}`}>
                 <div className="flex items-start justify-between gap-4">
                   <div className="min-w-0">
                     <p className="text-xs font-bold">Bridge LLM Otonom & OmniRoute (Opsional — Nonaktif Default)</p>
@@ -748,7 +748,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                         model: nextP === 'omniroute' ? 'auto' : llmForm.model,
                       });
                     }}
-                    className="rounded-lg border border-white/15 bg-black/40 px-3 py-2 text-xs"
+                    className="rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-xs"
                   >
                     <option value="omniroute">OmniRoute (localhost:20128/v1)</option>
                     <option value="gemini">Google Gemini API</option>
@@ -759,20 +759,20 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                     value={llmForm.model}
                     onChange={(e) => setLlmForm({ ...llmForm, model: e.target.value })}
                     placeholder="Model (mis. auto / gemini-2.5-flash)"
-                    className="rounded-lg border border-white/15 bg-black/40 px-3 py-2 text-xs"
+                    className="rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-xs"
                   />
                   <input
                     value={llmForm.endpoint}
                     onChange={(e) => setLlmForm({ ...llmForm, endpoint: e.target.value })}
                     placeholder="http://127.0.0.1:20128/v1"
-                    className="rounded-lg border border-white/15 bg-black/40 px-3 py-2 text-xs"
+                    className="rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-xs"
                   />
                   <input
                     type="password"
                     value={llmForm.api_key}
                     onChange={(e) => setLlmForm({ ...llmForm, api_key: e.target.value })}
                     placeholder="API Key (opsional utk OmniRoute/Ollama)"
-                    className="rounded-lg border border-white/15 bg-black/40 px-3 py-2 text-xs"
+                    className="rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-xs"
                   />
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -782,7 +782,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                       await updateSettings({ llm_bridge: llmForm });
                       setSavingLlm(false);
                     }}
-                    className="rounded-lg bg-white/12 px-3.5 py-1.5 text-xs font-semibold hover:bg-white/20"
+                    className="rounded-xl bg-white/12 px-3.5 py-1.5 text-xs font-semibold hover:bg-white/20"
                   >
                     {savingLlm ? 'Menyimpan...' : 'Simpan Pengaturan Bridge'}
                   </button>
@@ -802,13 +802,13 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                         setTestingBridge(false);
                       }
                     }}
-                    className="rounded-lg border border-cyan-500/35 bg-cyan-500/10 px-3.5 py-1.5 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/20"
+                    className="rounded-xl border border-cyan-500/35 bg-cyan-500/10 px-3.5 py-1.5 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/20"
                   >
                     {testingBridge ? 'Menguji...' : 'Tes Koneksi OmniRoute / Bridge'}
                   </button>
                 </div>
                 {bridgeTestResult && (
-                  <div className={`rounded-lg border px-3 py-2 text-[11px] ${bridgeTestResult.ok ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300' : 'border-amber-500/30 bg-amber-500/10 text-amber-200'}`}>
+                  <div className={`rounded-xl border px-3 py-2 text-[11px] ${bridgeTestResult.ok ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300' : 'border-amber-500/30 bg-amber-500/10 text-amber-200'}`}>
                     {bridgeTestResult.ok
                       ? `Terhubung (${bridgeTestResult.latency_ms}ms) ke ${bridgeTestResult.endpoint}${bridgeTestResult.models?.length ? ` • Models: ${bridgeTestResult.models.slice(0, 4).join(', ')}` : ''}`
                       : `Belum terhubung ke ${bridgeTestResult.endpoint || 'endpoint'}: ${bridgeTestResult.error || 'pastikan OmniRoute sedang berjalan di port 20128.'}`}

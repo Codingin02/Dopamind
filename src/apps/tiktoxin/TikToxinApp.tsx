@@ -362,7 +362,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
           {!isCollapsed && (
             <button
               onClick={() => setCollapsed(true)}
-              className="rounded-md p-1 text-white/55 hover:bg-white/10 hover:text-white"
+              className="rounded-xl p-1 text-white/55 hover:bg-white/10 hover:text-white"
               title="Ciutkan sidebar"
             >
               <PanelLeftClose className="h-[18px] w-[18px]" />
@@ -372,7 +372,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
         {isCollapsed && section !== 'messages' && (
           <button
             onClick={() => setCollapsed(false)}
-            className="mx-auto mb-3 rounded-md p-1.5 text-white/55 hover:bg-white/10 hover:text-white"
+            className="mx-auto mb-3 rounded-xl p-1.5 text-white/55 hover:bg-white/10 hover:text-white"
             title="Perluas sidebar"
           >
             <PanelLeftOpen className="h-[18px] w-[18px]" />
@@ -426,7 +426,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
               <button
                 key={item.id}
                 onClick={() => (item.action ? item.action() : setSection(item.id as Section))}
-                className={`flex h-[40px] w-full items-center ${isCollapsed ? 'justify-center px-0' : 'gap-3 px-2.5'} rounded-lg text-[15px] font-semibold transition ${
+                className={`flex h-[40px] w-full items-center ${isCollapsed ? 'justify-center px-0' : 'gap-3 px-2.5'} rounded-xl text-[15px] font-semibold transition ${
                   active
                     ? 'bg-white/[0.08] text-[#fe2c55]'
                     : 'text-white/92 hover:bg-white/[0.06]'
@@ -454,36 +454,36 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
           <div className="relative">
             <button
               onClick={() => setMoreMenuOpen((v) => !v)}
-              className={`flex h-[40px] w-full items-center ${isCollapsed ? 'justify-center px-0' : 'gap-3 px-2.5'} rounded-lg text-[15px] font-semibold text-white/92 transition hover:bg-white/[0.06]`}
+              className={`flex h-[40px] w-full items-center ${isCollapsed ? 'justify-center px-0' : 'gap-3 px-2.5'} rounded-xl text-[15px] font-semibold text-white/92 transition hover:bg-white/[0.06]`}
               title="More"
             >
               <MoreHorizontal className="h-[21px] w-[21px] shrink-0" />
               {!isCollapsed && <span>More</span>}
             </button>
             {moreMenuOpen && (
-              <div className="absolute bottom-11 left-0 z-40 w-[216px] rounded-xl border border-white/12 bg-[#1f1f23] p-1.5 shadow-2xl">
+              <div className="absolute bottom-11 left-0 z-40 w-[216px] rounded-2xl border border-white/12 bg-[#1f1f23] p-1.5 shadow-2xl">
                 <button
                   onClick={() => { setMoreMenuOpen(false); onSwitchApp('miragram'); }}
-                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium hover:bg-white/10"
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium hover:bg-white/10"
                 >
                   <Camera className="h-4 w-4 text-zinc-300" /> Buka Miragram
                 </button>
                 <button
                   onClick={() => { setMoreMenuOpen(false); onSwitchApp('chatarsis'); }}
-                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium hover:bg-white/10"
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium hover:bg-white/10"
                 >
                   <Send className="h-4 w-4 text-emerald-400" /> Buka Chatarsis
                 </button>
                 <button
                   onClick={() => { setMoreMenuOpen(false); onOpenCommand('mcp'); }}
-                  className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-[13px] font-medium hover:bg-white/10"
+                  className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-[13px] font-medium hover:bg-white/10"
                 >
                   <span className="flex items-center gap-2.5"><Cpu className="h-4 w-4 text-[#25f4ee]" /> Antrian MCP</span>
                   <span className="text-[11px] font-bold text-[#25f4ee]">{state.counts.pending_mcp}</span>
                 </button>
                 <button
                   onClick={() => { setMoreMenuOpen(false); onOpenCommand('telemetry'); }}
-                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium hover:bg-white/10"
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium hover:bg-white/10"
                 >
                   <SlidersHorizontal className="h-4 w-4 text-zinc-300" /> Cermin Ego
                 </button>
@@ -503,7 +503,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                   <button
                     key={p.id}
                     onClick={() => onSwitchApp('chatarsis')}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition hover:bg-white/[0.06]"
+                    className="flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition hover:bg-white/[0.06]"
                   >
                     <Avatar
                       initials={p.initials}
@@ -560,7 +560,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
           {currentPost ? (
             <div
               onDoubleClick={() => interact(currentPost, 'like')}
-              className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-[16px] bg-[#161413]"
+              className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl bg-[#161413]"
             >
               {/* Soft blurred ambient backdrop across left/right wings just like real TikTok theater */}
               <div className="pointer-events-none absolute inset-0 overflow-hidden">
@@ -682,7 +682,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                               [currentPost.id]: !prev[currentPost.id],
                             }))
                           }
-                          className={`rounded-md px-3 py-1 text-[12px] font-bold transition ${
+                          className={`rounded-xl px-3 py-1 text-[12px] font-bold transition ${
                             followedSet[currentPost.id]
                               ? 'bg-white/20 text-white'
                               : 'bg-[#fe2c55] text-white hover:bg-[#ef2950]'
@@ -860,17 +860,17 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                     </button>
 
                     {playerMenuOpen && (
-                      <div className="absolute right-0 bottom-10 z-30 w-48 rounded-xl border border-white/12 bg-[#1f1f23] p-1.5 text-xs shadow-2xl">
+                      <div className="absolute right-0 bottom-10 z-30 w-48 rounded-2xl border border-white/12 bg-[#1f1f23] p-1.5 text-xs shadow-2xl">
                         <button
                           onClick={() => { interact(currentPost, 'repost'); setPlayerMenuOpen(false); }}
-                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-white/10"
+                          className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 hover:bg-white/10"
                         >
                           <Repeat2 className={`h-3.5 w-3.5 ${currentPost.user_reposted ? 'text-emerald-400' : ''}`} />
                           {currentPost.user_reposted ? 'Batal Repost' : 'Repost'}
                         </button>
                         <button
                           onClick={() => { setShowEgoNote((v) => !v); setCommentOpen(true); setPlayerMenuOpen(false); }}
-                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-white/10"
+                          className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 hover:bg-white/10"
                         >
                           <Eye className="h-3.5 w-3.5 text-[#25f4ee]" />
                           Cek Sinyal Ego ({currentPost.ego_heat})
@@ -878,7 +878,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                         {currentPost.author_type === 'user' && (
                           <button
                             onClick={() => { deletePost(currentPost.id); setPlayerMenuOpen(false); }}
-                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-rose-400 hover:bg-rose-500/15"
+                            className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-rose-400 hover:bg-rose-500/15"
                           >
                             <Trash2 className="h-3.5 w-3.5" /> Hapus Unggahan
                           </button>
@@ -890,11 +890,11 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
               </div>
             </div>
           ) : (
-            <div className="flex flex-1 flex-col items-center justify-center rounded-[16px] bg-[#121212] text-center space-y-3">
+            <div className="flex flex-1 flex-col items-center justify-center rounded-2xl bg-[#121212] text-center space-y-3">
               <p className="text-base font-bold">Belum ada konten.</p>
               <button
                 onClick={() => onOpenUpload('tiktoxin')}
-                className="rounded-lg bg-[#fe2c55] px-4 py-2 text-xs font-bold text-white"
+                className="rounded-xl bg-[#fe2c55] px-4 py-2 text-xs font-bold text-white"
               >
                 Upload
               </button>
@@ -903,7 +903,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
 
           {/* Open Right Split Comment Drawer — Exact 368px inset dark card! */}
           {commentOpen && currentPost && (
-            <aside className="flex w-[368px] shrink-0 flex-col overflow-hidden rounded-[16px] border border-white/[0.12] bg-[#121212]">
+            <aside className="flex w-[368px] shrink-0 flex-col overflow-hidden rounded-2xl border border-white/[0.12] bg-[#121212]">
               {/* Header */}
               <div className="flex items-center justify-between px-4 py-3.5">
                 <div className="flex items-baseline gap-2">
@@ -938,7 +938,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
               {state.spoiler_tags && showEgoNote && currentPost.psych_pattern_labels.length > 0 && (
                 <div className="flex flex-wrap gap-1.5 border-b border-white/[0.08] px-4 py-2">
                   {currentPost.psych_pattern_labels.map((lbl) => (
-                    <span key={lbl} className="rounded-md bg-white/[0.07] px-2 py-0.5 text-[10px] text-white/75">
+                    <span key={lbl} className="rounded-xl bg-white/[0.07] px-2 py-0.5 text-[10px] text-white/75">
                       {lbl}
                     </span>
                   ))}
@@ -948,14 +948,14 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
               {state.spoiler_tags && currentPost.mcp_status === 'pending' && (
                 <button
                   onClick={() => onOpenCommand('mcp')}
-                  className="mx-4 mt-3 rounded-lg border border-white/10 bg-white/[0.05] px-3 py-2 text-left text-[11px] text-[#25f4ee] hover:bg-white/[0.08]"
+                  className="mx-4 mt-3 rounded-xl border border-white/10 bg-white/[0.05] px-3 py-2 text-left text-[11px] text-[#25f4ee] hover:bg-white/[0.08]"
                 >
                   Menunggu balasan via MCP →
                 </button>
               )}
 
               {state.spoiler_tags && currentPost.scheduled_count > 0 && currentPost.next_delivery_at && (
-                <div className="mx-4 mt-2 rounded-lg bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-200">
+                <div className="mx-4 mt-2 rounded-xl bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-200">
                   {currentPost.scheduled_count} reaksi masuk {countdownLabel(currentPost.next_delivery_at)}
                 </div>
               )}
@@ -1018,7 +1018,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                     size="xs"
                     className="!h-8 !w-8 !text-[10px]"
                   />
-                  <div className="relative flex h-[42px] flex-1 items-center gap-1 rounded-xl bg-white/[0.08] px-3">
+                  <div className="relative flex h-[42px] flex-1 items-center gap-1 rounded-full bg-white/[0.08] px-4">
                     <input
                       value={commentText}
                       onChange={(e) => setCommentText(e.target.value)}
@@ -1057,7 +1057,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
 
           {/* TikTok Tako Contextual Assistant Drawer */}
           {takoOpen && currentPost && (
-            <aside className="flex w-[368px] shrink-0 flex-col overflow-hidden rounded-[16px] border border-white/[0.12] bg-[#121212]">
+            <aside className="flex w-[368px] shrink-0 flex-col overflow-hidden rounded-2xl border border-white/[0.12] bg-[#121212]">
               <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3.5">
                 <div className="flex items-center gap-2">
                   <TakoIcon active />
@@ -1077,7 +1077,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
               <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
                 <p className="text-[12px] text-white/55">Saran cepat untuk video ini:</p>
                 <div className="flex flex-wrap gap-2">
-                  {['Jelaskan konteks video ini', 'Apa sudut pandang objektifnya?', 'kripto', 'olahraga'].map((prompt) => (
+                  {['Jelaskan konteks video ini', 'Apa sudut pandang objektifnya?', 'kripto', 'teknologi', 'relasi', 'kebiasaan'].map((prompt) => (
                     <button
                       key={prompt}
                       onClick={() => askTako(prompt)}
@@ -1109,7 +1109,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                                 const idx = filteredPosts.findIndex((x) => x.id === pid);
                                 if (idx >= 0) setActiveIndex(idx);
                               }}
-                              className={`overflow-hidden rounded-xl border border-white/10 bg-gradient-to-br p-2.5 text-left ${found.bg_gradient}`}
+                              className={`overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-br p-2.5 text-left ${found.bg_gradient}`}
                             >
                               <p className="line-clamp-2 text-[11px] font-bold text-white">{found.title || found.caption}</p>
                               <p className="mt-1 text-[10px] text-white/60">{found.views_count} views</p>
@@ -1156,15 +1156,23 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
               { id: 'all', label: 'All' },
               { id: 'finance_crypto', label: 'Kripto' },
               { id: 'stocks_trading', label: 'Saham & Trading' },
-              { id: 'sports_athletics', label: 'Sports' },
-              { id: 'career_achievement', label: 'Career' },
+              { id: 'sports_athletics', label: 'Olahraga' },
+              { id: 'career_achievement', label: 'Karier & Bisnis' },
+              { id: 'tech_ai', label: 'Teknologi & AI' },
+              { id: 'lifestyle_spending', label: 'Gaya Hidup' },
+              { id: 'health_habits', label: 'Kesehatan' },
+              { id: 'learning_growth', label: 'Belajar' },
+              { id: 'creative_hobby', label: 'Hobi & Kreatif' },
+              { id: 'relationship', label: 'Relasi' },
+              { id: 'family_social', label: 'Keluarga' },
               { id: 'emotion_vent', label: 'Emosi' },
-              { id: 'daily_life', label: 'Daily Life' },
+              { id: 'life_meaning', label: 'Makna Hidup' },
+              { id: 'daily_life', label: 'Keseharian' },
             ].map((d) => (
               <button
                 key={d.id}
                 onClick={() => setDomainFilter(d.id)}
-                className={`rounded-lg px-3.5 py-1.5 text-[13px] font-semibold transition ${
+                className={`rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition ${
                   domainFilter === d.id ? 'bg-white text-black' : 'bg-white/[0.1] text-white/90 hover:bg-white/[0.16]'
                 }`}
               >
@@ -1182,7 +1190,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                 }}
                 className="group space-y-2 text-left"
               >
-                <div className="relative aspect-[3/4] overflow-hidden rounded-[8px] bg-[#161618]">
+                <div className="relative aspect-[3/4] overflow-hidden rounded-2xl bg-[#161618]">
                   {p.media_type === 'video' && p.media_urls[0] ? (
                     <video src={p.media_urls[0]} muted className="h-full w-full object-cover transition group-hover:scale-105" />
                   ) : p.media_type === 'image' && p.media_urls[0] ? (
@@ -1221,7 +1229,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                   <button
                     key={t.id}
                     onClick={() => setDmThreadId(t.id)}
-                    className={`flex h-[64px] w-full items-center gap-3 rounded-[8px] px-3 text-left transition ${
+                    className={`flex h-[64px] w-full items-center gap-3 rounded-xl px-3 text-left transition ${
                       active ? 'bg-white/[0.09]' : 'hover:bg-white/[0.05]'
                     }`}
                   >
@@ -1275,7 +1283,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                           <StickerBubble code={m.body} compact />
                         ) : (
                           <div
-                            className={`max-w-[58%] rounded-[10px] px-3 py-2 text-[14px] leading-snug ${
+                            className={`max-w-[58%] rounded-2xl px-3.5 py-2 text-[14px] leading-snug ${
                               isUser ? 'bg-[#14a2f9] text-white' : 'bg-[#1f1f23] text-white'
                             }`}
                           >
@@ -1283,10 +1291,10 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                               <p className="mb-0.5 text-[11px] font-semibold text-white/60">{m.persona.display_name}</p>
                             )}
                             {m.media_url && m.media_type === 'image' && (
-                              <img src={m.media_url} alt="" className="mb-1.5 max-h-[260px] max-w-full rounded-lg object-contain" />
+                              <img src={m.media_url} alt="" className="mb-1.5 max-h-[260px] max-w-full rounded-xl object-contain" />
                             )}
                             {m.media_url && m.media_type === 'video' && (
-                              <video src={m.media_url} controls className="mb-1.5 max-h-[260px] max-w-full rounded-lg" />
+                              <video src={m.media_url} controls className="mb-1.5 max-h-[260px] max-w-full rounded-xl" />
                             )}
                             <p className="whitespace-pre-wrap">{m.body}</p>
                           </div>
@@ -1315,7 +1323,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                       />
                     </div>
                   )}
-                  <div className="flex h-[38px] items-center gap-2 rounded-[8px] bg-[#1f1f1f] px-3">
+                  <div className="flex h-[42px] items-center gap-2 rounded-full bg-[#1f1f1f] px-4">
                     <input
                       value={dmDraft}
                       onChange={(e) => setDmDraft(e.target.value)}
@@ -1359,7 +1367,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
           <div className="mx-auto max-w-2xl space-y-3">
             <h2 className="text-xl font-bold mb-4">Activity</h2>
             {notifications.map((n) => (
-              <div key={n.id} className="flex items-center justify-between rounded-xl bg-white/[0.04] px-4 py-3">
+              <div key={n.id} className="flex items-center justify-between rounded-2xl bg-white/[0.04] px-4 py-3">
                 <div className="flex items-center gap-3 min-w-0">
                   <Avatar initials={n.persona?.initials || 'DM'} gradient={n.persona?.avatar_gradient} size="sm" />
                   <div className="min-w-0">
@@ -1368,7 +1376,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                   </div>
                 </div>
                 {n.app === 'chatarsis' && (
-                  <button onClick={() => onSwitchApp('chatarsis')} className="rounded-md bg-[#fe2c55] px-3 py-1 text-xs font-bold">
+                  <button onClick={() => onSwitchApp('chatarsis')} className="rounded-xl bg-[#fe2c55] px-3 py-1 text-xs font-bold">
                     Open
                   </button>
                 )}
@@ -1402,13 +1410,13 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                 <div className="flex items-center gap-2.5 pt-1">
                   <button
                     onClick={() => onOpenCommand('settings')}
-                    className="h-[40px] rounded-lg bg-white/[0.1] px-5 text-[14px] font-semibold hover:bg-white/[0.16]"
+                    className="h-[40px] rounded-xl bg-white/[0.1] px-5 text-[14px] font-semibold hover:bg-white/[0.16]"
                   >
                     Edit profile
                   </button>
                   <button
                     onClick={() => onOpenUpload('tiktoxin')}
-                    className="h-[40px] rounded-lg bg-white/[0.1] px-5 text-[14px] font-semibold hover:bg-white/[0.16]"
+                    className="h-[40px] rounded-xl bg-white/[0.1] px-5 text-[14px] font-semibold hover:bg-white/[0.16]"
                   >
                     Upload video
                   </button>
@@ -1461,7 +1469,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                       if (idx >= 0) setActiveIndex(idx);
                       setSection('foryou');
                     }}
-                    className="relative aspect-[3/4] overflow-hidden rounded-[8px] bg-[#161618]"
+                    className="relative aspect-[3/4] overflow-hidden rounded-2xl bg-[#161618]"
                   >
                     {p.media_type === 'video' && p.media_urls[0] ? (
                       <video src={p.media_urls[0]} muted className="h-full w-full object-cover" />

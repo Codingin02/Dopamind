@@ -46,7 +46,7 @@ server.resource('personas-guide', 'dopamind://guide/personas', async () => {
     '',
     buildCanonPromptBlock(),
     '',
-    '## Daftar 14 Akun Manusia Aktif (JANGAN PERNAH menampilkan archetype internal di balasan)',
+    `## Daftar ${personas.length} Akun Manusia Aktif (JANGAN PERNAH menampilkan archetype internal di balasan)`,
     ...personas.map(
       (p) =>
         `### ${p.display_name} (@${p.handle}) — id: \`${p.id}\`\n- Peran tersembunyi: ${p.role_summary}\n- Gaya Bicara: ${p.voice_guide}\n- Jendela Delay Realistis: ${p.min_delay_sec}–${p.max_delay_sec} detik\n`
@@ -71,7 +71,8 @@ server.prompt(
             'Panggil dopamind_get_pending_events dan dopamind_get_user_patterns terlebih dahulu. ' +
             'Untuk setiap event yang menunggu, baca isi asli, histori thread, dan persona aktif. ' +
             'Tulis balasan Bahasa Indonesia yang benar-benar cerdas, tajam, natural, tidak template, ' +
-            'dan proporsional (boleh campur komentar bijak, sarkas, menghujat ego secara konstruktif, sendu, datar/seen_ignore, hangat wajar, dan nasihat risiko jika finansial/olahraga). ' +
+            'dan proporsional di berbagai topik hidup (keuangan/saham/kripto, olahraga, karier, teknologi/AI, gaya hidup & belanja, kesehatan & tidur, belajar, hobi/kreatif, relasi, keluarga, people pleasing, quarter-life, dan refleksi hidup) — ' +
+            'campur komentar bijak, FOMO, malas, hustler, sarkas, blak-blakan, sendu, datar/seen_ignore, hangat wajar, dan nasihat praktis. ' +
             'Kirim lewat dopamind_submit_reaction_batch atau dopamind_send_chat_reply dengan jadwal pengiriman acak bertahap.',
         },
       },

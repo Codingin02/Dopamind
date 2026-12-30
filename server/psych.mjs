@@ -33,6 +33,66 @@ const DOMAIN_RULES = [
       'omset', 'omzet', 'gaji', 'bonus', 'promosi', 'client', 'klien', 'project', 'startup',
       'bisnis', 'business', 'deal', 'closing', 'revenue', 'sales', 'sukses', 'pencapaian',
       'target', 'milestone', 'lulus', 'award', 'menang lomba', 'freelance', 'founder', 'ceo',
+      'resign', 'kerjaan', 'kantor', 'bos', 'atasan', 'lembur', 'interview', 'karir', 'karier',
+    ],
+  },
+  {
+    domain: 'tech_ai',
+    keywords: [
+      'ai', 'chatgpt', 'gemini', 'claude', 'coding', 'ngoding', 'developer', 'programmer',
+      'laptop', 'macbook', 'iphone', 'gadget', 'hp baru', 'aplikasi', 'software', 'framework',
+      'tool', 'tools', 'langganan', 'saas', 'setup', 'monitor', 'gpu', 'teknologi', 'tech',
+      'startup tech', 'otomasi', 'prompt', 'update baru', 'rilis',
+    ],
+  },
+  {
+    domain: 'lifestyle_spending',
+    keywords: [
+      'checkout', 'belanja', 'self reward', 'self-reward', 'healing', 'liburan', 'staycation',
+      'kafe', 'ngopi', 'nongkrong', 'outfit', 'branded', 'sepatu baru', 'tas', 'mobil', 'motor',
+      'cicilan', 'paylater', 'gaya hidup', 'konsumtif', 'hedon', 'viral', 'cafe', 'tiket konser',
+      'hotel', 'mewah', 'luxury', 'wishlist', 'flash sale', 'diskon',
+    ],
+  },
+  {
+    domain: 'health_habits',
+    keywords: [
+      'tidur', 'begadang', 'insomnia', 'kopi', 'kafein', 'diet', 'puasa', 'makan', 'sehat',
+      'sakit', 'lelah fisik', 'pegel', 'dokter', 'checkup', 'kebiasaan', 'habit', 'rutinitas',
+      'bangun pagi', 'skincare', 'air putih', 'overtraining', 'cedera', 'dopamin', 'detoks',
+      'scroll', 'rebahan', 'mager', 'prokrastinasi', 'nunda', 'jurnal',
+    ],
+  },
+  {
+    domain: 'learning_growth',
+    keywords: [
+      'belajar', 'buku', 'baca', 'kelas', 'kursus', 'course', 'sertifikat', 'kuliah', 'skripsi',
+      'kampus', 'ujian', 'nilai', 'ipk', 'beasiswa', 'seminar', 'webinar', 'skill', 'mentor',
+      'produktivitas', 'produktif', 'fokus', 'catatan', 'resume', 'bahasa inggris', 'podcast',
+    ],
+  },
+  {
+    domain: 'creative_hobby',
+    keywords: [
+      'foto', 'fotografi', 'kamera', 'desain', 'design', 'musik', 'gitar', 'nyanyi', 'video',
+      'editing', 'konten', 'youtube', 'podcast', 'game', 'gaming', 'rank', 'mlbb', 'valorant',
+      'menulis', 'nulis', 'gambar', 'ilustrasi', 'karya', 'hobi', 'koleksi', 'travel', 'film',
+    ],
+  },
+  {
+    domain: 'family_social',
+    keywords: [
+      'keluarga', 'ortu', 'orang tua', 'ibu', 'ayah', 'bapak', 'mama', 'papa', 'kakak', 'adik',
+      'saudara', 'mertua', 'lebaran', 'ekspektasi', 'tetangga', 'tongkrongan', 'circle',
+      'teman lama', 'reuni', 'bandingkan', 'dibandingin', 'gengsi', 'sungkan', 'gak enakan',
+    ],
+  },
+  {
+    domain: 'life_meaning',
+    keywords: [
+      'arah hidup', 'tujuan hidup', 'makna', 'quarter life', 'umur', 'timeline', 'terlambat',
+      'ketinggalan', 'sukses cepat', 'filsafat', 'stoic', 'bodo amat', 'tenang', 'cukup',
+      'prioritas', 'waktu', 'menyesal', 'pilihan hidup', 'pindah kota', 'sendirian', 'dewasa',
     ],
   },
   {
@@ -83,7 +143,22 @@ const PATTERN_RULES = [
   {
     pattern: 'self_justification',
     weight: 14,
-    re: /\b(wajar lah|pantas aja|soalnya gue kerja keras|kalian gak tau perjuanganku|mereka cuma iri|haters|sirik|pada baper|salah sendiri)\b/i,
+    re: /\b(wajar lah|pantas aja|soalnya gue kerja keras|kalian gak tau perjuanganku|mereka cuma iri|haters|sirik|pada baper|salah sendiri|besok aja|besok senin|butuh istirahat juga)\b/i,
+  },
+  {
+    pattern: 'fomo_chasing',
+    weight: 22,
+    re: /\b(fomo|takut ketinggalan|tertinggal|semua orang udah|lagi viral|lagi hype|wajib coba|kali ini beda|ikut-ikutan|checkout sekarang|flash sale|buru-buru beli|langganan lagi|all-in|all in)\b/i,
+  },
+  {
+    pattern: 'people_pleasing',
+    weight: 16,
+    re: /\b(gak enakan|nggak enakan|sungkan|takut dijauhi|takut dibilang egois|gak bisa nolak|susah nolak|yaudah gapapa|ngikut aja|takut ngecewain|takut tersinggung)\b/i,
+  },
+  {
+    pattern: 'comparison_envy',
+    weight: 18,
+    re: /\b(seumuranku udah|ketinggalan jauh|hidupku lambat|iri banget|iri sih|kenapa dia bisa|kok aku gini-gini|bandingin diri|kalah start|kalah jauh)\b/i,
   },
   {
     pattern: 'genuine_reflection',
@@ -189,10 +264,30 @@ export function planReactionCast({ domain, patterns, ego_heat, app }) {
     candidates.add('skeptic');
     candidates.add('blunt');
     candidates.add('stoic');
+    candidates.add('chill_comedian');
   }
   if (patterns.includes('humblebrag') || patterns.includes('dopamine_bait')) {
     candidates.add('skeptic');
     candidates.add('realist');
+    candidates.add('quiet_reader');
+  }
+  if (patterns.includes('fomo_chasing')) {
+    candidates.add('fomo_gambler');
+    candidates.add('trend_chaser');
+    candidates.add('advisor');
+    candidates.add('cold_strategist');
+  }
+  if (patterns.includes('people_pleasing') || domain === 'family_social') {
+    candidates.add('people_pleaser');
+    candidates.add('idealist_thinker');
+    candidates.add('blunt');
+    candidates.add('psych_nerd');
+  }
+  if (patterns.includes('comparison_envy') || domain === 'life_meaning') {
+    candidates.add('idealist_thinker');
+    candidates.add('wise_elder');
+    candidates.add('overthinker');
+    candidates.add('stoic');
   }
   if (patterns.includes('sadfishing') || patterns.includes('vulnerability') || domain === 'emotion_vent') {
     candidates.add('empath');
@@ -203,14 +298,31 @@ export function planReactionCast({ domain, patterns, ego_heat, app }) {
     candidates.add('supporter');
     candidates.add('stoic');
     candidates.add('empath');
+    candidates.add('idealist_thinker');
   }
   if (['finance_crypto', 'stocks_trading', 'sports_athletics', 'career_achievement'].includes(domain)) {
     candidates.add('advisor');
     candidates.add('stoic');
+    candidates.add('over_hustler');
+  }
+  if (['tech_ai', 'lifestyle_spending', 'learning_growth', 'creative_hobby'].includes(domain)) {
+    candidates.add('trend_chaser');
+    candidates.add('lazy_genius');
+    candidates.add('rookie_honest');
+    candidates.add('cold_strategist');
+    candidates.add('chill_comedian');
+  }
+  if (domain === 'health_habits') {
+    candidates.add('gymbro');
+    candidates.add('lazy_mager');
+    candidates.add('over_hustler');
+    candidates.add('wise_elder');
+    candidates.add('supporter');
   }
   if (app === 'chatarsis') {
     candidates.add('stoic');
     candidates.add('advisor');
+    candidates.add('idealist_thinker');
   }
 
   const list = [...candidates];
@@ -263,8 +375,15 @@ export function domainLabel(domain) {
     stocks_trading: 'Saham & Trading',
     sports_athletics: 'Olahraga',
     career_achievement: 'Karier & Bisnis',
+    tech_ai: 'Teknologi & AI',
+    lifestyle_spending: 'Gaya Hidup & Belanja',
+    health_habits: 'Kesehatan & Kebiasaan',
+    learning_growth: 'Belajar & Diri',
+    creative_hobby: 'Hobi & Kreatif',
     emotion_vent: 'Luapan Emosi',
     relationship: 'Relasi',
+    family_social: 'Keluarga & Sosial',
+    life_meaning: 'Makna & Arah Hidup',
     daily_life: 'Keseharian',
     general: 'Umum',
   };
@@ -279,6 +398,9 @@ export function patternLabel(pattern) {
     dopamine_bait: 'Pancing Validasi',
     numeric_flex: 'Flex Angka',
     self_justification: 'Pembelaan Diri',
+    fomo_chasing: 'FOMO / Ikut Tren',
+    people_pleasing: 'Gak Enakan (People Pleasing)',
+    comparison_envy: 'Bandingkan Diri / Iri',
     genuine_reflection: 'Refleksi Jujur',
     vulnerability: 'Rentan / Terbuka',
     late_night_impulse: 'Impuls Larut Malam',
@@ -303,17 +425,21 @@ const EGO_WORDS = new Set([
   'gampang', 'mudah', 'ez', 'jenius', 'paling', 'jago', 'level', 'profit', 'cuan', 'menang',
   'juara', 'rekor', 'altcoin', 'kripto', 'crypto', 'saham', 'porto', 'portofolio', 'pamer',
   'iseng', 'seberapa', 'hebat', 'sombong', 'unggul', 'lancar', 'dewa', 'mudahnya',
+  'fomo', 'viral', 'trending', 'hype', 'upgrade', 'branded', 'healing', 'tertinggal',
+  'ketinggalan', 'gengsi', 'validasi', 'flex', 'hustle', 'checkout', 'all-in',
 ]);
 
 const REFLECTION_WORDS = new Set([
   'belajar', 'sadar', 'tenang', 'evaluasi', 'refleksi', 'jujur', 'maaf', 'salah', 'syukur',
   'alhamdulillah', 'istirahat', 'rem', 'ego', 'takut', 'ragu', 'proses', 'sabar', 'disiplin',
   'batas', 'risiko', 'kendali', 'introspeksi', 'terima', 'kasih', 'niat', 'capek',
+  'cukup', 'sederhana', 'konsisten', 'tidur', 'pulih', 'hadir', 'tolak', 'jeda', 'makna',
 ]);
 
 const WRONG_PATTERNS = new Set([
   'hubris_overconfidence', 'humblebrag', 'sadfishing', 'dopamine_bait',
-  'numeric_flex', 'self_justification', 'late_night_impulse', 'high_arousal',
+  'numeric_flex', 'self_justification', 'fomo_chasing', 'comparison_envy',
+  'late_night_impulse', 'high_arousal',
 ]);
 const RIGHT_PATTERNS = new Set(['genuine_reflection', 'vulnerability']);
 

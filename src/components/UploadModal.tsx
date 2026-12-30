@@ -25,8 +25,15 @@ const DOMAINS = [
   { id: 'stocks_trading', label: 'Saham & Trading' },
   { id: 'sports_athletics', label: 'Olahraga' },
   { id: 'career_achievement', label: 'Karier & Bisnis' },
-  { id: 'emotion_vent', label: 'Luapan Emosi' },
+  { id: 'tech_ai', label: 'Teknologi & AI' },
+  { id: 'lifestyle_spending', label: 'Gaya Hidup & Belanja' },
+  { id: 'health_habits', label: 'Kesehatan & Kebiasaan' },
+  { id: 'learning_growth', label: 'Belajar & Diri' },
+  { id: 'creative_hobby', label: 'Hobi & Kreatif' },
   { id: 'relationship', label: 'Relasi' },
+  { id: 'family_social', label: 'Keluarga & Sosial' },
+  { id: 'emotion_vent', label: 'Luapan Emosi' },
+  { id: 'life_meaning', label: 'Makna & Arah Hidup' },
   { id: 'daily_life', label: 'Keseharian' },
 ];
 
@@ -146,11 +153,11 @@ export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onCl
         <div className={`flex items-center justify-between border-b px-5 py-3.5 ${isDark ? 'border-white/10' : 'border-zinc-200'}`}>
           <div className="flex items-center gap-3">
             <h2 className="text-base font-bold tracking-tight">Buat Unggahan Baru</h2>
-            <div className={`flex rounded-lg p-0.5 text-xs font-semibold ${isDark ? 'bg-white/8' : 'bg-zinc-100'}`}>
+            <div className={`flex rounded-xl p-0.5 text-xs font-semibold ${isDark ? 'bg-white/8' : 'bg-zinc-100'}`}>
               <button
                 type="button"
                 onClick={() => setApp('tiktoxin')}
-                className={`rounded-md px-2.5 py-1 transition ${
+                className={`rounded-xl px-3 py-1 transition ${
                   app === 'tiktoxin' ? 'bg-[#fe2c55] text-white' : isDark ? 'text-zinc-400 hover:text-white' : 'text-zinc-600'
                 }`}
               >
@@ -159,7 +166,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onCl
               <button
                 type="button"
                 onClick={() => setApp('miragram')}
-                className={`rounded-md px-2.5 py-1 transition ${
+                className={`rounded-xl px-3 py-1 transition ${
                   app === 'miragram' ? 'bg-gradient-to-r from-fuchsia-600 to-amber-500 text-white' : isDark ? 'text-zinc-400 hover:text-white' : 'text-zinc-600'
                 }`}
               >
@@ -247,9 +254,9 @@ export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onCl
               ) : (
                 <div className="space-y-3">
                   {/* Live Framed Preview respecting selected aspect ratio */}
-                  <div className="flex items-center justify-center rounded-xl border border-white/10 bg-black p-2">
+                  <div className="flex items-center justify-center rounded-2xl border border-white/10 bg-black p-2">
                     <div
-                      className={`relative flex max-h-[260px] w-full items-center justify-center overflow-hidden rounded-lg bg-black ${
+                      className={`relative flex max-h-[260px] w-full items-center justify-center overflow-hidden rounded-xl bg-black ${
                         aspectRatio === 'auto' ? '' : `${ASPECT_CSS[aspectRatio]} mx-auto max-w-full`
                       }`}
                     >
@@ -286,7 +293,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onCl
                         key={opt.id}
                         type="button"
                         onClick={() => setAspectRatio(opt.id)}
-                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                        className={`rounded-xl border px-2.5 py-1 text-[11px] font-semibold transition ${
                           aspectRatio === opt.id
                             ? 'border-[#4a5df9] bg-[#4a5df9]/20 text-white'
                             : isDark
@@ -346,7 +353,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onCl
                     key={g.id}
                     type="button"
                     onClick={() => setBgGradient(g.cls)}
-                    className={`rounded-lg border px-2.5 py-1 text-xs transition ${
+                    className={`rounded-xl border px-2.5 py-1 text-xs transition ${
                       bgGradient === g.cls ? 'border-cyan-400 text-cyan-300' : 'border-white/10 text-zinc-400'
                     }`}
                   >
@@ -363,7 +370,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onCl
               <input
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="mis. Profit minggu ini / PR lari pagi"
+                placeholder="mis. FOMO beli gadget / profit / relasi / PR lari"
                 className={`w-full rounded-xl border px-3 py-2 text-sm outline-none focus:border-cyan-400 ${
                   isDark ? 'border-white/12 bg-black/40 text-white' : 'border-zinc-300 bg-zinc-50 text-zinc-900'
                 }`}

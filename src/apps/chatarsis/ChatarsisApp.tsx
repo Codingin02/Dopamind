@@ -376,7 +376,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                   <button
                     key={t.id}
                     onClick={() => onSelectThread(t.id)}
-                    className={`flex w-full items-center gap-3 rounded-[12px] px-3 py-3 text-left transition ${
+                    className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition ${
                       active
                         ? isDark
                           ? 'bg-[#2e2f2f]'
@@ -445,12 +445,12 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                 onChange={(e) => setStatusDraft(e.target.value)}
                 placeholder="Tulis status jujur hari ini..."
                 className={`w-full resize-none rounded-xl border p-2.5 text-xs outline-none ${
-                  isDark ? 'border-white/10 bg-[#202c33] text-white' : 'border-zinc-200 bg-zinc-50'
+                  isDark ? 'border-white/10 bg-[#242626] text-white' : 'border-zinc-200 bg-zinc-50'
                 }`}
               />
               <button
                 type="submit"
-                className="w-full rounded-lg bg-[#00a884] py-1.5 text-xs font-bold text-[#111b21] hover:bg-[#06cf9c]"
+                className="w-full rounded-xl bg-[#21c063] py-2 text-xs font-bold text-black hover:brightness-110"
               >
                 Bagikan Status
               </button>
@@ -460,7 +460,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                 <button
                   key={s.id}
                   onClick={() => setSelectedStory(s)}
-                  className={`flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left ${isDark ? 'hover:bg-[#202c33]' : 'hover:bg-zinc-100'}`}
+                  className={`flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left ${isDark ? 'hover:bg-[#242626]' : 'hover:bg-zinc-100'}`}
                 >
                   <Avatar
                     initials={s.persona?.initials || state.user_profile.avatar_initials}
@@ -538,22 +538,22 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
             </header>
 
             {chatSearchOpen && (
-              <div className={`border-b px-4 py-2 ${isDark ? 'border-white/10 bg-[#182229]' : 'bg-white'}`}>
+              <div className={`border-b px-4 py-2 ${isDark ? 'border-white/10 bg-[#1d1f1f]' : 'bg-white'}`}>
                 <input
                   value={chatSearch}
                   onChange={(e) => setChatSearch(e.target.value)}
                   placeholder="Cari pesan di obrolan ini..."
-                  className="w-full rounded-lg bg-black/20 px-3 py-1.5 text-xs outline-none"
+                  className="w-full rounded-full bg-[#242626] px-4 py-1.5 text-xs outline-none"
                 />
               </div>
             )}
 
             {/* Chat Wallpaper Messages */}
             <div className={`flex-1 overflow-y-auto px-6 py-5 space-y-2.5 ${isDark ? 'wa-wallpaper-dark' : 'wa-wallpaper-light'}`}>
-              <div className="mx-auto mb-1 w-fit rounded-lg bg-[#1d1f1f]/90 px-3 py-1 text-[11px] font-medium text-zinc-300 shadow">
+              <div className="mx-auto mb-1 w-fit rounded-xl bg-[#1d1f1f]/90 px-3 py-1 text-[11px] font-medium text-zinc-300 shadow">
                 Today
               </div>
-              <div className="mx-auto mb-4 flex w-fit items-center gap-1.5 rounded-lg bg-[#1d1f1f]/90 px-3 py-1 text-[11px] text-zinc-400 shadow">
+              <div className="mx-auto mb-4 flex w-fit items-center gap-1.5 rounded-xl bg-[#1d1f1f]/90 px-3 py-1 text-[11px] text-zinc-400 shadow">
                 <Lock className="h-3 w-3 shrink-0" />
                 Pesan tersimpan secara lokal dan privat di perangkat ini.
               </div>
@@ -572,14 +572,14 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
 
                     <div className="relative max-w-[68%]">
                       <div
-                        className={`rounded-xl px-3 py-2 shadow-sm ${
+                        className={`rounded-2xl px-3.5 py-2 shadow-sm ${
                           isUser
                             ? isDark
-                              ? 'rounded-tr-sm bg-[#144d37] text-[#fafafa]'
-                              : 'rounded-tr-sm bg-[#d9fdd3] text-[#111b21]'
+                              ? 'bg-[#144d37] text-[#fafafa]'
+                              : 'bg-[#d9fdd3] text-[#111b21]'
                             : isDark
-                              ? 'rounded-tl-sm bg-[#242626] text-[#fafafa]'
-                              : 'rounded-tl-sm bg-white text-[#111b21]'
+                              ? 'bg-[#242626] text-[#fafafa]'
+                              : 'bg-white text-[#111b21]'
                         }`}
                       >
                         {!isUser && m.persona && (selectedThread.kind === 'group' || state.spoiler_tags) && (
@@ -592,8 +592,8 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                         )}
 
                         {quoted && (
-                          <div className="mb-1.5 rounded-lg border-l-4 border-[#00a884] bg-black/25 px-2.5 py-1.5 text-[11px] text-zinc-300">
-                            <p className="font-semibold text-[#00a884]">
+                          <div className="mb-1.5 rounded-xl border-l-4 border-[#21c063] bg-black/25 px-2.5 py-1.5 text-[11px] text-zinc-300">
+                            <p className="font-semibold text-[#21c063]">
                               {quoted.sender_type === 'user' ? 'Kamu' : quoted.persona?.display_name || 'Agen'}
                             </p>
                             <p className="line-clamp-2">{quoted.body}</p>
@@ -601,7 +601,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                         )}
 
                         {m.ref_post && (
-                          <div className="mb-1.5 rounded-lg border border-white/10 bg-black/30 p-2.5 text-xs">
+                          <div className="mb-1.5 rounded-xl border border-white/10 bg-black/30 p-2.5 text-xs">
                             <p className="text-[10px] font-bold uppercase tracking-wider text-cyan-400">
                               Postingan dari {m.ref_post.app}
                             </p>
@@ -621,10 +621,10 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                         ) : (
                           <>
                             {m.media_url && m.media_type === 'image' && (
-                              <img src={m.media_url} alt="" className="mb-1.5 max-h-[320px] max-w-full w-auto rounded-lg object-contain bg-black/20" />
+                              <img src={m.media_url} alt="" className="mb-1.5 max-h-[320px] max-w-full w-auto rounded-xl object-contain bg-black/20" />
                             )}
                             {m.media_url && m.media_type === 'video' && (
-                              <video src={m.media_url} controls className="mb-1.5 max-h-[320px] max-w-full w-auto rounded-lg bg-black" />
+                              <video src={m.media_url} controls className="mb-1.5 max-h-[320px] max-w-full w-auto rounded-xl bg-black" />
                             )}
 
                             <p className="whitespace-pre-wrap text-[13.5px] leading-relaxed">{m.body}</p>
@@ -645,7 +645,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                       {/* Reactions chip */}
                       {m.reactions.length > 0 && (
                         <div className={`mt-0.5 flex gap-0.5 ${isUser ? 'justify-end' : 'justify-start'}`}>
-                          <span className="rounded-full bg-[#202c33] px-1.5 py-0.5 text-xs shadow ring-1 ring-white/10">
+                          <span className="rounded-full bg-[#242626] px-1.5 py-0.5 text-xs shadow ring-1 ring-white/10">
                             {m.reactions.join(' ')}
                           </span>
                         </div>
@@ -675,7 +675,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
 
                       {reactMsgId === m.id && (
                         <div
-                          className={`absolute -top-9 z-20 flex gap-1 rounded-full border border-white/15 bg-[#233138] px-2 py-1 shadow-xl ${
+                          className={`absolute -top-9 z-20 flex gap-1 rounded-full border border-white/15 bg-[#242626] px-2 py-1 shadow-xl ${
                             isUser ? 'right-0' : 'left-0'
                           }`}
                         >
@@ -711,9 +711,9 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
 
             {/* Reply bar */}
             {replyTo && (
-              <div className={`flex items-center justify-between border-t border-l-4 border-l-[#00a884] px-4 py-2 text-xs ${isDark ? 'border-white/10 bg-[#1c272e]' : 'bg-zinc-100'}`}>
+              <div className={`flex items-center justify-between border-t border-l-4 border-l-[#21c063] px-4 py-2 text-xs ${isDark ? 'border-white/10 bg-[#1d1f1f]' : 'bg-zinc-100'}`}>
                 <div className="min-w-0">
-                  <p className="font-semibold text-[#00a884]">
+                  <p className="font-semibold text-[#21c063]">
                     Membalas {replyTo.sender_type === 'user' ? 'diri sendiri' : replyTo.persona?.display_name}
                   </p>
                   <p className="truncate text-zinc-400">{replyTo.body}</p>
@@ -801,7 +801,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
 
       {/* Right Contact / Group Info Drawer */}
       {showInfo && selectedThread && (
-        <aside className={`flex w-[320px] shrink-0 flex-col border-l overflow-y-auto ${isDark ? 'border-white/10 bg-[#111b21]' : 'border-zinc-200 bg-white'}`}>
+        <aside className={`flex w-[320px] shrink-0 flex-col border-l overflow-y-auto ${isDark ? 'border-white/10 bg-[#161717]' : 'border-zinc-200 bg-white'}`}>
           <div className="flex items-center gap-3 border-b border-white/10 px-4 py-4">
             <button onClick={() => setShowInfo(false)} className="text-zinc-400 hover:text-white">
               <X className="h-5 w-5" />
@@ -815,8 +815,12 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
           </div>
           {selectedThread.persona && (
             <div className="p-4 space-y-2 border-b border-white/10 text-xs">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">Karakter Psikologis</p>
-              <p className="text-zinc-300 leading-relaxed">{selectedThread.persona.voice_guide}</p>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                {state.spoiler_tags ? 'Karakter Psikologis' : 'Bio'}
+              </p>
+              <p className="text-zinc-300 leading-relaxed">
+                {state.spoiler_tags ? selectedThread.persona.voice_guide : selectedThread.persona.bio}
+              </p>
             </div>
           )}
           {selectedThread.kind === 'group' && (
@@ -832,7 +836,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                     <Avatar initials={p.initials} gradient={p.avatar_gradient} size="xs" />
                     <div className="min-w-0">
                       <p className="truncate text-xs font-semibold">{p.display_name}</p>
-                      <p className="truncate text-[10px] text-zinc-500">{p.archetype}</p>
+                      <p className="truncate text-[10px] text-zinc-500">{state.spoiler_tags ? p.archetype : p.bio}</p>
                     </div>
                   </div>
                 );
@@ -847,7 +851,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
           <form
             onSubmit={createGroup}
-            className="w-full max-w-md rounded-2xl border border-white/12 bg-[#202c33] p-5 space-y-4 text-white"
+            className="w-full max-w-md rounded-2xl border border-white/12 bg-[#1d1f1f] p-5 space-y-4 text-white"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold">Buat Grup Refleksi Baru</h3>
@@ -858,14 +862,14 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
             <input
               value={groupTitle}
               onChange={(e) => setGroupTitle(e.target.value)}
-              placeholder="mis. Evaluasi Trading Malam / Kontrol Ego Olahraga"
-              className="w-full rounded-xl border border-white/12 bg-[#111b21] px-3 py-2 text-xs outline-none"
+              placeholder="mis. Obrolan Kerja & Relasi / Kontrol Ego"
+              className="w-full rounded-xl border border-white/12 bg-[#161717] px-3 py-2 text-xs outline-none"
             />
             <div className="space-y-1.5 max-h-56 overflow-y-auto">
               {personas.map((p) => {
                 const checked = groupMembers.includes(p.id);
                 return (
-                  <label key={p.id} className="flex cursor-pointer items-center gap-2.5 rounded-lg p-2 hover:bg-white/5 text-xs">
+                  <label key={p.id} className="flex cursor-pointer items-center gap-2.5 rounded-xl p-2 hover:bg-white/5 text-xs">
                     <input
                       type="checkbox"
                       checked={checked}
@@ -874,7 +878,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                           checked ? prev.filter((x) => x !== p.id) : [...prev, p.id]
                         )
                       }
-                      className="accent-[#00a884]"
+                      className="accent-[#21c063]"
                     />
                     <span className="font-semibold">{p.display_name}</span>
                     <span className="text-zinc-400">({p.short_label})</span>
@@ -884,7 +888,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
             </div>
             <button
               type="submit"
-              className="w-full rounded-xl bg-[#00a884] py-2 text-xs font-bold text-[#111b21]"
+              className="w-full rounded-xl bg-[#21c063] py-2 text-xs font-bold text-black hover:brightness-110"
             >
               Buat Grup
             </button>
