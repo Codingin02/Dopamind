@@ -254,7 +254,7 @@ function seedIfEmpty(db) {
   const defaultSettings = {
     timing_mode: 'realistic', // realistic | fast | instant
     theme: 'dark',
-    spoiler_tags: true,
+    spoiler_tags: false, // HIDDEN by default so feed feels 100% real human social media!
     sound_enabled: false,
     user_profile: DEFAULT_USER_PROFILE,
     llm_bridge: {
@@ -273,30 +273,86 @@ function seedIfEmpty(db) {
     if (!exists) setSetting(db, k, v);
   }
 
-  // Upsert default personas if table is empty
-  const personaCount = db.prepare('SELECT COUNT(*) as c FROM personas').get().c;
-  if (personaCount === 0) {
-    const insPersona = db.prepare(`
-      INSERT INTO personas (
-        id, handle, display_name, archetype, short_label, category,
-        role_summary, voice_guide, accent_color, avatar_gradient, initials,
-        bio, weight, min_delay_sec, max_delay_sec, reaction_bias, active, verified
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    for (const p of DEFAULT_PERSONAS) {
-      insPersona.run(
-        p.id, p.handle, p.display_name, p.archetype, p.short_label, p.category,
-        p.role_summary, p.voice_guide, p.accent_color, p.avatar_gradient, p.initials,
-        p.bio, p.weight, p.min_delay_sec, p.max_delay_sec, p.reaction_bias, p.active, p.verified
-      );
-    }
+  // Upsert / migrate all default human personas so existing DBs gain the full 14-person cast cleanly
+  const upsertPersona = db.prepare(`
+    INSERT INTO personas (
+      id, handle, display_name, archetype, short_label, category,
+      role_summary, voice_guide, accent_color, avatar_gradient, initials,
+      bio, weight, min_delay_sec, max_delay_sec, reaction_bias, active, verified
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      handle = excluded.handle,
+      display_name = excluded.display_name,
+      archetype = excluded.archetype,
+      short_label = excluded.short_label,
+      category = excluded.category,
+      role_summary = excluded.role_summary,
+      voice_guide = excluded.voice_guide,
+      bio = excluded.bio,
+      initials = excluded.initials,
+      min_delay_sec = excluded.min_delay_sec,
+      max_delay_sec = excluded.max_delay_sec,
+      verified = excluded.verified
+  `);
+  for (const p of DEFAULT_PERSONAS) {
+    upsertPersona.run(
+      p.id, p.handle, p.display_name, p.archetype, p.short_label, p.category,
+      p.role_summary, p.voice_guide, p.accent_color, p.avatar_gradient, p.initials,
+      p.bio, p.weight, p.min_delay_sec, p.max_delay_sec, p.reaction_bias, p.active, p.verified
+    );
   }
 
+  // Seed initial world on a fresh database BEFORE running v1->v2 thread migration
   const postCount = db.prepare('SELECT COUNT(*) as c FROM posts').get().c;
   const threadCount = db.prepare('SELECT COUNT(*) as c FROM chat_threads').get().c;
 
   if (postCount === 0 && threadCount === 0) {
     seedSampleWorld(db, now, min, hr);
+  }
+
+  // Migrate seed_version 1 -> 2: hide spoiler tags by default & naturalize thread titles/handles
+  const curSeedVer = getSetting(db, 'seed_version', 1);
+  if (curSeedVer < 2) {
+    setSetting(db, 'spoiler_tags', false);
+    const renameThreads = [
+      ['thread_antigravity', 'Tama', 'Slow response kalau lagi fokus.'],
+      ['thread_council', 'Grup Nongkrong Malam', 'Obrolan santai — saham, olahraga, dan hidup.'],
+      ['thread_risk_desk', 'Meja Pasar & Risiko', 'Catatan saham, kripto, dan manajemen risiko.'],
+      ['thread_stoic', 'Raka Pratama', 'kerja, baca dikit, sisanya diem.'],
+      ['thread_realist', 'Bima Nugroho', 'biasa aja kok.'],
+      ['thread_skeptic', 'Nadia Kusuma', 'no sugarcoating.'],
+      ['thread_blunt', 'Rendi Wijaya', 'yang penting jujur aja.'],
+      ['thread_empath', 'Lara Azzahra', 'lagi belajar istirahat.'],
+      ['thread_supporter', 'Dina Maharani', 'pelan-pelan yang penting jalan.'],
+      ['thread_advisor', 'Hendra Gunawan', 'survivor 2 siklus.'],
+      ['thread_neutral', 'Angga Saputra', 'scroll pas jam istirahat.'],
+    ];
+    for (const [tid, title, desc] of renameThreads) {
+      db.prepare('UPDATE chat_threads SET title = ?, description = ? WHERE id = ?').run(title, desc, tid);
+    }
+    const insT = db.prepare(`
+      INSERT OR IGNORE INTO chat_threads (
+        id, kind, title, description, persona_id, member_ids_json, avatar_gradient, initials,
+        pinned, unread_count, last_message_at, created_at
+      ) VALUES (?, 'direct', ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)
+    `);
+    const extraTs = Date.now();
+    for (const pid of ['gymbro', 'cynic_netizen', 'quiet_reader', 'chaos_pal', 'psych_nerd']) {
+      const p = DEFAULT_PERSONAS.find((x) => x.id === pid);
+      if (p) {
+        insT.run(`thread_${p.id}`, p.display_name, p.bio, p.id, JSON.stringify([p.id]), p.avatar_gradient, p.initials, extraTs - 12 * 3_600_000, extraTs - 24 * 3_600_000);
+      }
+    }
+    setSetting(db, 'seed_version', 2);
+  }
+  if (getSetting(db, 'seed_version', 1) < 3) {
+    db.prepare('UPDATE chat_messages SET body = ?, psych_tag = ? WHERE id = ?').run(
+      'Eh, kalau lagi pengen cerita mentah—entah habis profit, ngerasa paling bener, atau lagi capek aja—kirim ke sini aja. Gak usah difilter, nanti pas sempat gue baca beneran terus bales.',
+      '',
+      'msg_ag_1'
+    );
+    db.prepare('UPDATE chat_threads SET unread_count = 0 WHERE id = ?').run('thread_antigravity');
+    setSetting(db, 'seed_version', 3);
   }
 }
 
@@ -571,27 +627,27 @@ export function seedSampleWorld(db, now = Date.now(), min = 60_000, hr = 3_600_0
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'delivered', ?, ?, 1, ?)
   `);
 
-  // Pinned direct chat with Antigravity
+  // Pinned direct chat with Tama (linked silently to Antigravity MCP)
   insThread.run(
-    'thread_antigravity', 'direct', 'Antigravity (Cermin)',
-    'Terhubung langsung ke MCP Antigravity — ruang refleksi mentah tanpa kepura-puraan.',
+    'thread_antigravity', 'direct', 'Tama',
+    'Slow response kalau lagi fokus.',
     'antigravity', JSON.stringify(['antigravity']),
-    'from-cyan-400 via-blue-600 to-violet-900', 'AG',
+    'from-cyan-700 via-slate-800 to-zinc-950', 'TM',
     1, 1, now - 12 * min, now - 24 * hr
   );
   insMsg.run(
     'msg_ag_1', 'thread_antigravity', 'persona', 'antigravity',
-    'Selamat datang di Chatarsis. Ini bukan tempat mencari pembenaran. Tulis aja dorongan yang lagi muncul—euforia habis profit, rasa paling benar, iri, atau lelah—nanti saat kamu proses antrian MCP, aku baca konteks lintas TikToxin & Miragram lalu balas jujur.',
-    'text', null, null, null, JSON.stringify([]), 'Orientasi', 'read',
+    'Eh, kalau lagi pengen cerita mentah—entah habis profit, ngerasa paling bener, atau lagi capek aja—kirim ke sini aja. Gak usah difilter, nanti pas sempat gue baca beneran terus bales.',
+    'text', null, null, null, JSON.stringify([]), '', 'read',
     now - 12 * min, now - 12 * min, now - 12 * min
   );
 
-  // Group 1: Ruang Realitas (Dewan Ego)
+  // Group 1: Grup Nongkrong Malam
   insThread.run(
-    'thread_council', 'group', 'Ruang Realitas (Dewan Ego)',
-    'Meja bundar berisi seluruh agen psikologis: bijak, membumi, sarkas, blak-blakan, sendu, hingga hangat.',
+    'thread_council', 'group', 'Grup Nongkrong Malam',
+    'Obrolan santai — saham, olahraga, dan hidup.',
     null, JSON.stringify(['stoic', 'realist', 'skeptic', 'blunt', 'empath', 'supporter', 'neutral']),
-    'from-emerald-600 via-teal-800 to-zinc-950', 'RR',
+    'from-emerald-600 via-teal-800 to-zinc-950', 'GN',
     1, 0, now - 25 * min, now - 24 * hr
   );
   insMsg.run(

@@ -204,11 +204,7 @@ export const App: React.FC = () => {
         onCreated={(post) => {
           refreshAll();
           setActiveApp(post.app);
-          showToast(
-            post.mcp_status === 'pending'
-              ? 'Diunggah! Masuk antrian MCP Antigravity (menunggu balasan acak bertahap).'
-              : 'Unggahan berhasil diterbitkan.'
-          );
+          showToast('Unggahan berhasil dipublikasikan.');
         }}
       />
 

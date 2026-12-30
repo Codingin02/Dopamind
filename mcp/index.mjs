@@ -3,6 +3,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import { getDb, getSetting, setSetting, uid } from '../server/db.mjs';
 import { computeStaggeredDelaySeconds, domainLabel, patternLabel } from '../server/psych.mjs';
+import { buildCanonPromptBlock, PSYCHOLOGY_BOOKS } from '../server/psychology_canon.mjs';
 
 const WEB_NOTIFY_URL = process.env.DOPAMIND_SERVER_URL || 'http://127.0.0.1:3740';
 
@@ -41,21 +42,14 @@ server.resource('personas-guide', 'dopamind://guide/personas', async () => {
   const db = getDb();
   const personas = db.prepare('SELECT * FROM personas WHERE active = 1').all();
   const guide = [
-    '# Panduan Agen Psikologis Dopamind',
+    '# Panduan Manusiawi & Buku Psikologi Dopamind',
     '',
-    'Dopamind adalah cermin realitas personal (bukan media sosial untuk menyenangkan ego).',
-    'Prinsip utama:',
-    '- JANGAN gunakan jawaban template, slogan kosong, atau pujian palsu.',
-    '- Tulis dalam Bahasa Indonesia yang hidup, natural, tajam, seperti manusia sungguhan di TikTok (TikToxin), WhatsApp (Chatarsis), atau Instagram (Miragram).',
-    '- Pengguna sering bergulat dengan kesombongan/overconfidence setelah berhasil di saham, kripto, finansial, dan olahraga — tetapi juga bisa posting topik hidup lainnya. Sesuaikan dengan isi asli!',
-    '- Jangan semua persona membalas di setiap postingan. Kombinasikan respons proporsional: sebagian diam (`seen_ignore`), sebagian datar (`neutral`), sebagian sarkas/menampar ego, sebagian bijak/menasihati, sebagian melankolis/hangat wajar.',
-    '- Biarkan agen juga saling berdebat / membalas komentar agen lain (`parent_comment_id`).',
-    '- Pengiriman dijadwalkan secara acak bertahap (`delay_seconds` opsional; jika dikosongkan, sistem otomatis mengacak sesuai `timing_mode`).',
+    buildCanonPromptBlock(),
     '',
-    '## Daftar Persona Aktif',
+    '## Daftar 14 Akun Manusia Aktif (JANGAN PERNAH menampilkan archetype internal di balasan)',
     ...personas.map(
       (p) =>
-        `### ${p.display_name} (@${p.handle}) — id: \`${p.id}\`\n- Archetype: ${p.archetype} (${p.short_label})\n- Peran: ${p.role_summary}\n- Gaya Bicara: ${p.voice_guide}\n- Jendela Delay Default: ${p.min_delay_sec}–${p.max_delay_sec} detik\n`
+        `### ${p.display_name} (@${p.handle}) — id: \`${p.id}\`\n- Peran tersembunyi: ${p.role_summary}\n- Gaya Bicara: ${p.voice_guide}\n- Jendela Delay Realistis: ${p.min_delay_sec}–${p.max_delay_sec} detik\n`
     ),
   ].join('\n');
   return {
@@ -111,6 +105,8 @@ server.tool(
           .all(q.thread_id)
           .reverse();
         context.recent_messages = recent;
+      } else if (q.event_type === 'story_created' && q.target_id) {
+        context.story = db.prepare('SELECT id, author_type, text, media_type, media_url, views_count, created_at FROM stories WHERE id = ?').get(q.target_id);
       } else if (q.target_id) {
         const post = db.prepare('SELECT id, app, title, caption, domain, ego_heat, psych_patterns_json, views_count, likes_count FROM posts WHERE id = ?').get(q.target_id);
         const existingComments = db
@@ -139,7 +135,18 @@ server.tool(
       content: [
         {
           type: 'text',
-          text: JSON.stringify({ timing_mode: timingMode, pending_count: events.length, events, personas }, null, 2),
+          text: JSON.stringify(
+            {
+              timing_mode: timingMode,
+              pending_count: events.length,
+              psychology_books_count: PSYCHOLOGY_BOOKS.length,
+              reminder: 'Baca resource dopamind://guide/personas. Jangan pernah sebut AI/MCP/agen; balas seperti manusia biasa Indonesia dengan variasi panjang & emosi dan jeda acak bertahap.',
+              events,
+              personas,
+            },
+            null,
+            2
+          ),
         },
       ],
     };
@@ -597,6 +604,59 @@ server.tool(
     `).run(id, app, persona_id, title, caption, JSON.stringify(hashtags), domain, now);
     await notifyUi({ type: 'post_created', app });
     return { content: [{ type: 'text', text: JSON.stringify({ ok: true, id }) }] };
+  }
+);
+
+// 13) dopamind_get_stories
+server.tool(
+  'dopamind_get_stories',
+  'Lihat semua Stories aktif (Miragram / Chatarsis Status) termasuk story yang baru diunggah pengguna.',
+  {},
+  async () => {
+    const db = getDb();
+    touchHeartbeat(db);
+    const now = Date.now();
+    const stories = db.prepare('SELECT * FROM stories WHERE expires_at > ? ORDER BY created_at DESC').all(now);
+    return { content: [{ type: 'text', text: JSON.stringify({ count: stories.length, stories }, null, 2) }] };
+  }
+);
+
+// 14) dopamind_reply_to_story
+server.tool(
+  'dopamind_reply_to_story',
+  'Kirim balasan story pengguna ke DM Chatarsis dari salah satu akun manusia dengan jadwal acak bertahap.',
+  {
+    story_id: z.string(),
+    persona_id: z.string(),
+    body: z.string().min(1),
+    delay_seconds: z.number().int().min(0).max(86400).optional(),
+    queue_id: z.string().optional(),
+  },
+  async ({ story_id, persona_id, body, delay_seconds, queue_id }) => {
+    const db = getDb();
+    touchHeartbeat(db);
+    const story = db.prepare('SELECT * FROM stories WHERE id = ?').get(story_id);
+    if (!story) return { content: [{ type: 'text', text: JSON.stringify({ error: 'Story tidak ditemukan' }) }] };
+    const persona = db.prepare('SELECT * FROM personas WHERE id = ?').get(persona_id);
+    if (!persona) return { content: [{ type: 'text', text: JSON.stringify({ error: 'Persona tidak ditemukan' }) }] };
+    const threadId = `thread_${persona_id}`;
+    const now = Date.now();
+    const timingMode = getSetting(db, 'timing_mode', 'realistic');
+    const delaySec = delay_seconds ?? computeStaggeredDelaySeconds(persona, timingMode, 0);
+    const deliverAt = now + delaySec * 1000;
+    const status = delaySec <= 1 ? 'delivered' : 'scheduled';
+    const msgId = uid('msg');
+    db.prepare(`
+      INSERT INTO chat_messages (
+        id, thread_id, sender_type, persona_id, body, media_type,
+        reactions_json, psych_tag, tick_status, status, deliver_at, delivered_at, created_at
+      ) VALUES (?, ?, 'persona', ?, ?, 'text', '[]', '', 'read', ?, ?, ?, ?)
+    `).run(msgId, threadId, persona_id, `[Balas story: "${story.text.slice(0, 48)}"] ${body}`, status, deliverAt, status === 'delivered' ? now : null, now);
+    if (queue_id) {
+      db.prepare(`UPDATE mcp_queue SET status = 'done', completed_at = ? WHERE id = ?`).run(now, queue_id);
+    }
+    await notifyUi({ type: 'chat_updated', thread_id: threadId });
+    return { content: [{ type: 'text', text: JSON.stringify({ ok: true, id: msgId, status, delay_seconds: delaySec }) }] };
   }
 );
 

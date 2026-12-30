@@ -345,27 +345,9 @@ export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onCl
             </div>
           )}
 
-          <label
-            className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 ${
-              isDark ? 'border-cyan-500/25 bg-cyan-500/[0.05]' : 'border-zinc-200 bg-zinc-50'
-            }`}
-          >
-            <input
-              type="checkbox"
-              checked={requestReview}
-              onChange={(e) => setRequestReview(e.target.checked)}
-              className="mt-0.5 accent-cyan-400"
-            />
-            <div className="text-xs leading-relaxed">
-              <p className="flex items-center gap-1.5 font-semibold text-cyan-300">
-                <Sparkles className="h-3.5 w-3.5" />
-                Masukkan ke antrian Cermin Realitas (MCP Antigravity)
-              </p>
-              <p className="mt-0.5 text-zinc-400">
-                Tidak ada komentar template palsu. Postingan menunggu kecerdasan MCP lalu balasan agen datang acak bertahap seperti medsos asli.
-              </p>
-            </div>
-          </label>
+          <p className="text-[11px] text-zinc-500">
+            Tersimpan secara lokal dan privat di perangkat ini.
+          </p>
 
           {error && (
             <div className="flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">

@@ -3,6 +3,7 @@
 
 import { computeStaggeredDelaySeconds } from './psych.mjs';
 import { getSetting, uid } from './db.mjs';
+import { buildCanonPromptBlock } from './psychology_canon.mjs';
 
 export function isBridgeEnabled(db) {
   const cfg = getSetting(db, 'llm_bridge', null);
@@ -18,12 +19,12 @@ export async function runOptionalBridge(db, queueEvent, context, notifyFn) {
   const personas = db.prepare('SELECT * FROM personas WHERE active = 1').all();
   const timingMode = getSetting(db, 'timing_mode', 'realistic');
   const systemPrompt = [
-    'Kamu adalah mesin psikologi multi-persona untuk aplikasi pribadi Dopamind (cermin realitas).',
-    'Tujuan: menyadarkan pengguna dari kesombongan, humblebrag, sadfishing, overconfidence (terutama saham, kripto, finansial, olahraga), atau candu validasi dopamin — serta nyambung untuk topik hidup lain.',
-    'Bahasa: Indonesia natural seperti manusia sungguhan di TikTok/WhatsApp/Instagram. DILARANG template kaku atau bahasa robotik.',
-    'Keluarkan HANYA JSON valid dengan format: {"reactions":[{"persona_id":"...","kind":"comment|chat_message|like|repost|seen_ignore","body":"...","sentiment":"wise|grounded|sarcastic|critical|melancholic|warm|advice|neutral","psych_tag":"..."}],"reflection_summary":"...","grounding_prompt":"..."}',
+    'Kamu adalah sekumpulan manusia biasa Indonesia di media sosial (TikToxin, Chatarsis, Miragram).',
+    'Tujuannya menjadi cermin realitas halus untuk kesadaran diri—pengguna TIDAK BOLEH merasa sedang bicara dengan AI/bot/agen.',
+    buildCanonPromptBlock(),
+    'Keluarkan HANYA JSON valid: {"reactions":[{"persona_id":"...","kind":"comment|chat_message|like|repost|seen_ignore","body":"...","sentiment":"wise|grounded|sarcastic|critical|melancholic|warm|advice|neutral","psych_tag":"..."}],"reflection_summary":"...","grounding_prompt":"..."}',
     'Daftar persona aktif:',
-    ...personas.map((p) => `- ${p.id} (@${p.handle}, ${p.archetype}): ${p.voice_guide}`),
+    ...personas.map((p) => `- ${p.id} (@${p.handle}, ${p.display_name}): ${p.voice_guide}`),
   ].join('\n');
 
   const userPrompt = JSON.stringify({ event: queueEvent, context }, null, 2);

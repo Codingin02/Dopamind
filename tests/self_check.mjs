@@ -47,7 +47,9 @@ assert.ok(realDelay >= 25, `Unexpected realistic delay ${realDelay}`);
 // 3) DB schema, seed, and ticker delivery
 const db = getDb();
 const personas = db.prepare('SELECT * FROM personas').all();
-assert.ok(personas.length >= 9, `Expected >=9 personas, got ${personas.length}`);
+assert.ok(personas.length >= 14, `Expected >=14 human personas, got ${personas.length}`);
+const { getSetting } = await import('../server/db.mjs');
+assert.equal(getSetting(db, 'spoiler_tags', true), false, 'spoiler_tags must default to false for realism');
 const posts = db.prepare('SELECT * FROM posts').all();
 assert.ok(posts.length >= 6, `Expected >=6 starter posts, got ${posts.length}`);
 const threads = db.prepare('SELECT * FROM chat_threads').all();
@@ -86,7 +88,40 @@ assert.ok(tools.tools.some((t) => t.name === 'dopamind_submit_reaction_batch'), 
 
 const personasRes = await client.callTool({ name: 'dopamind_list_personas', arguments: {} });
 const personasJson = JSON.parse(personasRes.content[0].text);
-assert.ok(personasJson.personas.length >= 9, 'MCP list_personas failed');
+assert.ok(personasJson.personas.length >= 14, 'MCP list_personas failed');
+
+// Verify psychology canon resource embeds real books
+const guideRes = await client.readResource({ uri: 'dopamind://guide/personas' });
+const guideText = guideRes.contents[0].text;
+assert.ok(guideText.includes('Filosofi Teras'), 'Missing Filosofi Teras in MCP guide');
+assert.ok(guideText.includes('Dopamine Nation'), 'Missing Dopamine Nation in MCP guide');
+assert.ok(guideText.includes('Trading in the Zone'), 'Missing Trading in the Zone in MCP guide');
+
+// Verify story upload visibility in MCP (create story + queue story_created, then inspect via MCP!)
+const testStoryId = uid('st_mcp');
+const testQId = uid('mcpq_st');
+db.prepare(`
+  INSERT INTO stories (id, author_type, media_type, text, bg_gradient, views_count, seen_by_user, expires_at, created_at)
+  VALUES (?, 'user', 'text', 'Test story untuk cek visibilitas MCP', 'from-zinc-900 to-black', 1, 1, ?, ?)
+`).run(testStoryId, Date.now() + 86_400_000, Date.now());
+db.prepare(`
+  INSERT INTO mcp_queue (id, event_type, app, target_id, payload_json, status, created_at)
+  VALUES (?, 'story_created', 'miragram', ?, ?, 'pending', ?)
+`).run(testQId, testStoryId, JSON.stringify({ story_id: testStoryId, text: 'Test story untuk cek visibilitas MCP' }), Date.now());
+
+const storiesRes = await client.callTool({ name: 'dopamind_get_stories', arguments: {} });
+const storiesJson = JSON.parse(storiesRes.content[0].text);
+assert.ok(storiesJson.stories.some((s) => s.id === testStoryId), 'MCP cannot see uploaded story');
+
+const pendingRes = await client.callTool({ name: 'dopamind_get_pending_events', arguments: { limit: 10 } });
+const pendingJson = JSON.parse(pendingRes.content[0].text);
+assert.ok(pendingJson.events.some((e) => e.event_type === 'story_created' && e.target_id === testStoryId), 'MCP pending events missing story_created');
+
+const replyStoryRes = await client.callTool({
+  name: 'dopamind_reply_to_story',
+  arguments: { story_id: testStoryId, persona_id: 'neutral', body: 'sip', delay_seconds: 120, queue_id: testQId },
+});
+assert.equal(JSON.parse(replyStoryRes.content[0].text).ok, true, 'MCP reply_to_story failed');
 
 const batchRes = await client.callTool({
   name: 'dopamind_submit_reaction_batch',

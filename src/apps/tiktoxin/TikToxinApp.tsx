@@ -57,6 +57,18 @@ const TikToxinMark: React.FC<{ collapsed?: boolean }> = ({ collapsed }) => (
   </div>
 );
 
+/** Minimalist Tako-inspired assistant glyph matching TikTok Tako placement */
+const TakoIcon: React.FC<{ active?: boolean }> = ({ active }) => (
+  <svg viewBox="0 0 32 32" className="h-[26px] w-[26px]" aria-hidden="true">
+    <path
+      d="M16 4c-5.8 0-10 4.2-10 10.2v8.2c0 1.4 1.6 2.1 2.7 1.2l2.1-1.7c.7-.6 1.7-.6 2.4 0l1.6 1.3c.7.6 1.7.6 2.4 0l1.6-1.3c.7-.6 1.7-.6 2.4 0l2.1 1.7c1.1.9 2.7.2 2.7-1.2v-8.2C26 8.2 21.8 4 16 4Z"
+      fill={active ? '#25F4EE' : '#FFFFFF'}
+    />
+    <circle cx="12.5" cy="14" r="1.8" fill="#121212" />
+    <circle cx="19.5" cy="14" r="1.8" fill="#121212" />
+  </svg>
+);
+
 export const TikToxinApp: React.FC<TikToxinAppProps> = ({
   posts,
   state,
@@ -78,6 +90,9 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
   const [autoScroll, setAutoScroll] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [commentOpen, setCommentOpen] = useState(false);
+  const [takoOpen, setTakoOpen] = useState(false);
+  const [takoInput, setTakoInput] = useState('');
+  const [takoMessages, setTakoMessages] = useState<{ role: 'user' | 'tako'; text: string; postIds?: string[] }[]>([]);
   const [commentText, setCommentText] = useState('');
   const [replyTo, setReplyTo] = useState<PostComment | null>(null);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
@@ -87,7 +102,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
   const [heartPop, setHeartPop] = useState(false);
   const [curTime, setCurTime] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [profileTab, setProfileTab] = useState<'posts' | 'reposted' | 'saved'>('posts');
+  const [profileTab, setProfileTab] = useState<'posts' | 'reposted' | 'saved' | 'liked'>('posts');
   const [domainFilter, setDomainFilter] = useState('all');
   const [followedSet, setFollowedSet] = useState<Record<string, boolean>>({});
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -216,12 +231,51 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
     onRefreshPosts();
   }
 
+  function askTako(queryText: string) {
+    const q = queryText.trim();
+    if (!q) return;
+    const ql = q.toLowerCase();
+    const matched = posts.filter(
+      (p) =>
+        p.title.toLowerCase().includes(ql) ||
+        p.caption.toLowerCase().includes(ql) ||
+        p.domain_label.toLowerCase().includes(ql) ||
+        p.hashtags.some((h) => ql.includes(h.toLowerCase()) || h.toLowerCase().includes(ql))
+    );
+    let reply = '';
+    if (matched.length > 0) {
+      reply = `Ketemu ${matched.length} video relevan di TikToxin untuk "${q}". Klik kartu di bawah buat langsung lompat ke videonya.`;
+    } else if (ql.includes('konteks') || ql.includes('maksud') || ql.includes('video ini')) {
+      const p = currentPost;
+      reply = p
+        ? `Video ini masuk topik ${p.domain_label}. Inti caption-nya menyoroti "${(p.title || p.caption).slice(0, 90)}". Saat ini ada ${p.views_count} tayangan dan ${p.comments_count} komentar.`
+        : 'Pilih salah satu video dulu supaya Tako bisa baca konteksnya.';
+    } else if (ql.includes('objektif') || ql.includes('risiko') || ql.includes('sudut pandang')) {
+      reply =
+        currentPost?.domain === 'finance_crypto' || currentPost?.domain === 'stocks_trading'
+          ? 'Dalam keputusan finansial, pisahkan kualitas proses dari hasil jangka pendek. Cek ukuran posisi, skenario terburuk, dan berapa bagian hasil yang dipengaruhi arah pasar umum.'
+          : currentPost?.domain === 'sports_athletics'
+            ? 'Catat progres secara objektif, perhatikan pola tidur dan pemulihan, serta hindari menggeneralisasi satu kemenangan ke bidang lain.'
+            : 'Coba lihat topik ini dari jarak 30 hari ke depan: apakah reaksi orang hari ini masih akan terasa penting bulan depan?';
+    } else {
+      reply = `Belum ada video persis dengan kata "${q}". Coba tanyakan "konteks video ini", "sudut pandang objektif", atau cari topik seperti saham, kripto, olahraga, atau emosi.`;
+    }
+    setTakoMessages((prev) => [...prev, { role: 'user', text: q }, { role: 'tako', text: reply, postIds: matched.slice(0, 3).map((m) => m.id) }]);
+    setTakoInput('');
+  }
+
   const rootComments = currentPost ? currentPost.comments.filter((c) => !c.parent_id) : [];
   const childComments = (parentId: string) =>
     currentPost ? currentPost.comments.filter((c) => c.parent_id === parentId) : [];
 
   const profilePosts = posts.filter((p) =>
-    profileTab === 'posts' ? p.author_type === 'user' : profileTab === 'reposted' ? p.user_reposted === 1 : p.saved === 1
+    profileTab === 'posts'
+      ? p.author_type === 'user'
+      : profileTab === 'reposted'
+        ? p.user_reposted === 1
+        : profileTab === 'liked'
+          ? p.user_liked === 1
+          : p.saved === 1
   );
 
   const ttUnread = notifications.filter((n) => n.app === 'tiktoxin' && !n.read).length;
@@ -404,24 +458,23 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
 
             {/* Muted footer links */}
             <div className="mt-2 px-2 text-[11px] leading-relaxed text-white/40">
-              <p>Dopamind · Realitas · Privasi</p>
+              <p>Company · Program · Terms</p>
               <p>© 2026 TikToxin</p>
             </div>
 
-            {/* Bottom dual pills matching "Get Coins" / "Get App" */}
+            {/* Bottom dual pills matching TikTok Web */}
             <div className="mt-2.5 grid grid-cols-2 gap-2">
-              <button
-                onClick={() => onOpenCommand('mcp')}
-                className="flex h-[28px] items-center justify-center gap-1.5 rounded-full border border-white/10 bg-white/[0.08] text-[11px] font-semibold text-white/90 hover:bg-white/[0.14]"
-              >
-                <span className="h-2 w-2 rounded-full bg-[#25f4ee]" />
-                MCP {state.counts.pending_mcp > 0 ? `(${state.counts.pending_mcp})` : ''}
-              </button>
               <button
                 onClick={() => onSwitchApp('miragram')}
                 className="flex h-[28px] items-center justify-center gap-1.5 rounded-full border border-white/10 bg-white/[0.08] text-[11px] font-semibold text-white/90 hover:bg-white/[0.14]"
               >
                 Miragram
+              </button>
+              <button
+                onClick={() => onSwitchApp('chatarsis')}
+                className="flex h-[28px] items-center justify-center gap-1.5 rounded-full border border-white/10 bg-white/[0.08] text-[11px] font-semibold text-white/90 hover:bg-white/[0.14]"
+              >
+                Chatarsis
               </button>
             </div>
           </>
@@ -545,7 +598,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                           {followedSet[currentPost.id] ? 'Following' : 'Follow'}
                         </button>
                       )}
-                      {currentPost.mcp_status === 'pending' && (
+                      {state.spoiler_tags && currentPost.mcp_status === 'pending' && (
                         <button
                           onClick={() => onOpenCommand('mcp')}
                           className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-semibold text-[#25f4ee] backdrop-blur-sm"
@@ -577,8 +630,20 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                   </div>
                 </div>
 
-                {/* Right Floating Action Icons — PURE WHITE ICONS, ZERO GRAY CIRCLES (exact 2026 TikTok!) */}
+                {/* Right Floating Action Icons — TikTok Tako + pure white icons (no gray circles!) */}
                 <div className="absolute right-5 bottom-5 z-10 flex flex-col items-center gap-3.5">
+                  <button
+                    onClick={() => {
+                      setTakoOpen((v) => !v);
+                      setCommentOpen(false);
+                    }}
+                    className="group flex flex-col items-center gap-0.5 text-white drop-shadow-md"
+                    title="Tako"
+                  >
+                    <TakoIcon active={takoOpen} />
+                    <span className="text-[11px] font-semibold">Tako</span>
+                  </button>
+
                   <button
                     onClick={() => interact(currentPost, 'like')}
                     className="group flex flex-col items-center gap-0.5 text-white drop-shadow-md"
@@ -593,7 +658,10 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                   </button>
 
                   <button
-                    onClick={() => setCommentOpen((v) => !v)}
+                    onClick={() => {
+                      setCommentOpen((v) => !v);
+                      setTakoOpen(false);
+                    }}
                     className="group flex flex-col items-center gap-0.5 text-white drop-shadow-md"
                     title="Comments"
                   >
@@ -757,20 +825,24 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                 </button>
               </div>
 
-              {/* Subtle 1-line reality metrics */}
+              {/* Quiet views line (spoiler / ego pills hidden unless spoiler_tags is enabled in Settings!) */}
               <div className="flex items-center justify-between border-y border-white/[0.08] px-4 py-2 text-[11px] text-[#8a8b91]">
                 <span className="inline-flex items-center gap-1.5">
-                  <Eye className="h-3 w-3" /> {currentPost.views_count} dilihat
-                  <span className={`ml-1 rounded-full border px-1.5 py-[0.5px] text-[9px] font-semibold ${heatColor(currentPost.ego_heat)}`}>
-                    {heatLabel(currentPost.ego_heat)} {currentPost.ego_heat}
-                  </span>
+                  <Eye className="h-3 w-3" /> {currentPost.views_count} views
+                  {state.spoiler_tags && (
+                    <span className={`ml-1 rounded-full border px-1.5 py-[0.5px] text-[9px] font-semibold ${heatColor(currentPost.ego_heat)}`}>
+                      {heatLabel(currentPost.ego_heat)} {currentPost.ego_heat}
+                    </span>
+                  )}
                 </span>
-                <button onClick={() => setShowEgoNote((v) => !v)} className="hover:text-white">
-                  {showEgoNote ? 'Tutup' : 'Sinyal'}
-                </button>
+                {state.spoiler_tags && (
+                  <button onClick={() => setShowEgoNote((v) => !v)} className="hover:text-white">
+                    {showEgoNote ? 'Tutup' : 'Sinyal'}
+                  </button>
+                )}
               </div>
 
-              {showEgoNote && currentPost.psych_pattern_labels.length > 0 && (
+              {state.spoiler_tags && showEgoNote && currentPost.psych_pattern_labels.length > 0 && (
                 <div className="flex flex-wrap gap-1.5 border-b border-white/[0.08] px-4 py-2">
                   {currentPost.psych_pattern_labels.map((lbl) => (
                     <span key={lbl} className="rounded-md bg-white/[0.07] px-2 py-0.5 text-[10px] text-white/75">
@@ -780,16 +852,16 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                 </div>
               )}
 
-              {currentPost.mcp_status === 'pending' && (
+              {state.spoiler_tags && currentPost.mcp_status === 'pending' && (
                 <button
                   onClick={() => onOpenCommand('mcp')}
                   className="mx-4 mt-3 rounded-lg border border-white/10 bg-white/[0.05] px-3 py-2 text-left text-[11px] text-[#25f4ee] hover:bg-white/[0.08]"
                 >
-                  Menunggu balasan agen via MCP Antigravity →
+                  Menunggu balasan via MCP →
                 </button>
               )}
 
-              {currentPost.scheduled_count > 0 && currentPost.next_delivery_at && (
+              {state.spoiler_tags && currentPost.scheduled_count > 0 && currentPost.next_delivery_at && (
                 <div className="mx-4 mt-2 rounded-lg bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-200">
                   {currentPost.scheduled_count} reaksi masuk {countdownLabel(currentPost.next_delivery_at)}
                 </div>
@@ -799,7 +871,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
               <div className="flex-1 overflow-y-auto px-4 py-3 space-y-4">
                 {rootComments.length === 0 ? (
                   <p className="py-16 text-center text-xs text-white/45">
-                    Belum ada komentar. Hening juga bagian dari realitas.
+                    Be the first to comment.
                   </p>
                 ) : (
                   rootComments.map((c) => {
@@ -874,33 +946,125 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
               </form>
             </aside>
           )}
+
+          {/* TikTok Tako Contextual Assistant Drawer */}
+          {takoOpen && currentPost && (
+            <aside className="flex w-[368px] shrink-0 flex-col overflow-hidden rounded-[16px] border border-white/[0.12] bg-[#121212]">
+              <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3.5">
+                <div className="flex items-center gap-2">
+                  <TakoIcon active />
+                  <div>
+                    <h3 className="text-[15px] font-bold leading-none">Tako</h3>
+                    <p className="mt-0.5 text-[11px] text-[#8a8b91]">Pencarian & info kontekstual</p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setTakoOpen(false)}
+                  className="flex h-[28px] w-[28px] items-center justify-center rounded-full bg-white/10 text-white/80 hover:bg-white/20"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
+                <p className="text-[12px] text-white/55">Saran cepat untuk video ini:</p>
+                <div className="flex flex-wrap gap-2">
+                  {['Jelaskan konteks video ini', 'Apa sudut pandang objektifnya?', 'kripto', 'olahraga'].map((prompt) => (
+                    <button
+                      key={prompt}
+                      onClick={() => askTako(prompt)}
+                      className="rounded-full border border-white/12 bg-white/[0.06] px-3 py-1.5 text-[12px] text-white/90 hover:bg-white/[0.12]"
+                    >
+                      {prompt}
+                    </button>
+                  ))}
+                </div>
+
+                {takoMessages.map((msg, i) => (
+                  <div key={i} className={`space-y-2 ${msg.role === 'user' ? 'flex justify-end' : ''}`}>
+                    <div
+                      className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-snug ${
+                        msg.role === 'user' ? 'bg-[#fe2c55] text-white' : 'bg-white/[0.08] text-white/92'
+                      }`}
+                    >
+                      {msg.text}
+                    </div>
+                    {msg.postIds && msg.postIds.length > 0 && (
+                      <div className="grid grid-cols-2 gap-2 pt-1">
+                        {msg.postIds.map((pid) => {
+                          const found = posts.find((x) => x.id === pid);
+                          if (!found) return null;
+                          return (
+                            <button
+                              key={pid}
+                              onClick={() => {
+                                const idx = filteredPosts.findIndex((x) => x.id === pid);
+                                if (idx >= 0) setActiveIndex(idx);
+                              }}
+                              className={`overflow-hidden rounded-xl border border-white/10 bg-gradient-to-br p-2.5 text-left ${found.bg_gradient}`}
+                            >
+                              <p className="line-clamp-2 text-[11px] font-bold text-white">{found.title || found.caption}</p>
+                              <p className="mt-1 text-[10px] text-white/60">{found.views_count} views</p>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  askTako(takoInput);
+                }}
+                className="flex items-center gap-2 border-t border-white/[0.08] px-4 py-3"
+              >
+                <input
+                  value={takoInput}
+                  onChange={(e) => setTakoInput(e.target.value)}
+                  placeholder="Tanya Tako atau cari topik..."
+                  className="h-[40px] flex-1 rounded-full bg-white/[0.08] px-4 text-[13px] text-white placeholder-white/45 outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={!takoInput.trim()}
+                  className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full bg-[#25f4ee] text-black disabled:bg-white/10 disabled:text-white/35"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                </button>
+              </form>
+            </aside>
+          )}
         </main>
       )}
 
-      {/* Explore Grid (clean TikTok Explore style) */}
+      {/* Explore Grid (exact 2026 TikTok Explore: category chips + portrait grid + heart count + 2-line title + muted author) */}
       {section === 'explore' && (
-        <main className="flex-1 overflow-y-auto px-8 py-6">
+        <main className="flex-1 overflow-y-auto px-7 py-5">
           <div className="mb-5 flex flex-wrap items-center gap-2">
             {[
               { id: 'all', label: 'All' },
               { id: 'finance_crypto', label: 'Kripto' },
-              { id: 'stocks_trading', label: 'Saham' },
-              { id: 'sports_athletics', label: 'Olahraga' },
+              { id: 'stocks_trading', label: 'Saham & Trading' },
+              { id: 'sports_athletics', label: 'Sports' },
+              { id: 'career_achievement', label: 'Career' },
               { id: 'emotion_vent', label: 'Emosi' },
-              { id: 'daily_life', label: 'Keseharian' },
+              { id: 'daily_life', label: 'Daily Life' },
             ].map((d) => (
               <button
                 key={d.id}
                 onClick={() => setDomainFilter(d.id)}
                 className={`rounded-lg px-3.5 py-1.5 text-[13px] font-semibold transition ${
-                  domainFilter === d.id ? 'bg-white text-black' : 'bg-white/[0.08] text-white/85 hover:bg-white/[0.14]'
+                  domainFilter === d.id ? 'bg-white text-black' : 'bg-white/[0.1] text-white/90 hover:bg-white/[0.16]'
                 }`}
               >
                 {d.label}
               </button>
             ))}
           </div>
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
             {filteredPosts.map((p, idx) => (
               <button
                 key={p.id}
@@ -910,7 +1074,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                 }}
                 className="group space-y-2 text-left"
               >
-                <div className="relative aspect-[3/4] overflow-hidden rounded-xl bg-[#161618]">
+                <div className="relative aspect-[3/4] overflow-hidden rounded-[8px] bg-[#161618]">
                   {p.media_type === 'video' && p.media_urls[0] ? (
                     <video src={p.media_urls[0]} muted className="h-full w-full object-cover transition group-hover:scale-105" />
                   ) : p.media_type === 'image' && p.media_urls[0] ? (
@@ -921,10 +1085,15 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                     </div>
                   )}
                   <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 text-[12px] font-bold text-white drop-shadow">
-                    <Play className="h-3.5 w-3.5 fill-white" /> {p.views_count}
+                    <Heart className="h-3.5 w-3.5" /> {formatCount(p.likes_count)}
                   </span>
                 </div>
-                <p className="line-clamp-2 text-[13px] text-white/90">{p.caption}</p>
+                <div className="space-y-0.5 px-0.5">
+                  <p className="line-clamp-2 text-[13px] font-medium leading-snug text-white/92">{p.title || p.caption}</p>
+                  <p className="truncate text-[12px] text-[#8a8b91]">
+                    {p.author_type === 'persona' ? p.author_persona?.display_name : state.user_profile.display_name}
+                  </p>
+                </div>
               </button>
             ))}
           </div>
@@ -956,29 +1125,58 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
         </main>
       )}
 
-      {/* Profile */}
+      {/* Profile (exact 2026 TikTok Web: 172px avatar, Edit profile/Settings/Share buttons, 4 tabs: Videos/Reposts/Favorites/Liked) */}
       {section === 'profile' && (
-        <main className="flex-1 overflow-y-auto px-10 py-8">
-          <div className="mx-auto max-w-5xl space-y-6">
-            <div className="flex items-center gap-6">
-              <Avatar initials={state.user_profile.avatar_initials} gradient={state.user_profile.avatar_color} size="xl" />
-              <div className="space-y-1.5">
-                <h2 className="text-2xl font-extrabold">{state.user_profile.handle}</h2>
-                <p className="text-sm text-white/75">{state.user_profile.display_name}</p>
-                <div className="flex gap-5 pt-1 text-[14px]">
+        <main className="flex-1 overflow-y-auto px-10 py-9">
+          <div className="mx-auto max-w-6xl space-y-7">
+            <div className="flex items-start gap-7">
+              <Avatar
+                initials={state.user_profile.avatar_initials}
+                gradient={state.user_profile.avatar_color}
+                size="xl"
+                className="!h-[164px] !w-[164px] !text-5xl"
+              />
+              <div className="space-y-3 pt-2">
+                <div className="flex items-baseline gap-3">
+                  <h2 className="text-[28px] font-bold leading-none">{state.user_profile.display_name}</h2>
+                  <span className="text-[16px] text-white/60">{state.user_profile.handle}</span>
+                </div>
+                <div className="flex gap-5 text-[15px]">
                   <span><strong>{state.user_profile.following}</strong> <span className="text-white/60">Following</span></span>
                   <span><strong>{state.user_profile.followers}</strong> <span className="text-white/60">Followers</span></span>
                   <span><strong>{posts.filter((p) => p.author_type === 'user').reduce((s, p) => s + p.likes_count, 0)}</strong> <span className="text-white/60">Likes</span></span>
                 </div>
-                <p className="max-w-lg pt-1 text-[13px] text-white/75">{state.user_profile.bio}</p>
+                <div className="flex items-center gap-2.5 pt-1">
+                  <button
+                    onClick={() => onOpenCommand('settings')}
+                    className="h-[40px] rounded-lg bg-white/[0.1] px-5 text-[14px] font-semibold hover:bg-white/[0.16]"
+                  >
+                    Edit profile
+                  </button>
+                  <button
+                    onClick={() => onOpenUpload('tiktoxin')}
+                    className="h-[40px] rounded-lg bg-white/[0.1] px-5 text-[14px] font-semibold hover:bg-white/[0.16]"
+                  >
+                    Upload video
+                  </button>
+                  <button
+                    onClick={() => onOpenCommand('settings')}
+                    className="flex h-[40px] w-[40px] items-center justify-center rounded-full bg-white/[0.1] hover:bg-white/[0.16]"
+                    title="Settings"
+                  >
+                    <SlidersHorizontal className="h-4 w-4" />
+                  </button>
+                </div>
+                <p className="max-w-lg text-[14px] text-white/80">{state.user_profile.bio}</p>
               </div>
             </div>
 
-            <div className="flex gap-8 border-b border-white/[0.12] text-[15px] font-bold">
+            <div className="flex gap-9 border-b border-white/[0.12] text-[15px] font-bold">
               {[
                 { id: 'posts', label: 'Videos' },
                 { id: 'reposted', label: 'Reposts' },
                 { id: 'saved', label: 'Favorites' },
+                { id: 'liked', label: 'Liked' },
               ].map((t) => (
                 <button
                   key={t.id}
@@ -992,32 +1190,42 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
               ))}
             </div>
 
-            <div className="grid grid-cols-3 gap-3 md:grid-cols-4 lg:grid-cols-5">
-              {profilePosts.map((p) => (
-                <button
-                  key={p.id}
-                  onClick={() => {
-                    const idx = posts.findIndex((x) => x.id === p.id);
-                    if (idx >= 0) setActiveIndex(idx);
-                    setSection('foryou');
-                  }}
-                  className="relative aspect-[3/4] overflow-hidden rounded-lg bg-[#161618]"
-                >
-                  {p.media_type === 'video' && p.media_urls[0] ? (
-                    <video src={p.media_urls[0]} muted className="h-full w-full object-cover" />
-                  ) : p.media_type === 'image' && p.media_urls[0] ? (
-                    <img src={p.media_urls[0]} alt="" className="h-full w-full object-cover" />
-                  ) : (
-                    <div className={`flex h-full items-center justify-center bg-gradient-to-br p-3 text-center ${p.bg_gradient}`}>
-                      <p className="line-clamp-4 text-xs font-bold text-white">{p.title || p.caption}</p>
-                    </div>
-                  )}
-                  <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 text-[11px] font-bold text-white drop-shadow">
-                    <Play className="h-3 w-3 fill-white" /> {p.views_count}
-                  </span>
-                </button>
-              ))}
-            </div>
+            {profilePosts.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-24 text-center space-y-3">
+                <div className="flex h-[72px] w-[72px] items-center justify-center rounded-full bg-white/[0.08] text-white/70">
+                  <PlusSquare className="h-8 w-8" />
+                </div>
+                <p className="text-[18px] font-bold">Upload your first video</p>
+                <p className="text-[13px] text-white/50">Your videos will appear here</p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-3 gap-4 md:grid-cols-4 lg:grid-cols-6">
+                {profilePosts.map((p) => (
+                  <button
+                    key={p.id}
+                    onClick={() => {
+                      const idx = posts.findIndex((x) => x.id === p.id);
+                      if (idx >= 0) setActiveIndex(idx);
+                      setSection('foryou');
+                    }}
+                    className="relative aspect-[3/4] overflow-hidden rounded-[8px] bg-[#161618]"
+                  >
+                    {p.media_type === 'video' && p.media_urls[0] ? (
+                      <video src={p.media_urls[0]} muted className="h-full w-full object-cover" />
+                    ) : p.media_type === 'image' && p.media_urls[0] ? (
+                      <img src={p.media_urls[0]} alt="" className="h-full w-full object-cover" />
+                    ) : (
+                      <div className={`flex h-full items-center justify-center bg-gradient-to-br p-3 text-center ${p.bg_gradient}`}>
+                        <p className="line-clamp-4 text-xs font-bold text-white">{p.title || p.caption}</p>
+                      </div>
+                    )}
+                    <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 text-[11px] font-bold text-white drop-shadow">
+                      <Play className="h-3 w-3 fill-white" /> {p.views_count}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </main>
       )}

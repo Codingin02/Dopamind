@@ -64,6 +64,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
   const [popHeartId, setPopHeartId] = useState<string | null>(null);
   const [expandedCaps, setExpandedCaps] = useState<Record<string, boolean>>({});
   const [carouselIdx, setCarouselIdx] = useState<Record<string, number>>({});
+  const [followedSet, setFollowedSet] = useState<Record<string, boolean>>({});
   const [menuPostId, setMenuPostId] = useState<string | null>(null);
   const [profileTab, setProfileTab] = useState<'posts' | 'reposted' | 'saved'>('posts');
   const [showAddStory, setShowAddStory] = useState(false);
@@ -499,17 +500,31 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                       </div>
 
                       <div className="relative flex items-center gap-2.5">
-                        <button
-                          onClick={() => onOpenCommand('telemetry')}
-                          className="h-[32px] rounded-lg px-3.5 text-[13px] font-semibold transition hover:opacity-90"
-                          style={{
-                            backgroundColor: 'var(--ig-secondary-background)',
-                            color: post.ego_heat >= 75 ? '#ff7b89' : 'var(--ig-primary-text)',
-                          }}
-                          title={`Ego heat: ${post.ego_heat}/100`}
-                        >
-                          {heatLabel(post.ego_heat)}
-                        </button>
+                        {post.author_type === 'persona' ? (
+                          <button
+                            onClick={() =>
+                              setFollowedSet((prev) => ({ ...prev, [post.id]: !prev[post.id] }))
+                            }
+                            className="h-[32px] rounded-lg px-3.5 text-[13px] font-semibold transition hover:opacity-90"
+                            style={{
+                              backgroundColor: 'var(--ig-secondary-background)',
+                              color: 'var(--ig-primary-text)',
+                            }}
+                          >
+                            {followedSet[post.id] ? 'Following' : 'Follow'}
+                          </button>
+                        ) : state.spoiler_tags ? (
+                          <button
+                            onClick={() => onOpenCommand('telemetry')}
+                            className="h-[32px] rounded-lg px-3.5 text-[13px] font-semibold transition hover:opacity-90"
+                            style={{
+                              backgroundColor: 'var(--ig-secondary-background)',
+                              color: post.ego_heat >= 75 ? '#ff7b89' : 'var(--ig-primary-text)',
+                            }}
+                          >
+                            {heatLabel(post.ego_heat)}
+                          </button>
+                        ) : null}
                         <button
                           onClick={() => setMenuPostId(menuPostId === post.id ? null : post.id)}
                           className="p-1 opacity-85 hover:opacity-100"
@@ -625,18 +640,18 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                     </div>
 
                     <div className="mt-1 flex flex-wrap items-center gap-3 px-0.5 text-[12px]" style={{ color: 'var(--ig-secondary-text)' }}>
-                      <span>{post.views_count} dilihat</span>
+                      <span>{post.views_count} views</span>
                       {post.comments_count > 0 && (
                         <button onClick={() => setDetailPostId(post.id)} className="hover:underline">
                           {post.comments_count === 1 ? 'View 1 comment' : `View all ${post.comments_count} comments`}
                         </button>
                       )}
-                      {post.mcp_status === 'pending' && (
+                      {state.spoiler_tags && post.mcp_status === 'pending' && (
                         <button onClick={() => onOpenCommand('mcp')} style={{ color: 'var(--ig-link)' }}>
                           Antrian MCP
                         </button>
                       )}
-                      {post.scheduled_count > 0 && post.next_delivery_at && (
+                      {state.spoiler_tags && post.scheduled_count > 0 && post.next_delivery_at && (
                         <span className="text-amber-300">
                           {post.scheduled_count} reaksi · {countdownLabel(post.next_delivery_at)}
                         </span>
@@ -683,7 +698,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
               </div>
 
               <div className="space-y-3">
-                {personas.slice(0, 5).map((p) => (
+                {personas.slice(0, 5).map((p, idx) => (
                   <div key={p.id} className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-3 min-w-0">
                       <Avatar
@@ -695,7 +710,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                       <div className="min-w-0 leading-tight">
                         <p className="truncate text-[13px] font-semibold">{p.handle}</p>
                         <p className="truncate text-[11px]" style={{ color: 'var(--ig-secondary-text)' }}>
-                          {p.short_label}
+                          {state.spoiler_tags ? p.short_label : idx % 2 === 0 ? 'Suggested for you' : 'Follows you'}
                         </p>
                       </div>
                     </div>
@@ -704,14 +719,14 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                       className="text-[12px] font-semibold transition hover:opacity-80"
                       style={{ color: 'var(--ig-link)' }}
                     >
-                      Chat
+                      Follow
                     </button>
                   </div>
                 ))}
               </div>
 
               <div className="mt-7 space-y-2 text-[11px] leading-relaxed" style={{ color: 'var(--ig-tertiary-text)' }}>
-                <p>About · Help · Dopamind · MCP ({state.counts.pending_mcp}) · Ego ({state.avg_ego_heat}) · Privacy</p>
+                <p>About · Help · Press · API · Privacy · Terms · Locations · Language</p>
                 <p>© 2026 MIRAGRAM</p>
               </div>
             </aside>
@@ -719,45 +734,87 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
         </main>
       )}
 
-      {/* Profile Page */}
+      {/* Profile Page — Exact 2026 Instagram Web (680px header, 150px avatar + Note pill, full-width Edit/Archive buttons, icon-only tabs!) */}
       {section === 'profile' && (
-        <main className="flex-1 overflow-y-auto px-8 py-10">
+        <main className="flex-1 overflow-y-auto px-8 py-9">
           <div className="mx-auto max-w-[935px] space-y-10">
-            <div className="flex items-center gap-14 px-8">
-              <Avatar
-                initials={state.user_profile.avatar_initials}
-                gradient={state.user_profile.avatar_color}
-                size="xl"
-                className="!h-[140px] !w-[140px] !text-4xl"
-              />
-              <div className="space-y-4">
-                <div className="flex items-center gap-4">
-                  <h2 className="text-[20px] font-normal">{state.user_profile.handle}</h2>
+            <div className="mx-auto max-w-[680px] space-y-6">
+              <div className="flex items-center gap-10">
+                <div className="relative shrink-0 pt-3">
                   <button
-                    onClick={() => onOpenCommand('settings')}
-                    className="h-[32px] rounded-lg px-4 text-[13px] font-semibold"
-                    style={{ backgroundColor: 'var(--ig-secondary-background)' }}
+                    onClick={() => setShowAddStory(true)}
+                    className="absolute top-0 left-3 z-10 rounded-full px-3 py-1 text-[11px] shadow-md"
+                    style={{ backgroundColor: 'var(--ig-secondary-background)', color: 'var(--ig-secondary-text)' }}
                   >
-                    Settings
+                    Note...
                   </button>
+                  <Avatar
+                    initials={state.user_profile.avatar_initials}
+                    gradient={state.user_profile.avatar_color}
+                    size="xl"
+                    className="!h-[150px] !w-[150px] !text-4xl"
+                  />
                 </div>
-                <div className="flex gap-8 text-[15px]">
-                  <span><strong>{posts.filter((p) => p.author_type === 'user').length}</strong> posts</span>
-                  <span><strong>{state.user_profile.followers}</strong> followers</span>
-                  <span><strong>{state.user_profile.following}</strong> following</span>
-                </div>
-                <div className="text-[14px] leading-snug">
-                  <p className="font-semibold">{state.user_profile.display_name}</p>
-                  <p className="max-w-md" style={{ color: 'var(--ig-secondary-text)' }}>{state.user_profile.bio}</p>
+                <div className="space-y-3">
+                  <div className="flex items-center gap-3">
+                    <h2 className="text-[22px] font-bold">{state.user_profile.handle}</h2>
+                    <button
+                      onClick={() => onOpenCommand('settings')}
+                      className="rounded-full p-1.5 opacity-85 hover:bg-white/[0.08]"
+                      title="Settings"
+                    >
+                      <SlidersHorizontal className="h-5 w-5" />
+                    </button>
+                  </div>
+                  <div className="flex gap-6 text-[14px]">
+                    <span><strong>{posts.filter((p) => p.author_type === 'user').length}</strong> posts</span>
+                    <span><strong>{state.user_profile.followers}</strong> followers</span>
+                    <span><strong>{state.user_profile.following}</strong> following</span>
+                  </div>
+                  <p className="max-w-md text-[13.5px] leading-snug" style={{ color: 'var(--ig-secondary-text)' }}>
+                    {state.user_profile.bio}
+                  </p>
                 </div>
               </div>
+
+              {/* Full-width dual rounded buttons matching real 2026 IG Profile */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  onClick={() => onOpenCommand('settings')}
+                  className="h-[44px] rounded-[8px] text-[14px] font-semibold transition hover:brightness-110"
+                  style={{ backgroundColor: 'var(--ig-secondary-background)' }}
+                >
+                  Edit profile
+                </button>
+                <button
+                  onClick={() => setProfileTab('saved')}
+                  className="h-[44px] rounded-[8px] text-[14px] font-semibold transition hover:brightness-110"
+                  style={{ backgroundColor: 'var(--ig-secondary-background)' }}
+                >
+                  View archive
+                </button>
+              </div>
+
+              {/* Circular New highlight */}
+              <button
+                onClick={() => setShowAddStory(true)}
+                className="flex flex-col items-center gap-1.5 w-fit"
+              >
+                <span
+                  className="flex h-[74px] w-[74px] items-center justify-center rounded-full border text-3xl font-light"
+                  style={{ borderColor: 'var(--ig-separator)', backgroundColor: 'rgba(255,255,255,0.03)', color: 'var(--ig-secondary-text)' }}
+                >
+                  +
+                </span>
+                <span className="text-[12px] font-semibold">New</span>
+              </button>
             </div>
 
-            <div className="flex justify-center gap-14 border-t text-[12px] font-semibold uppercase tracking-widest" style={{ borderColor: 'var(--ig-separator)' }}>
+            <div className="flex justify-center gap-14 border-b" style={{ borderColor: 'var(--ig-separator)' }}>
               {[
                 { id: 'posts', label: 'Posts', icon: Grid },
-                { id: 'reposted', label: 'Reposts', icon: Repeat2 },
                 { id: 'saved', label: 'Saved', icon: Bookmark },
+                { id: 'reposted', label: 'Reposts', icon: Repeat2 },
               ].map((t) => {
                 const Icon = t.icon;
                 const active = profileTab === t.id;
@@ -765,19 +822,20 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                   <button
                     key={t.id}
                     onClick={() => setProfileTab(t.id as any)}
-                    className="-mt-px flex items-center gap-1.5 border-t pt-3.5 transition"
+                    title={t.label}
+                    className="-mb-px flex h-[44px] w-[64px] items-center justify-center border-b-2 transition"
                     style={{
                       borderColor: active ? 'var(--ig-primary-text)' : 'transparent',
                       color: active ? 'var(--ig-primary-text)' : 'var(--ig-tertiary-text)',
                     }}
                   >
-                    <Icon className="h-3.5 w-3.5" /> {t.label}
+                    <Icon className="h-[22px] w-[22px]" strokeWidth={active ? 2.2 : 1.7} />
                   </button>
                 );
               })}
             </div>
 
-            <div className="grid grid-cols-3 gap-1">
+            <div className="grid grid-cols-3 gap-[2px]">
               {profilePosts.map((p) => (
                 <button
                   key={p.id}
@@ -887,9 +945,11 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                   <span className="text-[14px] font-semibold">
                     {detailPost.author_persona?.handle || state.user_profile.handle}
                   </span>
-                  <span className={`rounded-full border px-1.5 py-[1px] text-[9px] font-bold ${heatColor(detailPost.ego_heat)}`}>
-                    {detailPost.ego_heat}
-                  </span>
+                  {state.spoiler_tags && (
+                    <span className={`rounded-full border px-1.5 py-[1px] text-[9px] font-bold ${heatColor(detailPost.ego_heat)}`}>
+                      {detailPost.ego_heat}
+                    </span>
+                  )}
                 </div>
                 <MoreHorizontal className="h-5 w-5 opacity-80" />
               </div>

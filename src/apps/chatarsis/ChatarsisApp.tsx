@@ -462,21 +462,21 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                   <p className="truncate text-[15px] font-semibold">{selectedThread.title}</p>
                   <p className="truncate text-[11px] text-zinc-400">
                     {selectedThread.typing_persona ? (
-                      <span className="font-semibold text-[#00a884]">
-                        {selectedThread.typing_persona.display_name} sedang mengetik...
+                      <span className="font-medium text-[#00a884]">
+                        {selectedThread.kind === 'group' ? `${selectedThread.typing_persona.display_name} ` : ''}sedang mengetik...
                       </span>
                     ) : selectedThread.kind === 'group' ? (
                       selectedThread.member_ids
                         .map((id) => personas.find((p) => p.id === id)?.display_name || id)
                         .join(', ')
                     ) : (
-                      selectedThread.persona?.archetype || 'Online'
+                      'online'
                     )}
                   </p>
                 </div>
               </button>
               <div className="flex items-center gap-1">
-                {pendingMcp > 0 && (
+                {state.spoiler_tags && pendingMcp > 0 && (
                   <button
                     onClick={() => onOpenCommand('mcp')}
                     className="mr-1 inline-flex items-center gap-1 rounded-full bg-cyan-500/15 px-2.5 py-1 text-[11px] font-semibold text-cyan-300"
@@ -513,7 +513,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
             {/* Chat Wallpaper Messages */}
             <div className={`flex-1 overflow-y-auto px-6 py-5 space-y-2.5 ${isDark ? 'wa-wallpaper-dark' : 'wa-wallpaper-light'}`}>
               <div className="mx-auto mb-4 w-fit rounded-lg bg-[#182229]/90 px-3 py-1 text-[11px] text-amber-200/85 shadow">
-                Ruang privat lokal • Pesan disimpan di komputer ini & dibaca MCP hanya saat kamu memproses antrian.
+                Pesan tersimpan secara lokal dan privat di perangkat ini.
               </div>
 
               {visibleMessages.map((m) => {
@@ -640,12 +640,12 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                 );
               })}
 
-              {/* Scheduled / Typing indicator */}
-              {scheduled.length > 0 && (
+              {/* Scheduled countdown only visible when spoiler_tags (developer/debug view) is enabled */}
+              {state.spoiler_tags && scheduled.length > 0 && (
                 <div className="flex items-center gap-2 pt-2">
                   <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/25 bg-[#202c33]/90 px-3 py-1.5 text-xs text-emerald-300">
                     <Clock className="h-3.5 w-3.5 animate-pulse" />
-                    {scheduled[0].persona?.display_name || 'Agen'} akan membalas dalam {countdownLabel(scheduled[0].deliver_at)}
+                    {scheduled[0].persona?.display_name || 'Seseorang'} akan membalas dalam {countdownLabel(scheduled[0].deliver_at)}
                     {scheduled.length > 1 ? ` (+${scheduled.length - 1} pesan)` : ''}
                   </div>
                 </div>

@@ -651,8 +651,30 @@ app.post('/api/stories', (req, res) => {
     now + 24 * 3_600_000,
     now
   );
+
+  // Also queue newly uploaded Story directly into mcp_queue so MCP immediately sees it!
+  const analysis = analyzePsychology(text, { app: 'miragram', mediaType: mediaUrl ? inferMediaType(mediaUrl) : 'text' });
+  const queueId = uid('mcpq');
+  db.prepare(`
+    INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at)
+    VALUES (?, 'story_created', 'miragram', ?, NULL, ?, 'pending', ?)
+  `).run(
+    queueId,
+    id,
+    JSON.stringify({
+      story_id: id,
+      text,
+      media_url: mediaUrl,
+      domain: analysis.domain,
+      patterns: analysis.patterns,
+      ego_heat: analysis.ego_heat,
+      recommended_personas: analysis.recommended_cast.personas,
+    }),
+    now
+  );
+
   broadcast({ type: 'stories_updated' });
-  res.status(201).json({ story: db.prepare('SELECT * FROM stories WHERE id = ?').get(id) });
+  res.status(201).json({ story: db.prepare('SELECT * FROM stories WHERE id = ?').get(id), queue_id: queueId });
 });
 
 app.post('/api/stories/:id/seen', (req, res) => {
