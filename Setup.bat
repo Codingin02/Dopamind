@@ -47,7 +47,7 @@ echo.
 echo [3/4] Komponen Opsional:
 set /p "OPT_SHORTCUT=Buat shortcut Dopamind di Desktop? (Y/N): "
 if /I "%OPT_SHORTCUT%"=="Y" (
-  powershell -NoProfile -Command "$ws=New-Object -ComObject WScript.Shell; $s=$ws.CreateShortcut([Environment]::GetFolderPath('Desktop')+'\Dopamind.lnk'); $s.TargetPath='%~dp0Dopamind.bat'; $s.WorkingDirectory='%~dp0'; $s.Description='Dopamind - Cermin Realitas'; $s.Save()"
+  powershell -NoProfile -Command "$ws=New-Object -ComObject WScript.Shell; $s=$ws.CreateShortcut([Environment]::GetFolderPath('Desktop')+'\Dopamind.lnk'); $s.TargetPath='%~dp0Dopamind.bat'; $s.WorkingDirectory='%~dp0'; if (Test-Path '%~dp0public\dopamind.ico') { $s.IconLocation='%~dp0public\dopamind.ico,0' }; $s.Description='Dopamind - Cermin Realitas'; $s.Save()"
   echo   - Shortcut Desktop dibuat.
 )
 

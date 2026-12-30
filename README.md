@@ -44,7 +44,9 @@ Klik ganda **[Setup.bat](Setup.bat)** untuk memasang dependensi wajib (Node.js +
 Setelah itu, klik ganda **[Dopamind.bat](Dopamind.bat)** kapan saja — berjalan ringan sebagai aplikasi web lokal di jendela Edge/Chrome `--app` (tanpa bloat `.exe` / Electron ganda).
 
 Fitur tambahan:
-- **25 akun manusia Indonesia bervariasi** (termasuk si malas, malas-tapi-jago, hustler, FOMO, overthinker, senior bijak, pemula, flexer halus) lengkap dengan debat antar-warga & tool MCP `dopamind_create_agent_dialogue`.
+- **28 akun manusia Indonesia bervariasi** (termasuk yang bijak, FOMO, malas, malas-tapi-jago, hustler, people pleaser, overthinker, senior, pemula, flexer halus) lintas **13+ topik hidup** lengkap dengan debat antar-warga & tool MCP `dopamind_create_agent_dialogue`.
+- **Launcher Hub ala Google Play Games PC** + logo seragam + animasi smooth (Light & Dark Mode) + setup awal **tanpa login** (tanpa email/password).
+- **Voice Note & transkrip otomatis (`id-ID`)** di Chatarsis, Miragram DM, dan TikToxin Messages — terbaca oleh Antigravity MCP (`dopamind_update_transcript`, `dopamind://guide/voice`) maupun OmniRoute Whisper (`/audio/transcriptions`).
 - **Emoticon & stiker animasi** berbeda per platform (TikToxin, Chatarsis, Miragram).
 - **Dashboard Evaluasi (`Cermin Ego`)**: grafik tren panas ego, benar vs perlu koreksi, statistik kalimat & kata, histogram jam 24 jam, ledger token Antigravity (MCP) & **OmniRoute** (`http://127.0.0.1:20128/v1`).
 - **Rekap Mingguan 3D (Three.js)** bergaya *Spotify Wrapped*: muncul otomatis di akhir pekan (Sabtu/Minggu) dan bisa dibuka kapan saja dari **Command Center → Rekap 3D Mingguan** lengkap dengan ekspor poster PNG.
@@ -73,3 +75,7 @@ Tool MCP yang tersedia:
 ```bash
 npm run test
 ```
+
+## Lisensi
+
+Proyek ini bersifat **privat & non-komersial** (untuk penggunaan refleksi diri pribadi). Lihat detail lengkap di [LICENSE](LICENSE).

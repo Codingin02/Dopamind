@@ -1,0 +1,39 @@
+DOPAMIND PERSONAL NON-COMMERCIAL LICENSE
+Copyright (c) 2026 Codingin02
+
+All rights reserved, except as expressly stated below.
+
+1. Personal & Private Use Only
+   This software ("Dopamind"), including its source code, UI design, prompts,
+   psychology rules, media assets, and documentation, is created and licensed
+   strictly for private, personal, non-commercial self-reflection and learning
+   by the repository owner.
+
+2. Restrictions
+   Without prior written permission from the copyright holder, you may NOT:
+   - Use this software or any derivative work for commercial purposes, SaaS,
+     paid products, advertising, or monetization;
+   - Redistribute, sublicense, publish publicly, or sell copies of the software
+     or its modified versions;
+   - Claim affiliation with, endorsement by, or ownership of third-party
+     platforms referenced conceptually in the documentation.
+
+3. Local Privacy & Data Ownership
+   All user-generated content, media uploads, voice recordings, transcripts,
+   and SQLite database files created inside the `data/` directory belong solely
+   to the user and remain strictly local to the user's device.
+
+4. Third-Party Dependencies
+   Third-party open-source packages installed via npm remain governed by their
+   respective upstream licenses (as recorded in `package-lock.json`).
+
+5. Disclaimer of Warranty
+   THIS SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY
+   ARISING FROM THE USE OF THIS SOFTWARE.
+
+6. Not Medical Advice
+   Dopamind is a personal journaling and self-awareness tool, not a substitute
+   for licensed psychological counseling, medical diagnosis, or financial advice.
