@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1080">
+  <defs>
+    <linearGradient id="bg3" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#1c120d"/>
+      <stop offset="52%" stop-color="#111113"/>
+      <stop offset="100%" stop-color="#040405"/>
+    </linearGradient>
+    <radialGradient id="amber" cx="30%" cy="28%" r="48%">
+      <stop offset="0%" stop-color="#f97316" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#f97316" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1080" height="1080" fill="url(#bg3)"/>
+  <rect width="1080" height="1080" fill="url(#amber)"/>
+  <g fill="none" stroke="#f97316" stroke-opacity="0.22" stroke-width="2">
+    <circle cx="540" cy="490" r="190"/>
+    <circle cx="540" cy="490" r="280"/>
+    <circle cx="540" cy="490" r="370" stroke-dasharray="14 14"/>
+    <line x1="120" y1="490" x2="960" y2="490"/>
+    <line x1="540" y1="120" x2="540" y2="860"/>
+  </g>
+  <g font-family="Inter, Segoe UI, sans-serif" text-anchor="middle">
+    <text x="540" y="458" fill="#fb923c" font-size="24" font-weight="600" letter-spacing="5">MATCH WIN · 17:45</text>
+    <text x="540" y="545" fill="#fafafa" font-size="112" font-weight="800">5 – 2</text>
+    <text x="540" y="610" fill="#a1a1aa" font-size="28" font-weight="500">Waspada efek halo setelah menang</text>
+    <text x="540" y="950" fill="#e4e4e7" font-size="30" font-weight="600">Lapangan ≠ Market</text>
+    <text x="540" y="998" fill="#71717a" font-size="24">Mulai besok tetap dari nol.</text>
+  </g>
+</svg>

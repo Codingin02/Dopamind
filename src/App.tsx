@@ -1,0 +1,249 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { api, playSoftTick } from './lib/api';
+import type {
+  AppKey,
+  AppStateOverview,
+  ChatThread,
+  NotificationItem,
+  Persona,
+  Post,
+  Story,
+} from './lib/types';
+import { TikToxinApp } from './apps/tiktoxin/TikToxinApp';
+import { ChatarsisApp } from './apps/chatarsis/ChatarsisApp';
+import { MiragramApp } from './apps/miragram/MiragramApp';
+import { UploadModal } from './components/UploadModal';
+import { ShareModal } from './components/ShareModal';
+import { CommandCenter } from './components/CommandCenter';
+
+export const App: React.FC = () => {
+  const [activeApp, setActiveApp] = useState<AppKey>('tiktoxin');
+  const [state, setState] = useState<AppStateOverview | null>(null);
+  const [personas, setPersonas] = useState<Persona[]>([]);
+  const [tiktoxinPosts, setTiktoxinPosts] = useState<Post[]>([]);
+  const [miragramPosts, setMiragramPosts] = useState<Post[]>([]);
+  const [threads, setThreads] = useState<ChatThread[]>([]);
+  const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
+  const [stories, setStories] = useState<Story[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [uploadApp, setUploadApp] = useState<'tiktoxin' | 'miragram'>('tiktoxin');
+  const [sharePost, setSharePost] = useState<Post | null>(null);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [commandTab, setCommandTab] = useState<'mcp' | 'telemetry' | 'personas' | 'settings'>('mcp');
+  const [toast, setToast] = useState<string | null>(null);
+  const soundEnabledRef = useRef(false);
+
+  useEffect(() => {
+    soundEnabledRef.current = Boolean(state?.sound_enabled);
+  }, [state?.sound_enabled]);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 3200);
+  }, []);
+
+  const refreshBootstrap = useCallback(async () => {
+    const data = await api<{ state: AppStateOverview; personas: Persona[] }>('/api/bootstrap');
+    setState(data.state);
+    setPersonas(data.personas);
+    document.documentElement.classList.toggle('dark', data.state.theme === 'dark');
+    document.documentElement.classList.toggle('light', data.state.theme === 'light');
+  }, []);
+
+  const refreshPosts = useCallback(async () => {
+    const [tt, ig] = await Promise.all([
+      api<{ posts: Post[] }>('/api/posts?app=tiktoxin'),
+      api<{ posts: Post[] }>('/api/posts?app=miragram'),
+    ]);
+    setTiktoxinPosts(tt.posts);
+    setMiragramPosts(ig.posts);
+  }, []);
+
+  const refreshChats = useCallback(async () => {
+    const data = await api<{ threads: ChatThread[] }>('/api/chats');
+    setThreads(data.threads);
+    setActiveThreadId((prev) => prev || data.threads[0]?.id || null);
+  }, []);
+
+  const refreshStories = useCallback(async () => {
+    const data = await api<{ stories: Story[] }>('/api/stories');
+    setStories(data.stories);
+  }, []);
+
+  const refreshNotifs = useCallback(async () => {
+    const data = await api<{ notifications: NotificationItem[] }>('/api/notifications');
+    setNotifications(data.notifications);
+  }, []);
+
+  const refreshAll = useCallback(async () => {
+    await Promise.all([refreshBootstrap(), refreshPosts(), refreshChats(), refreshStories(), refreshNotifs()]);
+  }, [refreshBootstrap, refreshPosts, refreshChats, refreshStories, refreshNotifs]);
+
+  useEffect(() => {
+    refreshAll().catch((err) => console.error('Bootstrap error:', err));
+  }, [refreshAll]);
+
+  // Real-time SSE connection for staggered organic arrivals
+  useEffect(() => {
+    const es = new EventSource('/api/events');
+    es.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === 'tick_delivered') {
+          if (msg.changed > 0) {
+            refreshAll();
+            if (soundEnabledRef.current) playSoftTick();
+          } else if (msg.post_ids?.length) {
+            refreshPosts();
+          }
+        } else if (
+          ['post_created', 'post_updated', 'post_deleted', 'chat_updated', 'mcp_batch_submitted', 'full_refresh', 'state_updated', 'personas_updated', 'notifications_updated', 'stories_updated'].includes(msg.type)
+        ) {
+          refreshAll();
+        }
+      } catch {
+        // ignore heartbeat parse
+      }
+    };
+    return () => es.close();
+  }, [refreshAll, refreshPosts]);
+
+  // Fallback soft poll every 20s for countdown text accuracy
+  useEffect(() => {
+    const id = window.setInterval(() => refreshBootstrap().catch(() => {}), 20000);
+    return () => window.clearInterval(id);
+  }, [refreshBootstrap]);
+
+  async function toggleTheme() {
+    if (!state) return;
+    const nextTheme = state.theme === 'dark' ? 'light' : 'dark';
+    const res = await api<{ state: AppStateOverview }>('/api/settings', {
+      method: 'PATCH',
+      body: JSON.stringify({ theme: nextTheme }),
+    });
+    setState(res.state);
+    document.documentElement.classList.toggle('dark', nextTheme === 'dark');
+    document.documentElement.classList.toggle('light', nextTheme === 'light');
+  }
+
+  async function readAllNotifs() {
+    await api('/api/notifications/read-all', { method: 'POST' });
+    refreshNotifs();
+    refreshBootstrap();
+  }
+
+  if (!state) {
+    return (
+      <div className="flex h-screen w-screen flex-col items-center justify-center bg-black text-white gap-3">
+        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-[#25f4ee] via-emerald-400 to-[#fe2c55] text-xl font-black text-black">
+          D
+        </div>
+        <p className="text-sm font-medium text-zinc-400">Menyiapkan cermin realitas...</p>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      {activeApp === 'tiktoxin' && (
+        <TikToxinApp
+          posts={tiktoxinPosts}
+          state={state}
+          personas={personas}
+          notifications={notifications}
+          onRefreshPosts={() => { refreshPosts(); refreshBootstrap(); }}
+          onOpenUpload={(app) => { setUploadApp(app); setUploadOpen(true); }}
+          onSharePost={(p) => setSharePost(p)}
+          onSwitchApp={setActiveApp}
+          onOpenCommand={(tab = 'mcp') => { setCommandTab(tab); setCommandOpen(true); }}
+          onReadAllNotifs={readAllNotifs}
+        />
+      )}
+
+      {activeApp === 'chatarsis' && (
+        <ChatarsisApp
+          threads={threads}
+          stories={stories}
+          personas={personas}
+          state={state}
+          activeThreadId={activeThreadId}
+          onSelectThread={(id) => setActiveThreadId(id)}
+          onRefreshChats={() => { refreshChats(); refreshBootstrap(); }}
+          onRefreshStories={refreshStories}
+          onSwitchApp={setActiveApp}
+          onOpenCommand={(tab = 'mcp') => { setCommandTab(tab); setCommandOpen(true); }}
+          onToggleTheme={toggleTheme}
+        />
+      )}
+
+      {activeApp === 'miragram' && (
+        <MiragramApp
+          posts={miragramPosts}
+          stories={stories}
+          personas={personas}
+          notifications={notifications}
+          state={state}
+          onRefreshPosts={() => { refreshPosts(); refreshBootstrap(); }}
+          onRefreshStories={refreshStories}
+          onOpenUpload={(app) => { setUploadApp(app); setUploadOpen(true); }}
+          onSharePost={(p) => setSharePost(p)}
+          onSwitchApp={setActiveApp}
+          onOpenCommand={(tab = 'mcp') => { setCommandTab(tab); setCommandOpen(true); }}
+          onToggleTheme={toggleTheme}
+          onReadAllNotifs={readAllNotifs}
+        />
+      )}
+
+      <UploadModal
+        open={uploadOpen}
+        defaultApp={uploadApp}
+        theme={state.theme}
+        onClose={() => setUploadOpen(false)}
+        onCreated={(post) => {
+          refreshAll();
+          setActiveApp(post.app);
+          showToast(
+            post.mcp_status === 'pending'
+              ? 'Diunggah! Masuk antrian MCP Antigravity (menunggu balasan acak bertahap).'
+              : 'Unggahan berhasil diterbitkan.'
+          );
+        }}
+      />
+
+      <ShareModal
+        post={sharePost}
+        theme={state.theme}
+        onClose={() => setSharePost(null)}
+        onShared={(threadId) => {
+          setActiveThreadId(threadId);
+          refreshChats();
+          showToast('Dibagikan ke Chatarsis untuk refleksi.');
+        }}
+      />
+
+      <CommandCenter
+        open={commandOpen}
+        initialTab={commandTab}
+        state={state}
+        personas={personas}
+        onClose={() => setCommandOpen(false)}
+        onStateChange={(next) => {
+          setState(next);
+          document.documentElement.classList.toggle('dark', next.theme === 'dark');
+          document.documentElement.classList.toggle('light', next.theme === 'light');
+        }}
+        onRefreshAll={refreshAll}
+      />
+
+      {toast && (
+        <div className="fixed bottom-5 left-1/2 z-[60] -translate-x-1/2 rounded-full border border-white/15 bg-[#18181b]/95 px-5 py-2.5 text-xs font-semibold text-white shadow-2xl backdrop-blur">
+          {toast}
+        </div>
+      )}
+    </>
+  );
+};
+
+export default App;

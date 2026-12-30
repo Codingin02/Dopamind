@@ -1,0 +1,1140 @@
+import express from 'express';
+import cors from 'cors';
+import multer from 'multer';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { getDb, getSetting, setSetting, seedSampleWorld, UPLOADS_DIR, PROJECT_ROOT, uid } from './db.mjs';
+import { analyzePsychology, computeStaggeredDelaySeconds, domainLabel, patternLabel } from './psych.mjs';
+import { isBridgeEnabled, runOptionalBridge } from './llm_bridge.mjs';
+import { DEFAULT_PERSONAS, DEFAULT_USER_PROFILE } from './personas.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DIST_DIR = path.join(PROJECT_ROOT, 'dist');
+const PUBLIC_SEED_DIR = path.join(PROJECT_ROOT, 'public', 'seed');
+const PORT = Number(process.env.PORT || 3740);
+const HOST = process.env.HOST || '127.0.0.1';
+
+const ALLOWED_MEDIA_EXTS = new Set([
+  '.jpg', '.jpeg', '.png', '.webp', '.gif',
+  '.mp4', '.webm', '.mov', '.m4v',
+  '.mp3', '.wav', '.m4a', '.ogg', '.opus',
+]);
+
+const MIME_MAP = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mov': 'video/quicktime',
+  '.m4v': 'video/x-m4v',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.m4a': 'audio/mp4',
+  '.ogg': 'audio/ogg',
+  '.opus': 'audio/ogg',
+  '.svg': 'image/svg+xml',
+};
+
+const app = express();
+app.use(cors({ origin: true }));
+app.use(express.json({ limit: '4mb' }));
+
+// SSE subscribers
+const sseClients = new Set();
+
+function broadcast(event) {
+  const payload = `data: ${JSON.stringify({ ...event, ts: Date.now() })}\n\n`;
+  for (const res of sseClients) {
+    try {
+      res.write(payload);
+    } catch {
+      sseClients.delete(res);
+    }
+  }
+}
+
+// Multer disk storage with strict extension allowlist & random filename
+const storage = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, UPLOADS_DIR),
+  filename: (_req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    const safeExt = ALLOWED_MEDIA_EXTS.has(ext) ? ext : '.bin';
+    cb(null, `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}${safeExt}`);
+  },
+});
+
+const upload = multer({
+  storage,
+  limits: { fileSize: 120 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    if (!ALLOWED_MEDIA_EXTS.has(ext)) {
+      return cb(new Error(`Tipe file ${ext || 'tidak dikenal'} tidak didukung.`));
+    }
+    cb(null, true);
+  },
+});
+
+function inferMediaType(filename = '') {
+  const ext = path.extname(filename).toLowerCase();
+  if (['.mp4', '.webm', '.mov', '.m4v'].includes(ext)) return 'video';
+  if (['.mp3', '.wav', '.m4a', '.ogg', '.opus'].includes(ext)) return 'audio';
+  return 'image';
+}
+
+function safeParseJson(str, fallback) {
+  if (!str) return fallback;
+  try {
+    return JSON.parse(str);
+  } catch {
+    return fallback;
+  }
+}
+
+function streamFileWithRange(req, res, filePath) {
+  if (!fs.existsSync(filePath)) return res.status(404).end('Not found');
+  const stat = fs.statSync(filePath);
+  const ext = path.extname(filePath).toLowerCase();
+  const contentType = MIME_MAP[ext] || 'application/octet-stream';
+  const range = req.headers.range;
+
+  if (range) {
+    const match = /bytes=(\d*)-(\d*)/.exec(range);
+    if (!match) return res.status(416).end();
+    const start = match[1] ? Number.parseInt(match[1], 10) : 0;
+    const end = match[2] ? Math.min(Number.parseInt(match[2], 10), stat.size - 1) : stat.size - 1;
+    if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= stat.size) {
+      res.setHeader('Content-Range', `bytes */${stat.size}`);
+      return res.status(416).end();
+    }
+    res.writeHead(206, {
+      'Content-Range': `bytes ${start}-${end}/${stat.size}`,
+      'Accept-Ranges': 'bytes',
+      'Content-Length': end - start + 1,
+      'Content-Type': contentType,
+      'Cache-Control': 'private, max-age=3600',
+    });
+    fs.createReadStream(filePath, { start, end }).pipe(res);
+  } else {
+    res.writeHead(200, {
+      'Content-Length': stat.size,
+      'Accept-Ranges': 'bytes',
+      'Content-Type': contentType,
+      'Cache-Control': 'private, max-age=3600',
+    });
+    fs.createReadStream(filePath).pipe(res);
+  }
+}
+
+// Media endpoints (strict basename guard against path traversal)
+app.get('/media/:filename', (req, res) => {
+  const clean = path.basename(req.params.filename);
+  const full = path.join(UPLOADS_DIR, clean);
+  if (!full.startsWith(UPLOADS_DIR)) return res.status(403).end();
+  streamFileWithRange(req, res, full);
+});
+
+app.get('/seed/:filename', (req, res) => {
+  const clean = path.basename(req.params.filename);
+  const full = path.join(PUBLIC_SEED_DIR, clean);
+  if (!full.startsWith(PUBLIC_SEED_DIR)) return res.status(403).end();
+  streamFileWithRange(req, res, full);
+});
+
+// Helper serializers
+function getPersonaMap(db) {
+  const rows = db.prepare('SELECT * FROM personas').all();
+  return Object.fromEntries(rows.map((p) => [p.id, p]));
+}
+
+function enrichPost(db, row, pMap) {
+  const comments = db
+    .prepare(
+      `SELECT * FROM comments
+       WHERE post_id = ? AND status = 'delivered'
+       ORDER BY created_at ASC`
+    )
+    .all(row.id)
+    .map((c) => ({
+      ...c,
+      persona: c.persona_id ? pMap[c.persona_id] || null : null,
+    }));
+
+  const scheduledComments = db
+    .prepare(
+      `SELECT COUNT(*) as c, MIN(deliver_at) as next_at
+       FROM comments WHERE post_id = ? AND status = 'scheduled'`
+    )
+    .get(row.id);
+
+  const scheduledReactions = db
+    .prepare(
+      `SELECT COUNT(*) as c, MIN(deliver_at) as next_at
+       FROM reactions WHERE target_type = 'post' AND target_id = ? AND status = 'scheduled'`
+    )
+    .get(row.id);
+
+  const seenCount = db
+    .prepare(
+      `SELECT COUNT(*) as c FROM reactions
+       WHERE target_type = 'post' AND target_id = ? AND kind = 'seen_ignore' AND status = 'delivered'`
+    )
+    .get(row.id).c;
+
+  const psychPatterns = safeParseJson(row.psych_patterns_json, []);
+
+  return {
+    ...row,
+    media_urls: safeParseJson(row.media_urls_json, []),
+    hashtags: safeParseJson(row.hashtags_json, []),
+    psych_patterns: psychPatterns,
+    psych_pattern_labels: psychPatterns.map(patternLabel),
+    domain_label: domainLabel(row.domain),
+    author_persona: row.author_persona_id ? pMap[row.author_persona_id] || null : null,
+    comments,
+    comments_count: comments.length,
+    scheduled_count: (scheduledComments?.c || 0) + (scheduledReactions?.c || 0),
+    next_delivery_at: [scheduledComments?.next_at, scheduledReactions?.next_at]
+      .filter(Boolean)
+      .sort((a, b) => a - b)[0] || null,
+    seen_ignore_count: seenCount,
+  };
+}
+
+function getOverviewState(db) {
+  const pendingMcp = db.prepare(`SELECT COUNT(*) as c FROM mcp_queue WHERE status = 'pending'`).get().c;
+  const scheduledComments = db.prepare(`SELECT COUNT(*) as c FROM comments WHERE status = 'scheduled'`).get().c;
+  const scheduledMessages = db.prepare(`SELECT COUNT(*) as c FROM chat_messages WHERE status = 'scheduled'`).get().c;
+  const scheduledReactions = db.prepare(`SELECT COUNT(*) as c FROM reactions WHERE status = 'scheduled'`).get().c;
+  const unreadNotifs = db.prepare(`SELECT COUNT(*) as c FROM notifications WHERE read = 0`).get().c;
+  const unreadChats = db.prepare(`SELECT COALESCE(SUM(unread_count), 0) as c FROM chat_threads`).get().c;
+  const latestTel = db
+    .prepare(`SELECT AVG(ego_heat) as avg_heat FROM (SELECT ego_heat FROM telemetry ORDER BY created_at DESC LIMIT 10)`)
+    .get();
+
+  return {
+    timing_mode: getSetting(db, 'timing_mode', 'realistic'),
+    theme: getSetting(db, 'theme', 'dark'),
+    spoiler_tags: getSetting(db, 'spoiler_tags', true),
+    sound_enabled: getSetting(db, 'sound_enabled', false),
+    user_profile: getSetting(db, 'user_profile', DEFAULT_USER_PROFILE),
+    llm_bridge: (() => {
+      const cfg = getSetting(db, 'llm_bridge', { enabled: false, provider: 'gemini', endpoint: '', model: '', api_key: '' });
+      return { ...cfg, api_key: cfg.api_key ? '••••••••' : '', has_key: Boolean(cfg.api_key) };
+    })(),
+    last_mcp_heartbeat: getSetting(db, 'last_mcp_heartbeat', null),
+    counts: {
+      pending_mcp: pendingMcp,
+      scheduled_total: scheduledComments + scheduledMessages + scheduledReactions,
+      scheduled_comments: scheduledComments,
+      scheduled_messages: scheduledMessages,
+      scheduled_reactions: scheduledReactions,
+      unread_notifications: unreadNotifs,
+      unread_chats: unreadChats,
+    },
+    avg_ego_heat: Math.round(latestTel?.avg_heat || 0),
+  };
+}
+
+// SSE stream
+app.get('/api/events', (req, res) => {
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  });
+  res.write(`data: ${JSON.stringify({ type: 'connected', ts: Date.now() })}\n\n`);
+  sseClients.add(res);
+  req.on('close', () => sseClients.delete(res));
+});
+
+// Internal ping from MCP stdio server when it writes directly to SQLite
+app.post('/api/internal/notify', (req, res) => {
+  broadcast(req.body || { type: 'mcp_update' });
+  res.json({ ok: true });
+});
+
+// Health & bootstrap
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true, app: 'dopamind', time: Date.now() });
+});
+
+app.get('/api/bootstrap', (_req, res) => {
+  const db = getDb();
+  const personas = db.prepare('SELECT * FROM personas ORDER BY category, display_name').all();
+  res.json({
+    state: getOverviewState(db),
+    personas,
+  });
+});
+
+// Settings
+app.patch('/api/settings', (req, res) => {
+  const db = getDb();
+  const body = req.body || {};
+  if (['realistic', 'fast', 'instant'].includes(body.timing_mode)) {
+    setSetting(db, 'timing_mode', body.timing_mode);
+  }
+  if (['dark', 'light'].includes(body.theme)) {
+    setSetting(db, 'theme', body.theme);
+  }
+  if (typeof body.spoiler_tags === 'boolean') {
+    setSetting(db, 'spoiler_tags', body.spoiler_tags);
+  }
+  if (typeof body.sound_enabled === 'boolean') {
+    setSetting(db, 'sound_enabled', body.sound_enabled);
+  }
+  if (body.user_profile && typeof body.user_profile === 'object') {
+    const cur = getSetting(db, 'user_profile', DEFAULT_USER_PROFILE);
+    setSetting(db, 'user_profile', { ...cur, ...body.user_profile });
+  }
+  if (body.llm_bridge && typeof body.llm_bridge === 'object') {
+    const cur = getSetting(db, 'llm_bridge', {});
+    const next = { ...cur, ...body.llm_bridge };
+    if (body.llm_bridge.api_key === '••••••••') next.api_key = cur.api_key || '';
+    setSetting(db, 'llm_bridge', next);
+  }
+  const state = getOverviewState(db);
+  broadcast({ type: 'state_updated', state });
+  res.json({ state });
+});
+
+// Personas
+app.get('/api/personas', (_req, res) => {
+  const db = getDb();
+  res.json({ personas: db.prepare('SELECT * FROM personas ORDER BY category, display_name').all() });
+});
+
+app.patch('/api/personas/:id', (req, res) => {
+  const db = getDb();
+  const p = db.prepare('SELECT * FROM personas WHERE id = ?').get(req.params.id);
+  if (!p) return res.status(404).json({ error: 'Persona tidak ditemukan' });
+  const allowed = ['display_name', 'role_summary', 'voice_guide', 'bio', 'weight', 'min_delay_sec', 'max_delay_sec', 'active'];
+  const updates = {};
+  for (const k of allowed) {
+    if (req.body?.[k] !== undefined) updates[k] = req.body[k];
+  }
+  if (Object.keys(updates).length) {
+    const cols = Object.keys(updates).map((k) => `${k} = ?`).join(', ');
+    db.prepare(`UPDATE personas SET ${cols} WHERE id = ?`).run(...Object.values(updates), req.params.id);
+  }
+  broadcast({ type: 'personas_updated' });
+  res.json({ persona: db.prepare('SELECT * FROM personas WHERE id = ?').get(req.params.id) });
+});
+
+// Media upload
+app.post('/api/upload', upload.single('file'), (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'File tidak ditemukan.' });
+  const url = `/media/${req.file.filename}`;
+  res.json({
+    url,
+    filename: req.file.filename,
+    original_name: req.file.originalname,
+    media_type: inferMediaType(req.file.filename),
+    size: req.file.size,
+  });
+});
+
+// Posts (TikToxin & Miragram)
+app.get('/api/posts', (req, res) => {
+  const db = getDb();
+  const appFilter = req.query.app;
+  const domainFilter = req.query.domain;
+  const limit = Math.min(100, Number(req.query.limit || 40));
+  const pMap = getPersonaMap(db);
+
+  let sql = 'SELECT * FROM posts WHERE 1=1';
+  const params = [];
+  if (appFilter === 'tiktoxin' || appFilter === 'miragram') {
+    sql += ' AND app = ?';
+    params.push(appFilter);
+  }
+  if (domainFilter && domainFilter !== 'all') {
+    sql += ' AND domain = ?';
+    params.push(domainFilter);
+  }
+  sql += ' ORDER BY created_at DESC LIMIT ?';
+  params.push(limit);
+
+  const rows = db.prepare(sql).all(...params);
+  res.json({ posts: rows.map((r) => enrichPost(db, r, pMap)) });
+});
+
+app.get('/api/posts/:id', (req, res) => {
+  const db = getDb();
+  const row = db.prepare('SELECT * FROM posts WHERE id = ?').get(req.params.id);
+  if (!row) return res.status(404).json({ error: 'Post tidak ditemukan' });
+  const pMap = getPersonaMap(db);
+  res.json({ post: enrichPost(db, row, pMap) });
+});
+
+app.post('/api/posts', async (req, res) => {
+  const db = getDb();
+  const body = req.body || {};
+  const targetApp = body.app === 'miragram' ? 'miragram' : 'tiktoxin';
+  const caption = String(body.caption || '').trim();
+  const title = String(body.title || '').trim();
+  const mediaUrls = Array.isArray(body.media_urls) ? body.media_urls.filter(Boolean) : [];
+  const mediaType = ['video', 'image', 'text', 'carousel'].includes(body.media_type)
+    ? body.media_type
+    : mediaUrls.length > 1
+      ? 'carousel'
+      : mediaUrls.length === 1
+        ? inferMediaType(mediaUrls[0])
+        : 'text';
+
+  if (!caption && !title && mediaUrls.length === 0) {
+    return res.status(400).json({ error: 'Isi caption, judul, atau lampirkan foto/video.' });
+  }
+
+  const hashtags = Array.isArray(body.hashtags)
+    ? body.hashtags
+    : [...new Set((caption.match(/#([\w]+)/g) || []).map((t) => t.slice(1).toLowerCase()))];
+
+  const analysis = analyzePsychology(`${title} ${caption}`, {
+    app: targetApp,
+    domain: body.domain || 'auto',
+    mediaType,
+  });
+
+  const now = Date.now();
+  const postId = uid(targetApp === 'tiktoxin' ? 'tt' : 'ig');
+  const askAgents = body.request_agent_review !== false;
+
+  db.prepare(`
+    INSERT INTO posts (
+      id, app, author_type, author_persona_id, media_type, media_urls_json, bg_gradient,
+      title, caption, hashtags_json, music_title, domain, psych_patterns_json, ego_heat,
+      likes_count, user_liked, saved, reposts_count, user_reposted, shares_count,
+      views_count, target_views, mcp_status, is_seed, created_at
+    ) VALUES (?, ?, 'user', NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, 0, 0, 1, ?, ?, 0, ?)
+  `).run(
+    postId,
+    targetApp,
+    mediaType,
+    JSON.stringify(mediaUrls),
+    body.bg_gradient || 'from-zinc-900 via-neutral-950 to-black',
+    title,
+    caption,
+    JSON.stringify(hashtags),
+    body.music_title || (targetApp === 'tiktoxin' ? 'Suara asli — ruang refleksi' : ''),
+    analysis.domain,
+    JSON.stringify(analysis.patterns),
+    analysis.ego_heat,
+    analysis.recommended_cast.suggested_silent_views,
+    askAgents ? 'pending' : 'seeded',
+    now
+  );
+
+  // Record analyzer telemetry
+  db.prepare(`
+    INSERT INTO telemetry (
+      id, source_app, target_type, target_id, domain, patterns_json, ego_heat,
+      reflection_summary, grounding_prompt, created_by, created_at
+    ) VALUES (?, ?, 'post', ?, ?, ?, ?, ?, '', 'analyzer', ?)
+  `).run(
+    uid('tel'),
+    targetApp,
+    postId,
+    analysis.domain,
+    JSON.stringify(analysis.patterns),
+    analysis.ego_heat,
+    `Terdeteksi domain ${domainLabel(analysis.domain)} dengan pola: ${analysis.patterns.map(patternLabel).join(', ')}.`,
+    now
+  );
+
+  let queueItem = null;
+  if (askAgents) {
+    const queueId = uid('mcpq');
+    const payload = {
+      post_id: postId,
+      app: targetApp,
+      media_type: mediaType,
+      title,
+      caption,
+      hashtags,
+      domain: analysis.domain,
+      patterns: analysis.patterns,
+      ego_heat: analysis.ego_heat,
+      ego_risk_level: analysis.ego_risk_level,
+      recommended_personas: analysis.recommended_cast.personas,
+    };
+    db.prepare(`
+      INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at)
+      VALUES (?, 'post_created', ?, ?, NULL, ?, 'pending', ?)
+    `).run(queueId, targetApp, postId, JSON.stringify(payload), now);
+    queueItem = { id: queueId, ...payload };
+
+    if (isBridgeEnabled(db)) {
+      runOptionalBridge(db, { id: queueId, event_type: 'post_created', app: targetApp, target_id: postId }, payload, broadcast).catch((err) => {
+        console.error('[llm_bridge] failed:', err.message);
+      });
+    }
+  }
+
+  const created = db.prepare('SELECT * FROM posts WHERE id = ?').get(postId);
+  const enriched = enrichPost(db, created, getPersonaMap(db));
+  broadcast({ type: 'post_created', app: targetApp, post: enriched });
+  res.status(201).json({ post: enriched, analysis, queue: queueItem });
+});
+
+app.delete('/api/posts/:id', (req, res) => {
+  const db = getDb();
+  const row = db.prepare('SELECT * FROM posts WHERE id = ?').get(req.params.id);
+  if (!row) return res.status(404).json({ error: 'Post tidak ditemukan' });
+  db.prepare('DELETE FROM posts WHERE id = ?').run(req.params.id);
+  db.prepare(`DELETE FROM mcp_queue WHERE target_id = ?`).run(req.params.id);
+  broadcast({ type: 'post_deleted', post_id: req.params.id, app: row.app });
+  res.json({ ok: true });
+});
+
+// Post interactions: like, save, repost, share (including share-to-Chatarsis!)
+app.post('/api/posts/:id/interact', (req, res) => {
+  const db = getDb();
+  const post = db.prepare('SELECT * FROM posts WHERE id = ?').get(req.params.id);
+  if (!post) return res.status(404).json({ error: 'Post tidak ditemukan' });
+  const action = req.body?.action;
+
+  if (action === 'like') {
+    const next = post.user_liked ? 0 : 1;
+    const count = Math.max(0, post.likes_count + (next ? 1 : -1));
+    db.prepare('UPDATE posts SET user_liked = ?, likes_count = ? WHERE id = ?').run(next, count, post.id);
+  } else if (action === 'save') {
+    db.prepare('UPDATE posts SET saved = ? WHERE id = ?').run(post.saved ? 0 : 1, post.id);
+  } else if (action === 'repost') {
+    const next = post.user_reposted ? 0 : 1;
+    const count = Math.max(0, post.reposts_count + (next ? 1 : -1));
+    db.prepare('UPDATE posts SET user_reposted = ?, reposts_count = ? WHERE id = ?').run(next, count, post.id);
+  } else if (action === 'share') {
+    db.prepare('UPDATE posts SET shares_count = shares_count + 1 WHERE id = ?').run(post.id);
+    // Optional bridge directly to a Chatarsis thread
+    const threadId = req.body?.thread_id;
+    if (threadId) {
+      const thread = db.prepare('SELECT * FROM chat_threads WHERE id = ?').get(threadId);
+      if (thread) {
+        const now = Date.now();
+        const note = String(req.body?.note || '').trim();
+        const msgBody = note || `Membagikan postingan dari ${post.app === 'tiktoxin' ? 'TikToxin' : 'Miragram'}: "${(post.title || post.caption).slice(0, 120)}"`;
+        const msgId = uid('msg');
+        db.prepare(`
+          INSERT INTO chat_messages (
+            id, thread_id, sender_type, persona_id, body, media_type, ref_post_id,
+            tick_status, status, deliver_at, delivered_at, created_at
+          ) VALUES (?, ?, 'user', NULL, ?, 'post_ref', ?, 'delivered', 'delivered', ?, ?, ?)
+        `).run(msgId, thread.id, msgBody, post.id, now, now, now);
+        db.prepare('UPDATE chat_threads SET last_message_at = ? WHERE id = ?').run(now, thread.id);
+        db.prepare(`
+          INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at)
+          VALUES (?, 'post_shared', 'chatarsis', ?, ?, ?, 'pending', ?)
+        `).run(
+          uid('mcpq'),
+          msgId,
+          thread.id,
+          JSON.stringify({
+            thread_id: thread.id,
+            thread_title: thread.title,
+            persona_id: thread.persona_id,
+            members: safeParseJson(thread.member_ids_json, []),
+            shared_post_id: post.id,
+            shared_post_app: post.app,
+            shared_post_caption: post.caption,
+            note,
+          }),
+          now
+        );
+        broadcast({ type: 'chat_updated', thread_id: thread.id });
+      }
+    }
+  } else if (action === 'view') {
+    db.prepare('UPDATE posts SET views_count = views_count + 1 WHERE id = ?').run(post.id);
+  } else {
+    return res.status(400).json({ error: 'Aksi tidak dikenal' });
+  }
+
+  const updated = enrichPost(db, db.prepare('SELECT * FROM posts WHERE id = ?').get(post.id), getPersonaMap(db));
+  broadcast({ type: 'post_updated', post: updated });
+  res.json({ post: updated });
+});
+
+// Comments on a post
+app.post('/api/posts/:id/comments', (req, res) => {
+  const db = getDb();
+  const post = db.prepare('SELECT * FROM posts WHERE id = ?').get(req.params.id);
+  if (!post) return res.status(404).json({ error: 'Post tidak ditemukan' });
+  const text = String(req.body?.body || '').trim();
+  const parentId = req.body?.parent_id || null;
+  if (!text) return res.status(400).json({ error: 'Komentar kosong' });
+
+  const now = Date.now();
+  const commentId = uid('c');
+  db.prepare(`
+    INSERT INTO comments (
+      id, post_id, parent_id, author_type, persona_id, body, sentiment, psych_tag,
+      likes_count, user_liked, status, deliver_at, delivered_at, created_at
+    ) VALUES (?, ?, ?, 'user', NULL, ?, 'neutral', '', 0, 0, 'delivered', ?, ?, ?)
+  `).run(commentId, post.id, parentId, text, now, now, now);
+
+  const analysis = analyzePsychology(text, { app: post.app, domain: post.domain });
+  db.prepare(`
+    INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at)
+    VALUES (?, 'user_comment', ?, ?, NULL, ?, 'pending', ?)
+  `).run(
+    uid('mcpq'),
+    post.app,
+    post.id,
+    JSON.stringify({
+      post_id: post.id,
+      comment_id: commentId,
+      parent_id: parentId,
+      user_comment: text,
+      post_caption: post.caption,
+      domain: analysis.domain,
+      patterns: analysis.patterns,
+      ego_heat: analysis.ego_heat,
+      recommended_personas: analysis.recommended_cast.personas,
+    }),
+    now
+  );
+
+  const updated = enrichPost(db, db.prepare('SELECT * FROM posts WHERE id = ?').get(post.id), getPersonaMap(db));
+  broadcast({ type: 'post_updated', post: updated });
+  res.status(201).json({ post: updated, comment_id: commentId });
+});
+
+app.post('/api/comments/:id/like', (req, res) => {
+  const db = getDb();
+  const c = db.prepare('SELECT * FROM comments WHERE id = ?').get(req.params.id);
+  if (!c) return res.status(404).json({ error: 'Komentar tidak ditemukan' });
+  const next = c.user_liked ? 0 : 1;
+  const count = Math.max(0, c.likes_count + (next ? 1 : -1));
+  db.prepare('UPDATE comments SET user_liked = ?, likes_count = ? WHERE id = ?').run(next, count, c.id);
+  const updated = enrichPost(db, db.prepare('SELECT * FROM posts WHERE id = ?').get(c.post_id), getPersonaMap(db));
+  broadcast({ type: 'post_updated', post: updated });
+  res.json({ post: updated });
+});
+
+// Stories (Miragram & Chatarsis Status)
+app.get('/api/stories', (_req, res) => {
+  const db = getDb();
+  const pMap = getPersonaMap(db);
+  const now = Date.now();
+  const rows = db
+    .prepare('SELECT * FROM stories WHERE expires_at > ? ORDER BY created_at DESC')
+    .all(now)
+    .map((s) => ({ ...s, persona: s.author_persona_id ? pMap[s.author_persona_id] || null : null }));
+  res.json({ stories: rows });
+});
+
+app.post('/api/stories', (req, res) => {
+  const db = getDb();
+  const text = String(req.body?.text || '').trim();
+  const mediaUrl = req.body?.media_url || null;
+  if (!text && !mediaUrl) return res.status(400).json({ error: 'Isi teks atau media story.' });
+  const now = Date.now();
+  const id = uid('st');
+  db.prepare(`
+    INSERT INTO stories (
+      id, author_type, author_persona_id, media_type, media_url, text, bg_gradient,
+      views_count, seen_by_user, expires_at, created_at
+    ) VALUES (?, 'user', NULL, ?, ?, ?, ?, 1, 1, ?, ?)
+  `).run(
+    id,
+    mediaUrl ? inferMediaType(mediaUrl) : 'text',
+    mediaUrl,
+    text,
+    req.body?.bg_gradient || 'from-zinc-800 via-neutral-900 to-black',
+    now + 24 * 3_600_000,
+    now
+  );
+  broadcast({ type: 'stories_updated' });
+  res.status(201).json({ story: db.prepare('SELECT * FROM stories WHERE id = ?').get(id) });
+});
+
+app.post('/api/stories/:id/seen', (req, res) => {
+  const db = getDb();
+  db.prepare('UPDATE stories SET seen_by_user = 1 WHERE id = ?').run(req.params.id);
+  res.json({ ok: true });
+});
+
+app.post('/api/stories/:id/reply', (req, res) => {
+  const db = getDb();
+  const story = db.prepare('SELECT * FROM stories WHERE id = ?').get(req.params.id);
+  if (!story) return res.status(404).json({ error: 'Story tidak ditemukan' });
+  const text = String(req.body?.body || '').trim();
+  if (!text) return res.status(400).json({ error: 'Pesan kosong' });
+  const targetPersona = story.author_persona_id || 'antigravity';
+  const threadId = `thread_${targetPersona}`;
+  const thread = db.prepare('SELECT * FROM chat_threads WHERE id = ?').get(threadId);
+  if (!thread) return res.status(404).json({ error: 'Thread tidak ditemukan' });
+  const now = Date.now();
+  const msgId = uid('msg');
+  db.prepare(`
+    INSERT INTO chat_messages (
+      id, thread_id, sender_type, persona_id, body, media_type,
+      tick_status, status, deliver_at, delivered_at, created_at
+    ) VALUES (?, ?, 'user', NULL, ?, 'text', 'delivered', 'delivered', ?, ?, ?)
+  `).run(msgId, thread.id, `[Balas Story: "${story.text.slice(0, 50)}"] ${text}`, now, now, now);
+  db.prepare('UPDATE chat_threads SET last_message_at = ? WHERE id = ?').run(now, thread.id);
+  db.prepare(`
+    INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at)
+    VALUES (?, 'story_reply', 'chatarsis', ?, ?, ?, 'pending', ?)
+  `).run(
+    uid('mcpq'),
+    msgId,
+    thread.id,
+    JSON.stringify({ story_id: story.id, story_text: story.text, reply: text, persona_id: targetPersona }),
+    now
+  );
+  broadcast({ type: 'chat_updated', thread_id: thread.id });
+  res.json({ ok: true, thread_id: thread.id });
+});
+
+// Chatarsis (WhatsApp)
+app.get('/api/chats', (_req, res) => {
+  const db = getDb();
+  const pMap = getPersonaMap(db);
+  const threads = db
+    .prepare('SELECT * FROM chat_threads ORDER BY pinned DESC, last_message_at DESC')
+    .all()
+    .map((t) => {
+      const last = db
+        .prepare(
+          `SELECT * FROM chat_messages
+           WHERE thread_id = ? AND status = 'delivered'
+           ORDER BY created_at DESC LIMIT 1`
+        )
+        .get(t.id);
+      const typing = db
+        .prepare(
+          `SELECT persona_id, deliver_at FROM chat_messages
+           WHERE thread_id = ? AND status = 'scheduled'
+           ORDER BY deliver_at ASC LIMIT 1`
+        )
+        .get(t.id);
+      return {
+        ...t,
+        member_ids: safeParseJson(t.member_ids_json, []),
+        persona: t.persona_id ? pMap[t.persona_id] || null : null,
+        last_message: last
+          ? { ...last, persona: last.persona_id ? pMap[last.persona_id] || null : null }
+          : null,
+        typing_persona:
+          typing && typing.deliver_at - Date.now() < 18_000
+            ? pMap[typing.persona_id] || null
+            : null,
+        scheduled_count: db
+          .prepare(`SELECT COUNT(*) as c FROM chat_messages WHERE thread_id = ? AND status = 'scheduled'`)
+          .get(t.id).c,
+      };
+    });
+  res.json({ threads });
+});
+
+app.post('/api/chats', (req, res) => {
+  const db = getDb();
+  const title = String(req.body?.title || '').trim();
+  const memberIds = Array.isArray(req.body?.member_ids) ? req.body.member_ids.filter(Boolean) : [];
+  if (!title || memberIds.length === 0) {
+    return res.status(400).json({ error: 'Isi nama grup dan pilih minimal 1 persona.' });
+  }
+  const now = Date.now();
+  const id = uid('grp');
+  db.prepare(`
+    INSERT INTO chat_threads (
+      id, kind, title, description, persona_id, member_ids_json, avatar_gradient,
+      initials, pinned, unread_count, last_message_at, created_at
+    ) VALUES (?, 'group', ?, ?, NULL, ?, 'from-emerald-700 via-teal-900 to-zinc-950', ?, 0, 0, ?, ?)
+  `).run(
+    id,
+    title,
+    String(req.body?.description || 'Ruang refleksi kustom.'),
+    JSON.stringify(memberIds),
+    title.slice(0, 2).toUpperCase(),
+    now,
+    now
+  );
+  broadcast({ type: 'chat_updated', thread_id: id });
+  res.status(201).json({ thread: db.prepare('SELECT * FROM chat_threads WHERE id = ?').get(id) });
+});
+
+app.get('/api/chats/:threadId/messages', (req, res) => {
+  const db = getDb();
+  const thread = db.prepare('SELECT * FROM chat_threads WHERE id = ?').get(req.params.threadId);
+  if (!thread) return res.status(404).json({ error: 'Thread tidak ditemukan' });
+
+  const pMap = getPersonaMap(db);
+  db.prepare('UPDATE chat_threads SET unread_count = 0 WHERE id = ?').run(thread.id);
+
+  const messages = db
+    .prepare(
+      `SELECT * FROM chat_messages
+       WHERE thread_id = ? AND status = 'delivered'
+       ORDER BY created_at ASC`
+    )
+    .all(thread.id)
+    .map((m) => ({
+      ...m,
+      reactions: safeParseJson(m.reactions_json, []),
+      persona: m.persona_id ? pMap[m.persona_id] || null : null,
+      ref_post: m.ref_post_id
+        ? db.prepare('SELECT id, app, title, caption, media_type, media_urls_json FROM posts WHERE id = ?').get(m.ref_post_id) || null
+        : null,
+    }));
+
+  const scheduled = db
+    .prepare(
+      `SELECT id, persona_id, deliver_at FROM chat_messages
+       WHERE thread_id = ? AND status = 'scheduled'
+       ORDER BY deliver_at ASC`
+    )
+    .all(thread.id)
+    .map((s) => ({ ...s, persona: s.persona_id ? pMap[s.persona_id] || null : null }));
+
+  const pendingMcp = db
+    .prepare(`SELECT COUNT(*) as c FROM mcp_queue WHERE thread_id = ? AND status = 'pending'`)
+    .get(thread.id).c;
+
+  res.json({
+    thread: {
+      ...thread,
+      member_ids: safeParseJson(thread.member_ids_json, []),
+      persona: thread.persona_id ? pMap[thread.persona_id] || null : null,
+    },
+    messages,
+    scheduled,
+    pending_mcp: pendingMcp,
+  });
+});
+
+app.post('/api/chats/:threadId/messages', async (req, res) => {
+  const db = getDb();
+  const thread = db.prepare('SELECT * FROM chat_threads WHERE id = ?').get(req.params.threadId);
+  if (!thread) return res.status(404).json({ error: 'Thread tidak ditemukan' });
+
+  const text = String(req.body?.body || '').trim();
+  const mediaUrl = req.body?.media_url || null;
+  const mediaType = req.body?.media_type || (mediaUrl ? inferMediaType(mediaUrl) : 'text');
+  if (!text && !mediaUrl) return res.status(400).json({ error: 'Pesan kosong' });
+
+  const now = Date.now();
+  const msgId = uid('msg');
+  db.prepare(`
+    INSERT INTO chat_messages (
+      id, thread_id, sender_type, persona_id, body, media_type, media_url,
+      reply_to_id, reactions_json, psych_tag, tick_status, status, deliver_at, delivered_at, created_at
+    ) VALUES (?, ?, 'user', NULL, ?, ?, ?, ?, '[]', '', 'sent', 'delivered', ?, ?, ?)
+  `).run(msgId, thread.id, text, mediaType, mediaUrl, req.body?.reply_to_id || null, now, now, now);
+
+  db.prepare('UPDATE chat_threads SET last_message_at = ? WHERE id = ?').run(now, thread.id);
+
+  const analysis = analyzePsychology(text, { app: 'chatarsis', mediaType });
+  const queueId = uid('mcpq');
+  const payload = {
+    thread_id: thread.id,
+    thread_kind: thread.kind,
+    thread_title: thread.title,
+    persona_id: thread.persona_id,
+    member_ids: safeParseJson(thread.member_ids_json, []),
+    user_message_id: msgId,
+    user_message: text,
+    media_type: mediaType,
+    domain: analysis.domain,
+    patterns: analysis.patterns,
+    ego_heat: analysis.ego_heat,
+  };
+
+  db.prepare(`
+    INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at)
+    VALUES (?, 'chat_message', 'chatarsis', ?, ?, ?, 'pending', ?)
+  `).run(queueId, msgId, thread.id, JSON.stringify(payload), now);
+
+  // Subtle read-receipt progression (delivered after ~1.5s, read after ~4s if not instant)
+  setTimeout(() => {
+    try {
+      db.prepare(`UPDATE chat_messages SET tick_status = 'delivered' WHERE id = ? AND tick_status = 'sent'`).run(msgId);
+      broadcast({ type: 'chat_updated', thread_id: thread.id });
+    } catch {}
+  }, 1500);
+
+  if (isBridgeEnabled(db)) {
+    runOptionalBridge(db, { id: queueId, event_type: 'chat_message', app: 'chatarsis', target_id: msgId, thread_id: thread.id }, payload, broadcast).catch((err) => {
+      console.error('[llm_bridge] chat failed:', err.message);
+    });
+  }
+
+  broadcast({ type: 'chat_updated', thread_id: thread.id });
+  res.status(201).json({
+    message: db.prepare('SELECT * FROM chat_messages WHERE id = ?').get(msgId),
+    analysis,
+    queue_id: queueId,
+  });
+});
+
+app.post('/api/messages/:id/react', (req, res) => {
+  const db = getDb();
+  const m = db.prepare('SELECT * FROM chat_messages WHERE id = ?').get(req.params.id);
+  if (!m) return res.status(404).json({ error: 'Pesan tidak ditemukan' });
+  const emoji = String(req.body?.emoji || '').slice(0, 8);
+  const current = safeParseJson(m.reactions_json, []);
+  const next = current.includes(emoji) ? current.filter((e) => e !== emoji) : [...current, emoji];
+  db.prepare('UPDATE chat_messages SET reactions_json = ? WHERE id = ?').run(JSON.stringify(next), m.id);
+  broadcast({ type: 'chat_updated', thread_id: m.thread_id });
+  res.json({ reactions: next });
+});
+
+// Notifications
+app.get('/api/notifications', (_req, res) => {
+  const db = getDb();
+  const pMap = getPersonaMap(db);
+  const rows = db
+    .prepare('SELECT * FROM notifications ORDER BY created_at DESC LIMIT 60')
+    .all()
+    .map((n) => ({ ...n, persona: n.actor_persona_id ? pMap[n.actor_persona_id] || null : null }));
+  res.json({ notifications: rows });
+});
+
+app.post('/api/notifications/read-all', (_req, res) => {
+  const db = getDb();
+  db.prepare('UPDATE notifications SET read = 1 WHERE read = 0').run();
+  broadcast({ type: 'notifications_updated' });
+  res.json({ ok: true });
+});
+
+// Telemetry & MCP Queue Inspector
+app.get('/api/analytics', (_req, res) => {
+  const db = getDb();
+  const telemetry = db.prepare('SELECT * FROM telemetry ORDER BY created_at DESC LIMIT 50').all().map((t) => ({
+    ...t,
+    patterns: safeParseJson(t.patterns_json, []),
+    domain_label: domainLabel(t.domain),
+  }));
+  const byDomain = db
+    .prepare('SELECT domain, COUNT(*) as count, AVG(ego_heat) as avg_heat FROM telemetry GROUP BY domain ORDER BY count DESC')
+    .all()
+    .map((d) => ({ ...d, label: domainLabel(d.domain), avg_heat: Math.round(d.avg_heat || 0) }));
+  const personaStats = db
+    .prepare(`
+      SELECT p.id, p.display_name, p.short_label, p.accent_color,
+        (SELECT COUNT(*) FROM comments c WHERE c.persona_id = p.id AND c.status = 'delivered') +
+        (SELECT COUNT(*) FROM chat_messages m WHERE m.persona_id = p.id AND m.status = 'delivered') as delivered_count
+      FROM personas p
+      ORDER BY delivered_count DESC
+    `)
+    .all();
+
+  const patternCounts = {};
+  for (const t of telemetry) {
+    for (const pat of t.patterns) {
+      patternCounts[pat] = (patternCounts[pat] || 0) + 1;
+    }
+  }
+  const topPatterns = Object.entries(patternCounts)
+    .map(([pattern, count]) => ({ pattern, label: patternLabel(pattern), count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 8);
+
+  const postsCount = db.prepare('SELECT app, COUNT(*) as c FROM posts GROUP BY app').all();
+  res.json({
+    overview: getOverviewState(db),
+    by_domain: byDomain,
+    top_patterns: topPatterns,
+    persona_stats: personaStats,
+    recent_telemetry: telemetry.slice(0, 15),
+    posts_count: postsCount,
+  });
+});
+
+app.get('/api/queue', (_req, res) => {
+  const db = getDb();
+  const pMap = getPersonaMap(db);
+  const mcpPending = db
+    .prepare(`SELECT * FROM mcp_queue WHERE status = 'pending' ORDER BY created_at DESC LIMIT 40`)
+    .all()
+    .map((q) => ({ ...q, payload: safeParseJson(q.payload_json, {}) }));
+  const scheduledComments = db
+    .prepare(`SELECT * FROM comments WHERE status = 'scheduled' ORDER BY deliver_at ASC LIMIT 40`)
+    .all()
+    .map((c) => ({ ...c, kind: 'comment', persona: c.persona_id ? pMap[c.persona_id] || null : null }));
+  const scheduledMessages = db
+    .prepare(`SELECT * FROM chat_messages WHERE status = 'scheduled' ORDER BY deliver_at ASC LIMIT 40`)
+    .all()
+    .map((m) => ({ ...m, kind: 'chat_message', persona: m.persona_id ? pMap[m.persona_id] || null : null }));
+  const scheduledReactions = db
+    .prepare(`SELECT * FROM reactions WHERE status = 'scheduled' ORDER BY deliver_at ASC LIMIT 40`)
+    .all()
+    .map((r) => ({ ...r, persona: r.persona_id ? pMap[r.persona_id] || null : null }));
+
+  res.json({
+    mcp_pending: mcpPending,
+    scheduled_items: [...scheduledComments, ...scheduledMessages, ...scheduledReactions].sort(
+      (a, b) => a.deliver_at - b.deliver_at
+    ),
+    overview: getOverviewState(db),
+  });
+});
+
+app.post('/api/queue/flush-now', (_req, res) => {
+  const db = getDb();
+  const now = Date.now();
+  db.prepare(`UPDATE comments SET deliver_at = ? WHERE status = 'scheduled'`).run(now);
+  db.prepare(`UPDATE chat_messages SET deliver_at = ? WHERE status = 'scheduled'`).run(now);
+  db.prepare(`UPDATE reactions SET deliver_at = ? WHERE status = 'scheduled'`).run(now);
+  const delivered = runDeliveryTick(db);
+  res.json({ ok: true, delivered });
+});
+
+app.post('/api/reset-seed', (_req, res) => {
+  const db = getDb();
+  const tables = ['comments', 'reactions', 'chat_messages', 'chat_threads', 'notifications', 'telemetry', 'mcp_queue', 'stories', 'posts'];
+  for (const t of tables) db.exec(`DELETE FROM ${t}`);
+  seedSampleWorld(db);
+  broadcast({ type: 'full_refresh' });
+  res.json({ ok: true });
+});
+
+app.get('/api/export', (_req, res) => {
+  const db = getDb();
+  const data = {
+    exported_at: new Date().toISOString(),
+    posts: db.prepare('SELECT * FROM posts ORDER BY created_at DESC').all(),
+    comments: db.prepare('SELECT * FROM comments ORDER BY created_at ASC').all(),
+    chat_threads: db.prepare('SELECT * FROM chat_threads').all(),
+    chat_messages: db.prepare('SELECT * FROM chat_messages ORDER BY created_at ASC').all(),
+    telemetry: db.prepare('SELECT * FROM telemetry ORDER BY created_at DESC').all(),
+  };
+  res.setHeader('Content-Disposition', 'attachment; filename="dopamind-journal.json"');
+  res.json(data);
+});
+
+// Background delivery ticker (turns scheduled comments/reactions/messages live organically)
+export function runDeliveryTick(db = getDb()) {
+  const now = Date.now();
+  let changed = 0;
+  const touchedPosts = new Set();
+  const touchedThreads = new Set();
+
+  // 1) Deliver scheduled comments
+  const dueComments = db
+    .prepare(`SELECT * FROM comments WHERE status = 'scheduled' AND deliver_at <= ?`)
+    .all(now);
+  for (const c of dueComments) {
+    db.prepare(`UPDATE comments SET status = 'delivered', delivered_at = ? WHERE id = ?`).run(now, c.id);
+    const p = db.prepare('SELECT display_name FROM personas WHERE id = ?').get(c.persona_id);
+    const post = db.prepare('SELECT app FROM posts WHERE id = ?').get(c.post_id);
+    if (post) {
+      db.prepare(`
+        INSERT INTO notifications (id, app, type, actor_persona_id, target_type, target_id, preview, read, created_at)
+        VALUES (?, ?, 'comment', ?, 'post', ?, ?, 0, ?)
+      `).run(uid('n'), post.app, c.persona_id, c.post_id, `${p?.display_name || 'Seseorang'}: ${c.body.slice(0, 72)}`, now);
+      touchedPosts.add(c.post_id);
+    }
+    changed++;
+  }
+
+  // 2) Deliver scheduled reactions (like/repost/share/save/seen_ignore)
+  const dueReactions = db
+    .prepare(`SELECT * FROM reactions WHERE status = 'scheduled' AND deliver_at <= ?`)
+    .all(now);
+  for (const r of dueReactions) {
+    db.prepare(`UPDATE reactions SET status = 'delivered', delivered_at = ? WHERE id = ?`).run(now, r.id);
+    if (r.target_type === 'post') {
+      const post = db.prepare('SELECT app FROM posts WHERE id = ?').get(r.target_id);
+      const p = db.prepare('SELECT display_name FROM personas WHERE id = ?').get(r.persona_id);
+      if (post) {
+        if (r.kind === 'like') {
+          db.prepare('UPDATE posts SET likes_count = likes_count + 1 WHERE id = ?').run(r.target_id);
+          db.prepare(`
+            INSERT INTO notifications (id, app, type, actor_persona_id, target_type, target_id, preview, read, created_at)
+            VALUES (?, ?, 'like', ?, 'post', ?, ?, 0, ?)
+          `).run(uid('n'), post.app, r.persona_id, r.target_id, `${p?.display_name || 'Seseorang'} menyukai postinganmu`, now);
+        } else if (r.kind === 'repost') {
+          db.prepare('UPDATE posts SET reposts_count = reposts_count + 1 WHERE id = ?').run(r.target_id);
+          db.prepare(`
+            INSERT INTO notifications (id, app, type, actor_persona_id, target_type, target_id, preview, read, created_at)
+            VALUES (?, ?, 'repost', ?, 'post', ?, ?, 0, ?)
+          `).run(uid('n'), post.app, r.persona_id, r.target_id, `${p?.display_name || 'Seseorang'} merepost postinganmu`, now);
+        } else if (r.kind === 'share') {
+          db.prepare('UPDATE posts SET shares_count = shares_count + 1 WHERE id = ?').run(r.target_id);
+        } else if (r.kind === 'seen_ignore') {
+          db.prepare('UPDATE posts SET views_count = views_count + 1 WHERE id = ?').run(r.target_id);
+        }
+        touchedPosts.add(r.target_id);
+      }
+    }
+    changed++;
+  }
+
+  // 3) Deliver scheduled Chatarsis messages
+  const dueMessages = db
+    .prepare(`SELECT * FROM chat_messages WHERE status = 'scheduled' AND deliver_at <= ?`)
+    .all(now);
+  for (const m of dueMessages) {
+    db.prepare(`UPDATE chat_messages SET status = 'delivered', delivered_at = ?, tick_status = 'read' WHERE id = ?`).run(now, m.id);
+    db.prepare(`UPDATE chat_threads SET last_message_at = ?, unread_count = unread_count + 1 WHERE id = ?`).run(now, m.thread_id);
+    db.prepare(`UPDATE chat_messages SET tick_status = 'read' WHERE thread_id = ? AND sender_type = 'user'`).run(m.thread_id);
+    const p = db.prepare('SELECT display_name FROM personas WHERE id = ?').get(m.persona_id);
+    db.prepare(`
+      INSERT INTO notifications (id, app, type, actor_persona_id, target_type, target_id, preview, read, created_at)
+      VALUES (?, 'chatarsis', 'message', ?, 'thread', ?, ?, 0, ?)
+    `).run(uid('n'), m.persona_id, m.thread_id, `${p?.display_name || 'Pesan'}: ${m.body.slice(0, 72)}`, now);
+    touchedThreads.add(m.thread_id);
+    changed++;
+  }
+
+  // 4) Organic silent view drift (people scroll past without reacting!)
+  const drifting = db.prepare(`SELECT id, views_count, target_views FROM posts WHERE views_count < target_views`).all();
+  for (const row of drifting) {
+    if (Math.random() < 0.22) {
+      const bump = 1 + Math.floor(Math.random() * 2);
+      db.prepare('UPDATE posts SET views_count = MIN(target_views, views_count + ?) WHERE id = ?').run(bump, row.id);
+      touchedPosts.add(row.id);
+    }
+  }
+
+  if (changed > 0 || touchedPosts.size > 0 || touchedThreads.size > 0) {
+    broadcast({
+      type: 'tick_delivered',
+      changed,
+      post_ids: [...touchedPosts],
+      thread_ids: [...touchedThreads],
+    });
+  }
+  return changed;
+}
+
+// Serve built frontend SPA when present
+if (fs.existsSync(DIST_DIR)) {
+  app.use(express.static(DIST_DIR));
+  app.use((req, res, next) => {
+    if (req.path.startsWith('/api/') || req.path.startsWith('/media/') || req.path.startsWith('/seed/')) {
+      return next();
+    }
+    res.sendFile(path.join(DIST_DIR, 'index.html'));
+  });
+}
+
+// Error handler
+app.use((err, _req, res, _next) => {
+  console.error('[server error]', err.message);
+  res.status(400).json({ error: err.message || 'Terjadi kesalahan server.' });
+});
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  getDb();
+  setInterval(() => {
+    try {
+      runDeliveryTick();
+    } catch (err) {
+      console.error('[ticker]', err.message);
+    }
+  }, 2000);
+
+  app.listen(PORT, HOST, () => {
+    console.log(`Dopamind server running at http://${HOST}:${PORT}`);
+  });
+}

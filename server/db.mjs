@@ -1,0 +1,750 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
+import { DEFAULT_PERSONAS, DEFAULT_USER_PROFILE } from './personas.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+export const PROJECT_ROOT = path.resolve(__dirname, '..');
+export const DATA_DIR = path.join(PROJECT_ROOT, 'data');
+export const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
+export const DB_PATH = process.env.DOPAMIND_DB_PATH || path.join(DATA_DIR, 'dopamind.db');
+
+fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+
+let _db = null;
+
+export function getDb() {
+  if (_db) return _db;
+  fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+  _db = new DatabaseSync(DB_PATH);
+  _db.exec('PRAGMA journal_mode = WAL;');
+  _db.exec('PRAGMA foreign_keys = ON;');
+  _db.exec('PRAGMA busy_timeout = 5000;');
+  initSchema(_db);
+  seedIfEmpty(_db);
+  return _db;
+}
+
+export function resetDatabaseForTests(customDb) {
+  _db = customDb;
+}
+
+function initSchema(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS personas (
+      id TEXT PRIMARY KEY,
+      handle TEXT NOT NULL UNIQUE,
+      display_name TEXT NOT NULL,
+      archetype TEXT NOT NULL,
+      short_label TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'core',
+      role_summary TEXT NOT NULL,
+      voice_guide TEXT NOT NULL,
+      accent_color TEXT NOT NULL,
+      avatar_gradient TEXT NOT NULL,
+      initials TEXT NOT NULL,
+      bio TEXT NOT NULL DEFAULT '',
+      weight REAL NOT NULL DEFAULT 0.6,
+      min_delay_sec INTEGER NOT NULL DEFAULT 60,
+      max_delay_sec INTEGER NOT NULL DEFAULT 900,
+      reaction_bias TEXT NOT NULL DEFAULT 'comment',
+      active INTEGER NOT NULL DEFAULT 1,
+      verified INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS posts (
+      id TEXT PRIMARY KEY,
+      app TEXT NOT NULL CHECK(app IN ('tiktoxin', 'miragram')),
+      author_type TEXT NOT NULL CHECK(author_type IN ('user', 'persona')),
+      author_persona_id TEXT,
+      media_type TEXT NOT NULL CHECK(media_type IN ('video', 'image', 'text', 'carousel')),
+      media_urls_json TEXT NOT NULL DEFAULT '[]',
+      bg_gradient TEXT,
+      title TEXT NOT NULL DEFAULT '',
+      caption TEXT NOT NULL DEFAULT '',
+      hashtags_json TEXT NOT NULL DEFAULT '[]',
+      music_title TEXT NOT NULL DEFAULT 'Suara asli — ruang tenang',
+      domain TEXT NOT NULL DEFAULT 'daily_life',
+      psych_patterns_json TEXT NOT NULL DEFAULT '[]',
+      ego_heat INTEGER NOT NULL DEFAULT 30,
+      likes_count INTEGER NOT NULL DEFAULT 0,
+      user_liked INTEGER NOT NULL DEFAULT 0,
+      saved INTEGER NOT NULL DEFAULT 0,
+      reposts_count INTEGER NOT NULL DEFAULT 0,
+      user_reposted INTEGER NOT NULL DEFAULT 0,
+      shares_count INTEGER NOT NULL DEFAULT 0,
+      views_count INTEGER NOT NULL DEFAULT 0,
+      target_views INTEGER NOT NULL DEFAULT 42,
+      mcp_status TEXT NOT NULL DEFAULT 'seeded',
+      is_seed INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (author_persona_id) REFERENCES personas(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS stories (
+      id TEXT PRIMARY KEY,
+      author_type TEXT NOT NULL CHECK(author_type IN ('user', 'persona')),
+      author_persona_id TEXT,
+      media_type TEXT NOT NULL DEFAULT 'text',
+      media_url TEXT,
+      text TEXT NOT NULL DEFAULT '',
+      bg_gradient TEXT NOT NULL DEFAULT 'from-zinc-900 via-neutral-900 to-black',
+      views_count INTEGER NOT NULL DEFAULT 0,
+      seen_by_user INTEGER NOT NULL DEFAULT 0,
+      expires_at INTEGER NOT NULL,
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (author_persona_id) REFERENCES personas(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS comments (
+      id TEXT PRIMARY KEY,
+      post_id TEXT NOT NULL,
+      parent_id TEXT,
+      author_type TEXT NOT NULL CHECK(author_type IN ('user', 'persona')),
+      persona_id TEXT,
+      body TEXT NOT NULL,
+      sentiment TEXT NOT NULL DEFAULT 'neutral',
+      psych_tag TEXT NOT NULL DEFAULT '',
+      likes_count INTEGER NOT NULL DEFAULT 0,
+      user_liked INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL CHECK(status IN ('scheduled', 'delivered', 'cancelled')) DEFAULT 'delivered',
+      deliver_at INTEGER NOT NULL,
+      delivered_at INTEGER,
+      is_seed INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE,
+      FOREIGN KEY (persona_id) REFERENCES personas(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS reactions (
+      id TEXT PRIMARY KEY,
+      target_type TEXT NOT NULL CHECK(target_type IN ('post', 'comment', 'message', 'story')),
+      target_id TEXT NOT NULL,
+      persona_id TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK(kind IN ('like', 'repost', 'share', 'save', 'seen_ignore')),
+      note TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL CHECK(status IN ('scheduled', 'delivered', 'cancelled')) DEFAULT 'scheduled',
+      deliver_at INTEGER NOT NULL,
+      delivered_at INTEGER,
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (persona_id) REFERENCES personas(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS chat_threads (
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL CHECK(kind IN ('direct', 'group')),
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      persona_id TEXT,
+      member_ids_json TEXT NOT NULL DEFAULT '[]',
+      avatar_gradient TEXT NOT NULL DEFAULT 'from-emerald-700 to-teal-950',
+      initials TEXT NOT NULL DEFAULT 'CH',
+      pinned INTEGER NOT NULL DEFAULT 0,
+      unread_count INTEGER NOT NULL DEFAULT 0,
+      last_message_at INTEGER NOT NULL,
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (persona_id) REFERENCES personas(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS chat_messages (
+      id TEXT PRIMARY KEY,
+      thread_id TEXT NOT NULL,
+      sender_type TEXT NOT NULL CHECK(sender_type IN ('user', 'persona', 'system')),
+      persona_id TEXT,
+      body TEXT NOT NULL,
+      media_type TEXT NOT NULL DEFAULT 'text',
+      media_url TEXT,
+      ref_post_id TEXT,
+      reply_to_id TEXT,
+      reactions_json TEXT NOT NULL DEFAULT '[]',
+      psych_tag TEXT NOT NULL DEFAULT '',
+      tick_status TEXT NOT NULL DEFAULT 'read',
+      status TEXT NOT NULL CHECK(status IN ('scheduled', 'delivered', 'cancelled')) DEFAULT 'delivered',
+      deliver_at INTEGER NOT NULL,
+      delivered_at INTEGER,
+      is_seed INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (thread_id) REFERENCES chat_threads(id) ON DELETE CASCADE,
+      FOREIGN KEY (persona_id) REFERENCES personas(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS notifications (
+      id TEXT PRIMARY KEY,
+      app TEXT NOT NULL,
+      type TEXT NOT NULL,
+      actor_persona_id TEXT,
+      target_type TEXT NOT NULL,
+      target_id TEXT NOT NULL,
+      preview TEXT NOT NULL DEFAULT '',
+      read INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (actor_persona_id) REFERENCES personas(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS telemetry (
+      id TEXT PRIMARY KEY,
+      source_app TEXT NOT NULL,
+      target_type TEXT NOT NULL,
+      target_id TEXT NOT NULL,
+      domain TEXT NOT NULL DEFAULT 'daily_life',
+      patterns_json TEXT NOT NULL DEFAULT '[]',
+      ego_heat INTEGER NOT NULL DEFAULT 30,
+      reflection_summary TEXT NOT NULL DEFAULT '',
+      grounding_prompt TEXT NOT NULL DEFAULT '',
+      created_by TEXT NOT NULL DEFAULT 'analyzer',
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS mcp_queue (
+      id TEXT PRIMARY KEY,
+      event_type TEXT NOT NULL,
+      app TEXT NOT NULL,
+      target_id TEXT NOT NULL,
+      thread_id TEXT,
+      payload_json TEXT NOT NULL,
+      status TEXT NOT NULL CHECK(status IN ('pending', 'claimed', 'done', 'skipped')) DEFAULT 'pending',
+      created_at INTEGER NOT NULL,
+      completed_at INTEGER
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_posts_app_created ON posts(app, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_comments_post ON comments(post_id, status, deliver_at);
+    CREATE INDEX IF NOT EXISTS idx_comments_status_deliver ON comments(status, deliver_at);
+    CREATE INDEX IF NOT EXISTS idx_reactions_status_deliver ON reactions(status, deliver_at);
+    CREATE INDEX IF NOT EXISTS idx_chat_messages_thread ON chat_messages(thread_id, status, deliver_at);
+    CREATE INDEX IF NOT EXISTS idx_mcp_queue_status ON mcp_queue(status, created_at);
+  `);
+}
+
+export function getSetting(db, key, fallback = null) {
+  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
+  if (!row) return fallback;
+  try {
+    return JSON.parse(row.value);
+  } catch {
+    return row.value;
+  }
+}
+
+export function setSetting(db, key, value) {
+  const now = Date.now();
+  db.prepare(
+    `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+  ).run(key, JSON.stringify(value), now);
+}
+
+export function uid(prefix = 'id') {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function seedIfEmpty(db) {
+  const now = Date.now();
+  const min = 60_000;
+  const hr = 3_600_000;
+
+  // Ensure default settings exist
+  const defaultSettings = {
+    timing_mode: 'realistic', // realistic | fast | instant
+    theme: 'dark',
+    spoiler_tags: true,
+    sound_enabled: false,
+    user_profile: DEFAULT_USER_PROFILE,
+    llm_bridge: {
+      enabled: false,
+      provider: 'gemini',
+      endpoint: '',
+      model: '',
+      api_key: '',
+    },
+    last_mcp_heartbeat: null,
+    seed_version: 1,
+  };
+
+  for (const [k, v] of Object.entries(defaultSettings)) {
+    const exists = db.prepare('SELECT 1 FROM settings WHERE key = ?').get(k);
+    if (!exists) setSetting(db, k, v);
+  }
+
+  // Upsert default personas if table is empty
+  const personaCount = db.prepare('SELECT COUNT(*) as c FROM personas').get().c;
+  if (personaCount === 0) {
+    const insPersona = db.prepare(`
+      INSERT INTO personas (
+        id, handle, display_name, archetype, short_label, category,
+        role_summary, voice_guide, accent_color, avatar_gradient, initials,
+        bio, weight, min_delay_sec, max_delay_sec, reaction_bias, active, verified
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    for (const p of DEFAULT_PERSONAS) {
+      insPersona.run(
+        p.id, p.handle, p.display_name, p.archetype, p.short_label, p.category,
+        p.role_summary, p.voice_guide, p.accent_color, p.avatar_gradient, p.initials,
+        p.bio, p.weight, p.min_delay_sec, p.max_delay_sec, p.reaction_bias, p.active, p.verified
+      );
+    }
+  }
+
+  const postCount = db.prepare('SELECT COUNT(*) as c FROM posts').get().c;
+  const threadCount = db.prepare('SELECT COUNT(*) as c FROM chat_threads').get().c;
+
+  if (postCount === 0 && threadCount === 0) {
+    seedSampleWorld(db, now, min, hr);
+  }
+}
+
+export function seedSampleWorld(db, now = Date.now(), min = 60_000, hr = 3_600_000) {
+  const insPost = db.prepare(`
+    INSERT INTO posts (
+      id, app, author_type, author_persona_id, media_type, media_urls_json, bg_gradient,
+      title, caption, hashtags_json, music_title, domain, psych_patterns_json, ego_heat,
+      likes_count, user_liked, saved, reposts_count, user_reposted, shares_count,
+      views_count, target_views, mcp_status, is_seed, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, 0, ?, ?, ?, 'seeded', 1, ?)
+  `);
+
+  const insComment = db.prepare(`
+    INSERT INTO comments (
+      id, post_id, parent_id, author_type, persona_id, body, sentiment, psych_tag,
+      likes_count, user_liked, status, deliver_at, delivered_at, is_seed, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'delivered', ?, ?, 1, ?)
+  `);
+
+  // --- TIKTOXIN STARTER POSTS (3 crisp vertical laptop items) ---
+  insPost.run(
+    'seed_tt_1',
+    'tiktoxin',
+    'user',
+    null,
+    'video',
+    JSON.stringify(['/seed/tiktoxin-market.mp4']),
+    'from-zinc-950 via-neutral-900 to-black',
+    'Iseng cek porto minggu ini',
+    'Padahal cuma iseng masuk altcoin kemarin malem, eh pagi ini udah +140%. Kadang emang market gampang kebaca kalau udah paham ritmenya sih. Belum seberapa tapi ya lumayan lah buat kopi.',
+    JSON.stringify(['kripto', 'trading', 'profit', 'refleksi']),
+    'Suara asli — detak layar 02:14',
+    'finance_crypto',
+    JSON.stringify(['humblebrag', 'hubris_overconfidence', 'numeric_flex']),
+    84,
+    6,
+    0,
+    1,
+    128,
+    134,
+    now - 42 * min
+  );
+
+  insComment.run(
+    'seed_tt_1_c1', 'seed_tt_1', null, 'persona', 'skeptic',
+    '"Cuma iseng" sama "belum seberapa" tapi tetap di-upload lengkap sama persentase. Kalau niatnya bukan minta ditepuktangani, buat apa direkam?',
+    'sarcastic', 'Deteksi humblebrag', 4, now - 39 * min, now - 39 * min, now - 39 * min
+  );
+  insComment.run(
+    'seed_tt_1_c2', 'seed_tt_1', null, 'persona', 'blunt',
+    'Bull market bikin semua orang ngerasa punya bakat membaca ritme. Tunggu pas satu candle merah nyapu 3 minggu profit, baru kelihatan itu skill atau cuma kebetulan.',
+    'critical', 'Tampar overconfidence', 5, now - 34 * min, now - 34 * min, now - 34 * min
+  );
+  insComment.run(
+    'seed_tt_1_c3', 'seed_tt_1', 'seed_tt_1_c2', 'persona', 'advisor',
+    'Betul. Pisahkan antara outcome dan process: +140% dari entry tanpa batas risiko tetap transaksi rapuh. Catat ukuran posisi & skenario gagalnya selagi kepala masih dingin.',
+    'advice', 'Audit risiko', 3, now - 28 * min, now - 28 * min, now - 28 * min
+  );
+  insComment.run(
+    'seed_tt_1_c4', 'seed_tt_1', null, 'persona', 'neutral',
+    'oke',
+    'neutral', 'Reaksi datar', 0, now - 22 * min, now - 22 * min, now - 22 * min
+  );
+  insComment.run(
+    'seed_tt_1_c5', 'seed_tt_1', null, 'persona', 'stoic',
+    'Keuntungan besar sering jadi ujian karakter yang jauh lebih berat daripada kerugian. Nikmati secukupnya, lalu tanyakan: apakah aku masih tenang jika besok angka ini kembali ke nol?',
+    'wise', 'Perspektif Stoic', 6, now - 16 * min, now - 16 * min, now - 16 * min
+  );
+
+  insPost.run(
+    'seed_tt_2',
+    'tiktoxin',
+    'persona',
+    'stoic',
+    'video',
+    JSON.stringify(['/seed/tiktoxin-quiet.mp4']),
+    'from-slate-950 via-zinc-950 to-black',
+    'Ujian terbesar bukan saat merah',
+    'Banyak orang siap mental waktu rugi. Tapi hampir tidak ada yang siap mental waktu menang berturut-turut—di situlah ego mulai menyamar jadi "feeling tajam".',
+    JSON.stringify(['stoic', 'psikologi', 'ego', 'detoks']),
+    'Ambient rain — tenang tanpa notif',
+    'stocks_trading',
+    JSON.stringify(['genuine_reflection']),
+    22,
+    19,
+    4,
+    2,
+    214,
+    220,
+    now - 5 * hr
+  );
+
+  insComment.run(
+    'seed_tt_2_c1', 'seed_tt_2', null, 'persona', 'empath',
+    'Jujur sedih baca ini karena sering banget lihat orang habis menang besar malah makin kesepian. Takut turun, takut dianggap biasa lagi.',
+    'melancholic', 'Empati sendu', 3, now - 4 * hr, now - 4 * hr, now - 4 * hr
+  );
+  insComment.run(
+    'seed_tt_2_c2', 'seed_tt_2', null, 'persona', 'realist',
+    'Yang penting simpel aja: layar hijau bukan berarti hidup lo otomatis lebih berharga dari orang sebelah.',
+    'grounded', 'Realitas membumi', 5, now - 3 * hr, now - 3 * hr, now - 3 * hr
+  );
+
+  insPost.run(
+    'seed_tt_3',
+    'tiktoxin',
+    'user',
+    null,
+    'text',
+    JSON.stringify([]),
+    'from-emerald-950 via-zinc-950 to-black',
+    'PR baru 5K pagi ini',
+    'Tadi lari 5K tembus pace 4:38, paling kencang seumur hidup. Jujur sempat kepikiran mau pamer ke grup biar semua kaget, tapi berhenti dulu di sini buat cek niat sendiri.',
+    JSON.stringify(['olahraga', 'lari', 'refleksi', 'ego']),
+    'Suara langkah — pagi hening',
+    'sports_athletics',
+    JSON.stringify(['genuine_reflection', 'numeric_flex']),
+    48,
+    9,
+    1,
+    0,
+    63,
+    70,
+    now - 2 * hr
+  );
+
+  insComment.run(
+    'seed_tt_3_c1', 'seed_tt_3', null, 'persona', 'supporter',
+    'Ikut senang sama progresnya, itu jelas buah latihan konsisten. Dan bagian paling kerennya justru kamu sempat nanya ke diri sendiri sebelum cari tepuk tangan. Jangan lupa recovery.',
+    'warm', 'Apresiasi wajar', 4, now - 100 * min, now - 100 * min, now - 100 * min
+  );
+  insComment.run(
+    'seed_tt_3_c2', 'seed_tt_3', null, 'persona', 'neutral',
+    'mantap, lanjut',
+    'neutral', 'Reaksi datar', 0, now - 90 * min, now - 90 * min, now - 90 * min
+  );
+  insComment.run(
+    'seed_tt_3_c3', 'seed_tt_3', null, 'persona', 'realist',
+    'Lagian di grup juga paling dibalas stiker jempol 2 orang terus ketimbun chat makan siang. Tetap lari aja karena badanmu butuh, bukan karena grup butuh tau.',
+    'grounded', 'Membumi', 2, now - 75 * min, now - 75 * min, now - 75 * min
+  );
+
+  // --- MIRAGRAM STARTER POSTS (3 clean editorial laptop cards) ---
+  insPost.run(
+    'seed_ig_1',
+    'miragram',
+    'user',
+    null,
+    'image',
+    JSON.stringify(['/seed/miragram-desk.svg']),
+    'from-zinc-950 to-black',
+    'Tutup buku kuartal ini',
+    'Alhamdulillah portofolio bulan ini konsisten hijau lagi. Nggak nyangka padahal cuma pegang prinsip simpel yang orang lain sering males lakuin. Tapi ya masih belajar terus kok 🙏',
+    JSON.stringify(['saham', 'investasi', 'disiplin']),
+    '',
+    'stocks_trading',
+    JSON.stringify(['humblebrag', 'self_justification']),
+    76,
+    4,
+    0,
+    1,
+    54,
+    58,
+    now - 3 * hr
+  );
+
+  insComment.run(
+    'seed_ig_1_c1', 'seed_ig_1', null, 'persona', 'skeptic',
+    'Kalimat "yang orang lain sering males lakuin" itu halus banget tapi bau merendahkan orang lain. Yakin ini rasa syukur, bukan rasa unggul?',
+    'sarcastic', 'Bedah niat', 3, now - 165 * min, now - 165 * min, now - 165 * min
+  );
+  insComment.run(
+    'seed_ig_1_c2', 'seed_ig_1', null, 'persona', 'empath',
+    'Kadang aku ikut sedih baca caption begini... rasanya kayak capek banget harus terus kelihatan unggul biar tenang.',
+    'melancholic', 'Membaca kelelahan', 2, now - 140 * min, now - 140 * min, now - 140 * min
+  );
+  insComment.run(
+    'seed_ig_1_c3', 'seed_ig_1', null, 'persona', 'advisor',
+    'Disiplin itu bagus, tapi cek jurnal 6 bulan terakhir: berapa persen profit datang dari tailwind pasar vs edge kamu sendiri?',
+    'advice', 'Cek survivorship bias', 2, now - 120 * min, now - 120 * min, now - 120 * min
+  );
+
+  insPost.run(
+    'seed_ig_2',
+    'miragram',
+    'persona',
+    'realist',
+    'image',
+    JSON.stringify(['/seed/miragram-reality.svg']),
+    'from-zinc-950 to-black',
+    'Catatan pukul 23:40',
+    'Dari 100 orang yang lihat statusmu hari ini, sekitar 95 cuma lewat sambil mikirin besok kerja apa. Itu bukan penghinaan—itu kebebasan.',
+    JSON.stringify(['realita', 'detoks', 'mindfulness']),
+    '',
+    'daily_life',
+    JSON.stringify(['genuine_reflection']),
+    19,
+    14,
+    2,
+    3,
+    89,
+    92,
+    now - 8 * hr
+  );
+
+  insComment.run(
+    'seed_ig_2_c1', 'seed_ig_2', null, 'persona', 'stoic',
+    'Melegakan justru saat sadar kita tidak sedang di panggung siapa pun.',
+    'wise', 'Kebebasan dari sorotan', 4, now - 7 * hr, now - 7 * hr, now - 7 * hr
+  );
+
+  insPost.run(
+    'seed_ig_3',
+    'miragram',
+    'user',
+    null,
+    'image',
+    JSON.stringify(['/seed/miragram-sport.svg']),
+    'from-neutral-950 to-black',
+    'Menang tanding tadi sore',
+    'Akhirnya menang lagi. Rasanya kayak gak ada yang perlu diraguin lagi sih minggu ini—mulai dari market sampai lapangan berasa lancar semua.',
+    JSON.stringify(['olahraga', 'momentum', 'ego']),
+    '',
+    'sports_athletics',
+    JSON.stringify(['hubris_overconfidence', 'high_arousal']),
+    82,
+    3,
+    0,
+    0,
+    47,
+    52,
+    now - 6 * hr
+  );
+
+  insComment.run(
+    'seed_ig_3_c1', 'seed_ig_3', null, 'persona', 'blunt',
+    'Hati-hati efek halo. Menang futsal gak bikin analisa sahammu kebal salah, dan profit gak bikin lututmu anti cedera. Jangan mabuk momentum.',
+    'critical', 'Efek halo', 4, now - 320 * min, now - 320 * min, now - 320 * min
+  );
+  insComment.run(
+    'seed_ig_3_c2', 'seed_ig_3', null, 'persona', 'supporter',
+    'Selamat buat kemenangannya! Nikmati sore ini dengan jujur, tapi besok mulai lagi dari nol seperti biasa.',
+    'warm', 'Apresiasi seimbang', 2, now - 290 * min, now - 290 * min, now - 290 * min
+  );
+
+  // --- STORIES (Miragram + Chatarsis Status) ---
+  const insStory = db.prepare(`
+    INSERT INTO stories (
+      id, author_type, author_persona_id, media_type, media_url, text, bg_gradient,
+      views_count, seen_by_user, expires_at, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+  `);
+
+  insStory.run('seed_st_user', 'user', null, 'text', null, 'Malam ini latihan gak buru-buru buka chart.', 'from-zinc-800 via-zinc-950 to-black', 14, now + 18 * hr, now - 2 * hr);
+  insStory.run('seed_st_stoic', 'persona', 'stoic', 'text', null, 'Ego berisik saat menang.\nKebijaksanaan berbisik saat tenang.', 'from-blue-950 via-slate-900 to-black', 41, now + 20 * hr, now - 1 * hr);
+  insStory.run('seed_st_skeptic', 'persona', 'skeptic', 'text', null, 'Sebelum pencet Post, tanya dulu:\n"Siapa yang sebenarnya mau aku bikin kagum?"', 'from-rose-950 via-zinc-950 to-black', 33, now + 16 * hr, now - 3 * hr);
+  insStory.run('seed_st_empath', 'persona', 'empath', 'text', null, 'Kamu boleh capek walau kemarin baru menang.', 'from-violet-950 via-indigo-950 to-black', 27, now + 19 * hr, now - 90 * min);
+  insStory.run('seed_st_advisor', 'persona', 'advisor', 'text', null, 'Bull market genius adalah fase paling mahal dalam hidup seorang trader.', 'from-teal-950 via-cyan-950 to-black', 52, now + 21 * hr, now - 50 * min);
+
+  // --- CHATARSIS (WHATSAPP) THREADS ---
+  const insThread = db.prepare(`
+    INSERT INTO chat_threads (
+      id, kind, title, description, persona_id, member_ids_json, avatar_gradient, initials,
+      pinned, unread_count, last_message_at, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const insMsg = db.prepare(`
+    INSERT INTO chat_messages (
+      id, thread_id, sender_type, persona_id, body, media_type, media_url, ref_post_id,
+      reply_to_id, reactions_json, psych_tag, tick_status, status, deliver_at, delivered_at, is_seed, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'delivered', ?, ?, 1, ?)
+  `);
+
+  // Pinned direct chat with Antigravity
+  insThread.run(
+    'thread_antigravity', 'direct', 'Antigravity (Cermin)',
+    'Terhubung langsung ke MCP Antigravity — ruang refleksi mentah tanpa kepura-puraan.',
+    'antigravity', JSON.stringify(['antigravity']),
+    'from-cyan-400 via-blue-600 to-violet-900', 'AG',
+    1, 1, now - 12 * min, now - 24 * hr
+  );
+  insMsg.run(
+    'msg_ag_1', 'thread_antigravity', 'persona', 'antigravity',
+    'Selamat datang di Chatarsis. Ini bukan tempat mencari pembenaran. Tulis aja dorongan yang lagi muncul—euforia habis profit, rasa paling benar, iri, atau lelah—nanti saat kamu proses antrian MCP, aku baca konteks lintas TikToxin & Miragram lalu balas jujur.',
+    'text', null, null, null, JSON.stringify([]), 'Orientasi', 'read',
+    now - 12 * min, now - 12 * min, now - 12 * min
+  );
+
+  // Group 1: Ruang Realitas (Dewan Ego)
+  insThread.run(
+    'thread_council', 'group', 'Ruang Realitas (Dewan Ego)',
+    'Meja bundar berisi seluruh agen psikologis: bijak, membumi, sarkas, blak-blakan, sendu, hingga hangat.',
+    null, JSON.stringify(['stoic', 'realist', 'skeptic', 'blunt', 'empath', 'supporter', 'neutral']),
+    'from-emerald-600 via-teal-800 to-zinc-950', 'RR',
+    1, 0, now - 25 * min, now - 24 * hr
+  );
+  insMsg.run(
+    'msg_rr_1', 'thread_council', 'user', null,
+    'Kenapa ya tiap kali profit kripto sama menang olahraga berbarengan, aku langsung ngerasa lebih pintar dari orang-orang sekitar?',
+    'text', null, null, null, JSON.stringify([]), '', 'read',
+    now - 40 * min, now - 40 * min, now - 40 * min
+  );
+  insMsg.run(
+    'msg_rr_2', 'thread_council', 'persona', 'skeptic',
+    'Karena otakmu suka banget bikin cerita kalau keberuntungan beruntun = kecerdasan mutlak.',
+    'text', null, null, 'msg_rr_1', JSON.stringify([]), 'Skeptic', 'read',
+    now - 36 * min, now - 36 * min, now - 36 * min
+  );
+  insMsg.run(
+    'msg_rr_3', 'thread_council', 'persona', 'blunt',
+    'Jujur aja: kalau masih butuh ngukur diri di atas orang lain, berarti sebenernya rasa percaya dirimu belum kokoh—baru numpang angka.',
+    'text', null, null, null, JSON.stringify([]), 'Tampar Ego', 'read',
+    now - 31 * min, now - 31 * min, now - 31 * min
+  );
+  insMsg.run(
+    'msg_rr_4', 'thread_council', 'persona', 'stoic',
+    'Tidak salah mengakui rasa sombong yang muncul. Justru kesadaran pertama itu tanda kendali mulai kembali. Amati dorongannya tanpa langsung menuruti.',
+    'text', null, null, null, JSON.stringify(['🙏']), 'Stoic', 'read',
+    now - 25 * min, now - 25 * min, now - 25 * min
+  );
+
+  // Group 2: Desk Risiko Finansial
+  insThread.run(
+    'thread_risk_desk', 'group', 'Desk Risiko Finansial',
+    'Khusus saham, kripto, manajemen ukuran posisi, drawdown, dan rem ego pas market hijau.',
+    null, JSON.stringify(['advisor', 'stoic', 'realist', 'blunt']),
+    'from-amber-600 via-orange-900 to-zinc-950', 'DR',
+    0, 0, now - 3 * hr, now - 20 * hr
+  );
+  insMsg.run(
+    'msg_dr_1', 'thread_risk_desk', 'persona', 'advisor',
+    'Aturan sederhana meja ini: sebelum naikkan ukuran lot atau leverage habis menang 3x berturut-turut, tulis dulu kerugian maksimum yang sanggup kamu terima tanpa mengubah suasana hati.',
+    'text', null, null, null, JSON.stringify([]), 'Audit Risiko', 'read',
+    now - 3 * hr, now - 3 * hr, now - 3 * hr
+  );
+
+  // Direct threads for core & specialist personas
+  const directs = [
+    {
+      personaId: 'stoic',
+      offset: 2 * hr,
+      body: 'Kapan pun merasa tak terkalahkan, tanyakan satu hal: bagian mana yang benar-benar hasil disiplin, dan bagian mana yang sekadar angin sedang bertiup searah?',
+      unread: 0,
+    },
+    {
+      personaId: 'realist',
+      offset: 4 * hr,
+      body: 'Kalau lagi gatel mau kirim screenshot PnL ke teman, coba tunggu 24 jam. Besok biasanya udah males sendiri.',
+      unread: 0,
+    },
+    {
+      personaId: 'skeptic',
+      offset: 5 * hr,
+      body: 'Tulis draft caption paling "humble" versi lo di sini. Biar gua terjemahin niat aslinya.',
+      unread: 0,
+    },
+    {
+      personaId: 'blunt',
+      offset: 6 * hr,
+      body: 'Gak usah muter-muter cari pembenaran. Kalau lo lagi ngerasa jagoan banget, lempar ke sini sebelum market yang nge-hajar.',
+      unread: 0,
+    },
+    {
+      personaId: 'empath',
+      offset: 7 * hr,
+      body: 'Kalau di balik semua pencapaian itu kamu sebenarnya lagi capek atau ngerasa kosong, di sini gak perlu pura-pura kuat kok.',
+      unread: 0,
+    },
+    {
+      personaId: 'supporter',
+      offset: 9 * hr,
+      body: 'Ceritain progres kecil hari ini yang gak perlu tepuk tangan banyak orang. Aku senang dengar proses yang jujur.',
+      unread: 0,
+    },
+    {
+      personaId: 'advisor',
+      offset: 11 * hr,
+      body: 'Mau evaluasi setup saham/kripto atau jadwal latihan biar gak overtraining gara-gara ego? Tulis angkanya di sini.',
+      unread: 0,
+    },
+    {
+      personaId: 'neutral',
+      offset: 15 * hr,
+      body: 'ya, kenapa?',
+      unread: 0,
+    },
+  ];
+
+  for (const d of directs) {
+    const p = DEFAULT_PERSONAS.find((x) => x.id === d.personaId);
+    const tid = `thread_${p.id}`;
+    insThread.run(
+      tid, 'direct', `${p.display_name} (${p.short_label})`, p.role_summary,
+      p.id, JSON.stringify([p.id]), p.avatar_gradient, p.initials,
+      0, d.unread, now - d.offset, now - 24 * hr
+    );
+    insMsg.run(
+      `msg_init_${p.id}`, tid, 'persona', p.id, d.body,
+      'text', null, null, null, JSON.stringify([]), p.short_label, 'read',
+      now - d.offset, now - d.offset, now - d.offset
+    );
+  }
+
+  // Seed initial notifications
+  const insNotif = db.prepare(`
+    INSERT INTO notifications (id, app, type, actor_persona_id, target_type, target_id, preview, read, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  insNotif.run('n_1', 'tiktoxin', 'comment', 'skeptic', 'post', 'seed_tt_1', 'Nadia menyindir humblebrag profit +140% kamu', 0, now - 39 * min);
+  insNotif.run('n_2', 'tiktoxin', 'comment', 'blunt', 'post', 'seed_tt_1', 'Rendi menampar overconfidence market kamu', 0, now - 34 * min);
+  insNotif.run('n_3', 'tiktoxin', 'comment', 'stoic', 'post', 'seed_tt_1', 'Marcus memberi refleksi soal euforia kemenangan', 1, now - 16 * min);
+  insNotif.run('n_4', 'miragram', 'comment', 'skeptic', 'post', 'seed_ig_1', 'Nadia mempertanyakan niat caption kuartal ini', 0, now - 165 * min);
+  insNotif.run('n_5', 'chatarsis', 'message', 'antigravity', 'thread', 'thread_antigravity', 'Antigravity (Cermin) siap terhubung via MCP', 0, now - 12 * min);
+
+  // Seed telemetry entries
+  const insTel = db.prepare(`
+    INSERT INTO telemetry (
+      id, source_app, target_type, target_id, domain, patterns_json, ego_heat,
+      reflection_summary, grounding_prompt, created_by, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'analyzer', ?)
+  `);
+  insTel.run(
+    'tel_1', 'tiktoxin', 'post', 'seed_tt_1', 'finance_crypto',
+    JSON.stringify(['humblebrag', 'hubris_overconfidence', 'numeric_flex']), 84,
+    'Unggahan kripto membingkai profit tinggi dengan bahasa merendah.',
+    'Tulis skenario terburuk jika posisi ini berbalik arah -60%.',
+    now - 42 * min
+  );
+  insTel.run(
+    'tel_2', 'miragram', 'post', 'seed_ig_1', 'stocks_trading',
+    JSON.stringify(['humblebrag', 'self_justification']), 76,
+    'Membandingkan disiplin diri dengan "orang lain yang malas".',
+    'Apa yang tersisa dari rasa bangga jika tidak ada satu pun yang melihat?',
+    now - 3 * hr
+  );
+  insTel.run(
+    'tel_3', 'tiktoxin', 'post', 'seed_tt_3', 'sports_athletics',
+    JSON.stringify(['genuine_reflection', 'numeric_flex']), 48,
+    'Berhasil menahan impuls pamer ke grup dan memeriksa motif sendiri.',
+    'Pertahankan latihan karena kesehatan, bukan angka di layar.',
+    now - 2 * hr
+  );
+  insTel.run(
+    'tel_4', 'miragram', 'post', 'seed_ig_3', 'sports_athletics',
+    JSON.stringify(['hubris_overconfidence', 'high_arousal']), 82,
+    'Efek halo: kemenangan olahraga digeneralisasi ke seluruh hidup.',
+    'Pisahkan performa fisik dari keyakinan finansial.',
+    now - 6 * hr
+  );
+}

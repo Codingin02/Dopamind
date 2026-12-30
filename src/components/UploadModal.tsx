@@ -1,0 +1,398 @@
+import React, { useRef, useState } from 'react';
+import { X, Upload, Film, Image as ImageIcon, Type, Sparkles, Loader2, ShieldAlert } from 'lucide-react';
+import { api, uploadMediaFile } from '../lib/api';
+import type { Post } from '../lib/types';
+
+interface UploadModalProps {
+  open: boolean;
+  defaultApp: 'tiktoxin' | 'miragram';
+  onClose: () => void;
+  onCreated: (post: Post) => void;
+  theme: 'dark' | 'light';
+}
+
+const GRADIENTS = [
+  { id: 'zinc', cls: 'from-zinc-900 via-neutral-950 to-black', label: 'Obsidian' },
+  { id: 'emerald', cls: 'from-emerald-950 via-zinc-950 to-black', label: 'Market' },
+  { id: 'rose', cls: 'from-rose-950 via-zinc-950 to-black', label: 'Alarm Ego' },
+  { id: 'indigo', cls: 'from-blue-950 via-slate-950 to-black', label: 'Stoic' },
+  { id: 'amber', cls: 'from-amber-950 via-stone-950 to-black', label: 'Warm' },
+];
+
+const DOMAINS = [
+  { id: 'auto', label: 'Deteksi Otomatis' },
+  { id: 'finance_crypto', label: 'Kripto' },
+  { id: 'stocks_trading', label: 'Saham & Trading' },
+  { id: 'sports_athletics', label: 'Olahraga' },
+  { id: 'career_achievement', label: 'Karier & Bisnis' },
+  { id: 'emotion_vent', label: 'Luapan Emosi' },
+  { id: 'relationship', label: 'Relasi' },
+  { id: 'daily_life', label: 'Keseharian' },
+];
+
+export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onClose, onCreated, theme }) => {
+  const [app, setApp] = useState<'tiktoxin' | 'miragram'>(defaultApp);
+  const [mode, setMode] = useState<'media' | 'text'>('media');
+  const [title, setTitle] = useState('');
+  const [caption, setCaption] = useState('');
+  const [musicTitle, setMusicTitle] = useState('');
+  const [domain, setDomain] = useState('auto');
+  const [bgGradient, setBgGradient] = useState(GRADIENTS[0].cls);
+  const [mediaUrls, setMediaUrls] = useState<string[]>([]);
+  const [mediaType, setMediaType] = useState<'image' | 'video' | 'text' | 'carousel'>('text');
+  const [requestReview, setRequestReview] = useState(true);
+  const [uploading, setUploading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  React.useEffect(() => {
+    if (open) {
+      setApp(defaultApp);
+      setError('');
+    }
+  }, [open, defaultApp]);
+
+  if (!open) return null;
+
+  const isDark = theme === 'dark';
+
+  async function handleFiles(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    setUploading(true);
+    setError('');
+    try {
+      const uploaded: string[] = [];
+      let detectedType: 'image' | 'video' = 'image';
+      for (const file of Array.from(files).slice(0, 6)) {
+        const res = await uploadMediaFile(file);
+        uploaded.push(res.url);
+        if (res.media_type === 'video') detectedType = 'video';
+      }
+      const next = [...mediaUrls, ...uploaded];
+      setMediaUrls(next);
+      setMediaType(next.length > 1 ? 'carousel' : detectedType);
+      setMode('media');
+    } catch (err: any) {
+      setError(err.message || 'Gagal mengunggah file.');
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!caption.trim() && !title.trim() && mediaUrls.length === 0) {
+      setError('Tulis status/caption atau unggah foto/video terlebih dahulu.');
+      return;
+    }
+    setSubmitting(true);
+    setError('');
+    try {
+      const finalType = mode === 'text' || mediaUrls.length === 0 ? 'text' : mediaType;
+      const res = await api<{ post: Post }>('/api/posts', {
+        method: 'POST',
+        body: JSON.stringify({
+          app,
+          title: title.trim(),
+          caption: caption.trim(),
+          domain,
+          music_title: musicTitle.trim() || undefined,
+          media_type: finalType,
+          media_urls: mode === 'text' ? [] : mediaUrls,
+          bg_gradient: bgGradient,
+          request_agent_review: requestReview,
+        }),
+      });
+      setTitle('');
+      setCaption('');
+      setMusicTitle('');
+      setMediaUrls([]);
+      setMediaType('text');
+      onCreated(res.post);
+      onClose();
+    } catch (err: any) {
+      setError(err.message || 'Gagal memposting.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+      <div
+        className={`flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border shadow-2xl ${
+          isDark ? 'border-white/12 bg-[#141416] text-white' : 'border-black/10 bg-white text-zinc-900'
+        }`}
+      >
+        <div className={`flex items-center justify-between border-b px-5 py-3.5 ${isDark ? 'border-white/10' : 'border-zinc-200'}`}>
+          <div className="flex items-center gap-3">
+            <h2 className="text-base font-bold tracking-tight">Buat Unggahan Baru</h2>
+            <div className={`flex rounded-lg p-0.5 text-xs font-semibold ${isDark ? 'bg-white/8' : 'bg-zinc-100'}`}>
+              <button
+                type="button"
+                onClick={() => setApp('tiktoxin')}
+                className={`rounded-md px-2.5 py-1 transition ${
+                  app === 'tiktoxin' ? 'bg-[#fe2c55] text-white' : isDark ? 'text-zinc-400 hover:text-white' : 'text-zinc-600'
+                }`}
+              >
+                TikToxin
+              </button>
+              <button
+                type="button"
+                onClick={() => setApp('miragram')}
+                className={`rounded-md px-2.5 py-1 transition ${
+                  app === 'miragram' ? 'bg-gradient-to-r from-fuchsia-600 to-amber-500 text-white' : isDark ? 'text-zinc-400 hover:text-white' : 'text-zinc-600'
+                }`}
+              >
+                Miragram
+              </button>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className={`rounded-full p-1.5 transition ${isDark ? 'hover:bg-white/10 text-zinc-400' : 'hover:bg-zinc-100 text-zinc-600'}`}
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="overflow-y-auto p-5 space-y-4">
+          {/* Mode selector */}
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setMode('media')}
+              className={`flex flex-1 items-center justify-center gap-2 rounded-xl border py-2.5 text-sm font-medium transition ${
+                mode === 'media'
+                  ? isDark
+                    ? 'border-cyan-400/60 bg-cyan-500/10 text-cyan-300'
+                    : 'border-zinc-900 bg-zinc-900 text-white'
+                  : isDark
+                    ? 'border-white/10 text-zinc-400 hover:bg-white/5'
+                    : 'border-zinc-200 text-zinc-600 hover:bg-zinc-50'
+              }`}
+            >
+              <Film className="h-4 w-4" />
+              <ImageIcon className="h-4 w-4" />
+              Foto / Video
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('text')}
+              className={`flex flex-1 items-center justify-center gap-2 rounded-xl border py-2.5 text-sm font-medium transition ${
+                mode === 'text'
+                  ? isDark
+                    ? 'border-cyan-400/60 bg-cyan-500/10 text-cyan-300'
+                    : 'border-zinc-900 bg-zinc-900 text-white'
+                  : isDark
+                    ? 'border-white/10 text-zinc-400 hover:bg-white/5'
+                    : 'border-zinc-200 text-zinc-600 hover:bg-zinc-50'
+              }`}
+            >
+              <Type className="h-4 w-4" />
+              Kartu Status / Pikiran
+            </button>
+          </div>
+
+          {mode === 'media' ? (
+            <div>
+              <input
+                ref={fileRef}
+                type="file"
+                multiple
+                accept="image/*,video/*"
+                className="hidden"
+                onChange={(e) => handleFiles(e.target.files)}
+              />
+              {mediaUrls.length === 0 ? (
+                <div
+                  onClick={() => fileRef.current?.click()}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    handleFiles(e.dataTransfer.files);
+                  }}
+                  className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-10 text-center transition ${
+                    isDark ? 'border-white/15 hover:border-cyan-400/50 hover:bg-white/[0.03]' : 'border-zinc-300 hover:border-zinc-500'
+                  }`}
+                >
+                  {uploading ? (
+                    <Loader2 className="mb-2 h-8 w-8 animate-spin text-cyan-400" />
+                  ) : (
+                    <Upload className="mb-2 h-8 w-8 text-zinc-400" />
+                  )}
+                  <p className="text-sm font-semibold">Klik atau tarik foto/video ke sini</p>
+                  <p className="mt-1 text-xs text-zinc-500">MP4, WebM, MOV, JPG, PNG, WebP (maks. 120MB, tersimpan lokal)</p>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {mediaUrls.map((u, idx) => (
+                      <div key={u} className="relative overflow-hidden rounded-xl border border-white/10 bg-black">
+                        {/\.(mp4|webm|mov|m4v)$/i.test(u) ? (
+                          <video src={u} className="h-36 w-full object-cover" muted />
+                        ) : (
+                          <img src={u} alt="" className="h-36 w-full object-cover" />
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setMediaUrls((prev) => prev.filter((_, i) => i !== idx))}
+                          className="absolute top-1.5 right-1.5 rounded-full bg-black/70 p-1 text-white hover:bg-rose-600"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => fileRef.current?.click()}
+                      className={`flex h-36 flex-col items-center justify-center rounded-xl border border-dashed text-xs ${
+                        isDark ? 'border-white/15 text-zinc-400 hover:bg-white/5' : 'border-zinc-300 text-zinc-500'
+                      }`}
+                    >
+                      <Upload className="mb-1 h-5 w-5" />
+                      Tambah
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <div className={`rounded-2xl border border-white/10 bg-gradient-to-br p-6 text-center ${bgGradient}`}>
+                <p className="text-lg font-bold tracking-tight text-white">
+                  {title || 'Judul kartu pikiranmu...'}
+                </p>
+                <p className="mt-2 line-clamp-4 text-sm text-zinc-300">
+                  {caption || 'Tulis dorongan ego, pencapaian, atau kegelisahan mentah tanpa difilter.'}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {GRADIENTS.map((g) => (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => setBgGradient(g.cls)}
+                    className={`rounded-lg border px-2.5 py-1 text-xs transition ${
+                      bgGradient === g.cls ? 'border-cyan-400 text-cyan-300' : 'border-white/10 text-zinc-400'
+                    }`}
+                  >
+                    {g.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-400">Judul singkat (opsional)</label>
+              <input
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="mis. Profit minggu ini / PR lari pagi"
+                className={`w-full rounded-xl border px-3 py-2 text-sm outline-none focus:border-cyan-400 ${
+                  isDark ? 'border-white/12 bg-black/40 text-white' : 'border-zinc-300 bg-zinc-50 text-zinc-900'
+                }`}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-400">Sektor / Topik</label>
+              <select
+                value={domain}
+                onChange={(e) => setDomain(e.target.value)}
+                className={`w-full rounded-xl border px-3 py-2 text-sm outline-none focus:border-cyan-400 ${
+                  isDark ? 'border-white/12 bg-[#1c1c20] text-white' : 'border-zinc-300 bg-zinc-50 text-zinc-900'
+                }`}
+              >
+                {DOMAINS.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-400">
+              Caption / Isi Status (gunakan #tagar jika perlu)
+            </label>
+            <textarea
+              rows={4}
+              value={caption}
+              onChange={(e) => setCaption(e.target.value)}
+              placeholder="Tulis persis seperti yang ingin kamu unggah ke dunia nyata — termasuk humblebrag, euforia, atau rasa capek..."
+              className={`w-full resize-none rounded-xl border px-3.5 py-2.5 text-sm outline-none focus:border-cyan-400 ${
+                isDark ? 'border-white/12 bg-black/40 text-white' : 'border-zinc-300 bg-zinc-50 text-zinc-900'
+              }`}
+            />
+          </div>
+
+          {app === 'tiktoxin' && (
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-400">Label audio / suasana (opsional)</label>
+              <input
+                value={musicTitle}
+                onChange={(e) => setMusicTitle(e.target.value)}
+                placeholder="Suara asli — ruang refleksi"
+                className={`w-full rounded-xl border px-3 py-2 text-sm outline-none focus:border-cyan-400 ${
+                  isDark ? 'border-white/12 bg-black/40 text-white' : 'border-zinc-300 bg-zinc-50 text-zinc-900'
+                }`}
+              />
+            </div>
+          )}
+
+          <label
+            className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 ${
+              isDark ? 'border-cyan-500/25 bg-cyan-500/[0.05]' : 'border-zinc-200 bg-zinc-50'
+            }`}
+          >
+            <input
+              type="checkbox"
+              checked={requestReview}
+              onChange={(e) => setRequestReview(e.target.checked)}
+              className="mt-0.5 accent-cyan-400"
+            />
+            <div className="text-xs leading-relaxed">
+              <p className="flex items-center gap-1.5 font-semibold text-cyan-300">
+                <Sparkles className="h-3.5 w-3.5" />
+                Masukkan ke antrian Cermin Realitas (MCP Antigravity)
+              </p>
+              <p className="mt-0.5 text-zinc-400">
+                Tidak ada komentar template palsu. Postingan menunggu kecerdasan MCP lalu balasan agen datang acak bertahap seperti medsos asli.
+              </p>
+            </div>
+          </label>
+
+          {error && (
+            <div className="flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+              <ShieldAlert className="h-4 w-4 shrink-0" />
+              {error}
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className={`rounded-xl px-4 py-2 text-sm font-medium ${isDark ? 'text-zinc-400 hover:bg-white/10' : 'text-zinc-600 hover:bg-zinc-100'}`}
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={submitting || uploading}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#fe2c55] px-5 py-2 text-sm font-semibold text-white transition hover:bg-[#e11d48] disabled:opacity-50"
+            >
+              {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
+              Unggah ke {app === 'tiktoxin' ? 'TikToxin' : 'Miragram'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};

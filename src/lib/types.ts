@@ -1,0 +1,212 @@
+export type AppKey = 'tiktoxin' | 'chatarsis' | 'miragram';
+export type TimingMode = 'realistic' | 'fast' | 'instant';
+
+export interface Persona {
+  id: string;
+  handle: string;
+  display_name: string;
+  archetype: string;
+  short_label: string;
+  category: 'core' | 'specialist' | 'bridge';
+  role_summary: string;
+  voice_guide: string;
+  accent_color: string;
+  avatar_gradient: string;
+  initials: string;
+  bio: string;
+  weight: number;
+  min_delay_sec: number;
+  max_delay_sec: number;
+  reaction_bias: string;
+  active: number;
+  verified: number;
+}
+
+export interface UserProfile {
+  handle: string;
+  display_name: string;
+  bio: string;
+  avatar_color: string;
+  avatar_initials: string;
+  followers: number;
+  following: number;
+  location: string;
+}
+
+export interface AppStateOverview {
+  timing_mode: TimingMode;
+  theme: 'dark' | 'light';
+  spoiler_tags: boolean;
+  sound_enabled: boolean;
+  user_profile: UserProfile;
+  llm_bridge: {
+    enabled: boolean;
+    provider: 'gemini' | 'openai' | 'ollama';
+    endpoint: string;
+    model: string;
+    api_key: string;
+    has_key?: boolean;
+  };
+  last_mcp_heartbeat: number | null;
+  counts: {
+    pending_mcp: number;
+    scheduled_total: number;
+    scheduled_comments: number;
+    scheduled_messages: number;
+    scheduled_reactions: number;
+    unread_notifications: number;
+    unread_chats: number;
+  };
+  avg_ego_heat: number;
+}
+
+export interface PostComment {
+  id: string;
+  post_id: string;
+  parent_id: string | null;
+  author_type: 'user' | 'persona';
+  persona_id: string | null;
+  persona: Persona | null;
+  body: string;
+  sentiment: string;
+  psych_tag: string;
+  likes_count: number;
+  user_liked: number;
+  status: string;
+  deliver_at: number;
+  created_at: number;
+}
+
+export interface Post {
+  id: string;
+  app: 'tiktoxin' | 'miragram';
+  author_type: 'user' | 'persona';
+  author_persona_id: string | null;
+  author_persona: Persona | null;
+  media_type: 'video' | 'image' | 'text' | 'carousel';
+  media_urls: string[];
+  bg_gradient: string;
+  title: string;
+  caption: string;
+  hashtags: string[];
+  music_title: string;
+  domain: string;
+  domain_label: string;
+  psych_patterns: string[];
+  psych_pattern_labels: string[];
+  ego_heat: number;
+  likes_count: number;
+  user_liked: number;
+  saved: number;
+  reposts_count: number;
+  user_reposted: number;
+  shares_count: number;
+  views_count: number;
+  target_views: number;
+  mcp_status: string;
+  is_seed: number;
+  created_at: number;
+  comments: PostComment[];
+  comments_count: number;
+  scheduled_count: number;
+  next_delivery_at: number | null;
+  seen_ignore_count: number;
+}
+
+export interface Story {
+  id: string;
+  author_type: 'user' | 'persona';
+  author_persona_id: string | null;
+  persona: Persona | null;
+  media_type: string;
+  media_url: string | null;
+  text: string;
+  bg_gradient: string;
+  views_count: number;
+  seen_by_user: number;
+  expires_at: number;
+  created_at: number;
+}
+
+export interface ChatThread {
+  id: string;
+  kind: 'direct' | 'group';
+  title: string;
+  description: string;
+  persona_id: string | null;
+  persona: Persona | null;
+  member_ids: string[];
+  avatar_gradient: string;
+  initials: string;
+  pinned: number;
+  unread_count: number;
+  last_message_at: number;
+  last_message: {
+    id: string;
+    sender_type: string;
+    persona: Persona | null;
+    body: string;
+    media_type: string;
+    tick_status: string;
+    created_at: number;
+  } | null;
+  typing_persona: Persona | null;
+  scheduled_count: number;
+}
+
+export interface ChatMessage {
+  id: string;
+  thread_id: string;
+  sender_type: 'user' | 'persona' | 'system';
+  persona_id: string | null;
+  persona: Persona | null;
+  body: string;
+  media_type: string;
+  media_url: string | null;
+  ref_post_id: string | null;
+  ref_post: {
+    id: string;
+    app: string;
+    title: string;
+    caption: string;
+    media_type: string;
+    media_urls_json: string;
+  } | null;
+  reply_to_id: string | null;
+  reactions: string[];
+  psych_tag: string;
+  tick_status: 'sent' | 'delivered' | 'read';
+  created_at: number;
+}
+
+export interface NotificationItem {
+  id: string;
+  app: string;
+  type: string;
+  actor_persona_id: string | null;
+  persona: Persona | null;
+  target_type: string;
+  target_id: string;
+  preview: string;
+  read: number;
+  created_at: number;
+}
+
+export interface AnalyticsData {
+  overview: AppStateOverview;
+  by_domain: { domain: string; label: string; count: number; avg_heat: number }[];
+  top_patterns: { pattern: string; label: string; count: number }[];
+  persona_stats: { id: string; display_name: string; short_label: string; accent_color: string; delivered_count: number }[];
+  recent_telemetry: {
+    id: string;
+    source_app: string;
+    domain_label: string;
+    patterns: string[];
+    ego_heat: number;
+    reflection_summary: string;
+    grounding_prompt: string;
+    created_by: string;
+    created_at: number;
+  }[];
+  posts_count: { app: string; c: number }[];
+}
