@@ -18,6 +18,7 @@ import android.view.Gravity
 import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -50,10 +51,20 @@ class MainActivity : AppCompatActivity() {
     private val prefs by lazy { getSharedPreferences("dopamind_prefs", Context.MODE_PRIVATE) }
     private val keyServerUrl = "server_url"
     private val defaultPort = 3740
+    private val allowedExternalHosts = setOf(
+        "tiktok.com",
+        "www.tiktok.com",
+        "m.tiktok.com",
+        "vm.tiktok.com",
+        "vt.tiktok.com",
+        "instagram.com",
+        "www.instagram.com",
+    )
 
     private lateinit var rootFrame: FrameLayout
     private lateinit var webView: WebView
     private lateinit var connectContainer: ScrollView
+    private lateinit var fullscreenContainer: FrameLayout
     private lateinit var urlInput: EditText
     private lateinit var statusText: TextView
     private lateinit var connectBtn: Button
@@ -63,6 +74,9 @@ class MainActivity : AppCompatActivity() {
     private var currentServerUrl: String = ""
     private var showingWeb = false
     private var pendingPermissionRequest: PermissionRequest? = null
+    private var filePathCallback: ValueCallback<Array<Uri>>? = null
+    private var customView: View? = null
+    private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private val bgExecutor = Executors.newSingleThreadExecutor()
 
     private val audioPermLauncher = registerForActivityResult(
@@ -71,18 +85,48 @@ class MainActivity : AppCompatActivity() {
         val req = pendingPermissionRequest
         pendingPermissionRequest = null
         if (granted && req != null) {
-            req.grant(req.resources)
+            req.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
         } else {
             req?.deny()
         }
+    }
+
+    private val fileChooserLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val cb = filePathCallback ?: return@registerForActivityResult
+        filePathCallback = null
+        if (result.resultCode != RESULT_OK || result.data == null) {
+            cb.onReceiveValue(null)
+            return@registerForActivityResult
+        }
+        val data = result.data!!
+        val uris = mutableListOf<Uri>()
+        val clip = data.clipData
+        if (clip != null && clip.itemCount > 0) {
+            for (i in 0 until clip.itemCount) {
+                clip.getItemAt(i)?.uri?.let { uris.add(it) }
+            }
+        } else {
+            data.data?.let { uris.add(it) }
+        }
+        cb.onReceiveValue(if (uris.isEmpty()) null else uris.toTypedArray())
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // Never expose WebView contents to remote USB/DevTools inspection in release builds
+        WebView.setWebContentsDebuggingEnabled(false)
+
         rootFrame = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#0B0D10"))
+            setBackgroundColor(Color.parseColor("#141517"))
+        }
+
+        fullscreenContainer = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            visibility = View.GONE
         }
 
         buildWebView()
@@ -102,10 +146,21 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         )
+        rootFrame.addView(
+            fullscreenContainer,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
         setContentView(rootFrame)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (customView != null) {
+                    hideCustomView()
+                    return
+                }
                 if (showingWeb) {
                     webView.evaluateJavascript(
                         "(function(){var e=new Event('dopamind:back',{cancelable:true});window.dispatchEvent(e);return e.defaultPrevented;})()"
@@ -122,27 +177,57 @@ class MainActivity : AppCompatActivity() {
         })
 
         val saved = prefs.getString(keyServerUrl, "")?.trim().orEmpty()
-        if (saved.isNotEmpty()) {
+        if (saved.isNotEmpty() && isAllowedServerUrl(saved)) {
             urlInput.setText(saved)
             tryConnect(saved, autoFallbackToScreen = true)
         } else {
-            showConnectScreen("Masukkan alamat server Dopamind di laptop atau tekan Pindai LAN.")
+            showConnectScreen("Masukkan alamat server Dopamind di laptop (Wi-Fi lokal) atau tekan Pindai LAN.")
         }
+    }
+
+    private fun hideCustomView() {
+        customView?.let { fullscreenContainer.removeView(it) }
+        customView = null
+        fullscreenContainer.visibility = View.GONE
+        customViewCallback?.onCustomViewHidden()
+        customViewCallback = null
+    }
+
+    private fun isPrivateLanHost(host: String): Boolean {
+        val h = host.lowercase()
+        if (h == "localhost" || h == "127.0.0.1" || h.endsWith(".local")) return true
+        val parts = h.split(".")
+        if (parts.size != 4) return false
+        val nums = parts.map { it.toIntOrNull() ?: return false }
+        if (nums.any { it < 0 || it > 255 }) return false
+        val (a, b) = nums
+        return a == 10 || (a == 192 && b == 168) || (a == 172 && b in 16..31)
+    }
+
+    private fun isAllowedServerUrl(rawUrl: String): Boolean {
+        val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return false
+        val scheme = uri.scheme?.lowercase().orEmpty()
+        val host = uri.host?.lowercase().orEmpty()
+        if (host.isEmpty()) return false
+        // Allow HTTPS for any host (e.g. private tunnel), or HTTP strictly for local RFC-1918 LAN IPs
+        return scheme == "https" || (scheme == "http" && isPrivateLanHost(host))
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun buildWebView() {
         webView = WebView(this).apply {
-            setBackgroundColor(Color.parseColor("#0B0D10"))
+            setBackgroundColor(Color.parseColor("#141517"))
             visibility = View.GONE
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
-                databaseEnabled = true
+                databaseEnabled = false
                 mediaPlaybackRequiresUserGesture = false
                 allowFileAccess = false
-                allowContentAccess = true
-                mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                allowContentAccess = false
+                setGeolocationEnabled(false)
+                safeBrowsingEnabled = true
+                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 useWideViewPort = true
                 loadWithOverviewMode = true
                 userAgentString = "$userAgentString DopamindAndroid/1.0"
@@ -152,14 +237,18 @@ class MainActivity : AppCompatActivity() {
             webChromeClient = object : WebChromeClient() {
                 override fun onPermissionRequest(request: PermissionRequest?) {
                     if (request == null) return
+                    val serverHost = runCatching { Uri.parse(currentServerUrl).host?.lowercase().orEmpty() }.getOrDefault("")
+                    val reqHost = request.origin?.host?.lowercase().orEmpty()
+                    // Only allow audio capture from our own local Dopamind server, NEVER third-party iframes
+                    val fromLocalServer = serverHost.isNotEmpty() && reqHost == serverHost
                     val wantsAudio = request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
-                    if (wantsAudio) {
+                    if (fromLocalServer && wantsAudio) {
                         val has = ContextCompat.checkSelfPermission(
                             this@MainActivity,
                             Manifest.permission.RECORD_AUDIO
                         ) == PackageManager.PERMISSION_GRANTED
                         if (has) {
-                            request.grant(request.resources)
+                            request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
                         } else {
                             pendingPermissionRequest = request
                             audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -168,6 +257,48 @@ class MainActivity : AppCompatActivity() {
                         request.deny()
                     }
                 }
+
+                override fun onShowFileChooser(
+                    webView: WebView?,
+                    filePathCallback: ValueCallback<Array<Uri>>?,
+                    fileChooserParams: FileChooserParams?
+                ): Boolean {
+                    this@MainActivity.filePathCallback?.onReceiveValue(null)
+                    this@MainActivity.filePathCallback = filePathCallback
+                    return try {
+                        val intent = fileChooserParams?.createIntent()
+                            ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+                                addCategory(Intent.CATEGORY_OPENABLE)
+                                type = "*/*"
+                            }
+                        fileChooserLauncher.launch(intent)
+                        true
+                    } catch (_: Exception) {
+                        this@MainActivity.filePathCallback = null
+                        false
+                    }
+                }
+
+                override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                    if (customView != null) {
+                        callback?.onCustomViewHidden()
+                        return
+                    }
+                    customView = view
+                    customViewCallback = callback
+                    fullscreenContainer.addView(
+                        view,
+                        FrameLayout.LayoutParams(
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                            FrameLayout.LayoutParams.MATCH_PARENT
+                        )
+                    )
+                    fullscreenContainer.visibility = View.VISIBLE
+                }
+
+                override fun onHideCustomView() {
+                    hideCustomView()
+                }
             }
 
             webViewClient = object : WebViewClient() {
@@ -175,18 +306,17 @@ class MainActivity : AppCompatActivity() {
                     val uri = request?.url ?: return false
                     val host = uri.host?.lowercase().orEmpty()
                     val serverHost = runCatching { Uri.parse(currentServerUrl).host?.lowercase().orEmpty() }.getOrDefault("")
-                    // Always allow server LAN host inside WebView
                     if (host == serverHost) return false
-                    val isSocialHost = host.endsWith("tiktok.com") || host.endsWith("instagram.com") || host.endsWith("tiktokcdn.com") || host.endsWith("cdninstagram.com")
-                    // Allow embedded iframes inside WebView, but open direct main-frame taps in the REAL native TikTok/Instagram app!
+                    val isSocialHost = host.endsWith("tiktok.com") || host.endsWith("instagram.com") ||
+                        host.endsWith("tiktokcdn.com") || host.endsWith("cdninstagram.com")
                     if (isSocialHost && request.isForMainFrame == false) return false
-                    if (uri.scheme == "http" || uri.scheme == "https") {
+                    if ((uri.scheme == "https" || uri.scheme == "http") && allowedExternalHosts.contains(host)) {
                         runCatching {
                             startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         }
                         return true
                     }
-                    return false
+                    return true
                 }
 
                 override fun onReceivedError(
@@ -221,13 +351,13 @@ class MainActivity : AppCompatActivity() {
     private fun buildConnectScreen() {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundedBg("#13161C", "#262B35", 20)
+            background = roundedBg("#1B1D20", "#313337", 18)
             setPadding(dp(22), dp(24), dp(22), dp(24))
         }
 
         val badge = TextView(this).apply {
-            text = "DOPAMIND · ANDROID (OPSI B)"
-            setTextColor(Color.parseColor("#25F4EE"))
+            text = "DOPAMIND · ANDROID (OPSI B · PRIVAT)"
+            setTextColor(Color.parseColor("#E58E26"))
             textSize = 11f
             typeface = Typeface.DEFAULT_BOLD
             letterSpacing = 0.08f
@@ -235,14 +365,14 @@ class MainActivity : AppCompatActivity() {
 
         val title = TextView(this).apply {
             text = "Hubungkan ke Server Laptop"
-            setTextColor(Color.WHITE)
+            setTextColor(Color.parseColor("#F4EDE2"))
             textSize = 22f
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, dp(8), 0, dp(8))
         }
 
         val subtitle = TextView(this).apply {
-            text = "Versi Android hanya memakai Opsi B (embed resmi TikTok/IG + teks) dan membutuhkan server laptop menyala terlebih dahulu (jalankan Dopamind.bat atau npm start) di Wi-Fi yang sama."
+            text = "Tidak mengumpulkan data pribadi. Versi Android terhubung langsung ke server laptop kamu di Wi-Fi lokal (hanya alamat LAN privat / HTTPS yang diizinkan)."
             setTextColor(Color.parseColor("#A1A1AA"))
             textSize = 13f
             setLineSpacing(dp(4).toFloat(), 1f)
@@ -251,7 +381,7 @@ class MainActivity : AppCompatActivity() {
 
         val label = TextView(this).apply {
             text = "Alamat Server Laptop"
-            setTextColor(Color.parseColor("#D4D4D8"))
+            setTextColor(Color.parseColor("#E4E4E7"))
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, 0, 0, dp(6))
@@ -260,10 +390,10 @@ class MainActivity : AppCompatActivity() {
         urlInput = EditText(this).apply {
             hint = "http://192.168.1.2:3740"
             setHintTextColor(Color.parseColor("#71717A"))
-            setTextColor(Color.WHITE)
+            setTextColor(Color.parseColor("#F4EDE2"))
             textSize = 14f
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            background = roundedBg("#0B0D10", "#333945", 12)
+            background = roundedBg("#141517", "#3A3C41", 12)
             setPadding(dp(14), dp(12), dp(14), dp(12))
             isSingleLine = true
         }
@@ -275,7 +405,7 @@ class MainActivity : AppCompatActivity() {
 
         statusText = TextView(this).apply {
             text = ""
-            setTextColor(Color.parseColor("#FBBF24"))
+            setTextColor(Color.parseColor("#E58E26"))
             textSize = 12f
             setPadding(0, dp(10), 0, dp(14))
         }
@@ -283,15 +413,15 @@ class MainActivity : AppCompatActivity() {
         connectBtn = Button(this).apply {
             text = "Sambungkan"
             isAllCaps = false
-            setTextColor(Color.BLACK)
+            setTextColor(Color.parseColor("#F4EDE2"))
             typeface = Typeface.DEFAULT_BOLD
             textSize = 14f
-            background = roundedBg("#21C063", null, 12)
+            background = roundedBg("#D92D20", null, 12)
             setPadding(dp(16), dp(12), dp(16), dp(12))
             setOnClickListener {
                 val raw = urlInput.text.toString().trim()
                 if (raw.isEmpty()) {
-                    statusText.setTextColor(Color.parseColor("#FB7185"))
+                    statusText.setTextColor(Color.parseColor("#FCA5A5"))
                     statusText.text = "Isi alamat IP laptop terlebih dahulu (contoh: http://192.168.1.2:3740)."
                 } else {
                     tryConnect(raw, autoFallbackToScreen = false)
@@ -309,16 +439,16 @@ class MainActivity : AppCompatActivity() {
         scanBtn = Button(this).apply {
             text = "Pindai Wi-Fi / LAN Otomatis"
             isAllCaps = false
-            setTextColor(Color.parseColor("#25F4EE"))
+            setTextColor(Color.parseColor("#FDE68A"))
             typeface = Typeface.DEFAULT_BOLD
             textSize = 13f
-            background = roundedBg("#0F2429", "#25F4EE", 12)
+            background = roundedBg("#262019", "#E58E26", 12)
             setPadding(dp(16), dp(12), dp(16), dp(12))
             setOnClickListener { scanLanForServer() }
         }
 
         val tip = TextView(this).apply {
-            text = "Tips: Jika tidak ketemu otomatis, pastikan Firewall Windows mengizinkan port TCP 3740 pada profil jaringan Private (bisa diaktifkan lewat Setup.bat)."
+            text = "Tips: Jika tidak ketemu otomatis, pastikan server laptop aktif dan Firewall Windows mengizinkan TCP 3740 pada jaringan Private."
             setTextColor(Color.parseColor("#71717A"))
             textSize = 11f
             setLineSpacing(dp(3).toFloat(), 1f)
@@ -352,7 +482,7 @@ class MainActivity : AppCompatActivity() {
 
         connectContainer = ScrollView(this).apply {
             isFillViewport = true
-            setBackgroundColor(Color.parseColor("#0B0D10"))
+            setBackgroundColor(Color.parseColor("#141517"))
             addView(outer)
         }
     }
@@ -377,6 +507,7 @@ class MainActivity : AppCompatActivity() {
                 requestMethod = "GET"
                 connectTimeout = timeoutMs
                 readTimeout = timeoutMs
+                instanceFollowRedirects = false
             }
             if (conn.responseCode != 200) return false
             val body = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
@@ -389,6 +520,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun tryConnect(rawUrl: String, autoFallbackToScreen: Boolean) {
         val baseUrl = normalizeServerUrl(rawUrl)
+        if (!isAllowedServerUrl(baseUrl)) {
+            showConnectScreen(
+                "Demi keamanan, koneksi HTTP biasa hanya diizinkan ke IP Wi-Fi lokal (192.168.x.x / 10.x.x.x / 172.16–31.x.x). Gunakan HTTPS untuk alamat publik.",
+                isError = true
+            )
+            return
+        }
         setBusy(true, "Mengecek server di $baseUrl ...")
         bgExecutor.execute {
             val ok = probeHealth(baseUrl, 2500)
@@ -400,7 +538,7 @@ class MainActivity : AppCompatActivity() {
                     openWebClient(baseUrl)
                 } else {
                     val msg = if (autoFallbackToScreen) {
-                        "Server laptop di $baseUrl belum aktif. Nyalakan Dopamind.bat lalu tekan Sambungkan."
+                        "Server laptop di $baseUrl belum aktif. Nyalakan server di laptop lalu tekan Sambungkan."
                     } else {
                         "Tidak bisa terhubung ke $baseUrl. Pastikan server Dopamind nyala di laptop dan HP di Wi-Fi sama."
                     }
@@ -445,7 +583,7 @@ class MainActivity : AppCompatActivity() {
                     openWebClient(hit)
                 } else {
                     showConnectScreen(
-                        "Server tidak ditemukan di $prefix.1–254:$defaultPort. Pastikan Dopamind.bat menyala dan Firewall port 3740 terbuka.",
+                        "Server tidak ditemukan di $prefix.1–254:$defaultPort. Pastikan server menyala dan Firewall port 3740 terbuka.",
                         isError = true
                     )
                 }
@@ -488,7 +626,7 @@ class MainActivity : AppCompatActivity() {
         showingWeb = false
         webView.visibility = View.GONE
         connectContainer.visibility = View.VISIBLE
-        statusText.setTextColor(Color.parseColor(if (isError) "#FB7185" else "#25F4EE"))
+        statusText.setTextColor(Color.parseColor(if (isError) "#FCA5A5" else "#E58E26"))
         statusText.text = message
     }
 
@@ -497,7 +635,7 @@ class MainActivity : AppCompatActivity() {
         connectBtn.isEnabled = !busy
         scanBtn.isEnabled = !busy
         if (msg.isNotEmpty()) {
-            statusText.setTextColor(Color.parseColor("#25F4EE"))
+            statusText.setTextColor(Color.parseColor("#E58E26"))
             statusText.text = msg
         }
     }
@@ -518,19 +656,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun readClipboard(): String {
-            return try {
-                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                val clip = cm.primaryClip
-                if (clip != null && clip.itemCount > 0) {
-                    clip.getItemAt(0).coerceToText(this@MainActivity).toString()
-                } else ""
-            } catch (_: Exception) {
-                ""
-            }
-        }
-
-        @JavascriptInterface
         fun copyText(text: String) {
             runOnUiThread {
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -543,12 +668,23 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 runCatching {
                     val uri = Uri.parse(url.trim())
-                    if (uri.scheme == "http" || uri.scheme == "https") {
+                    val host = uri.host?.lowercase().orEmpty()
+                    if ((uri.scheme == "https" || uri.scheme == "http") && allowedExternalHosts.contains(host)) {
                         startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     }
                 }
             }
         }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        webView.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        webView.onResume()
     }
 
     override fun onDestroy() {

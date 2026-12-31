@@ -374,6 +374,22 @@ assert.equal(igEm?.provider, 'instagram');
 assert.equal(igEm?.embedUrl, 'https://www.instagram.com/reel/CxYz123_ab/embed');
 assert.equal(parseSocialEmbed('https://evil.example.com/video/123'), null);
 
+// Verify zero-tracking privacy & Android hardening invariants
+const indexHtml = fs.readFileSync(path.resolve('index.html'), 'utf8');
+assert.ok(!/fonts\.googleapis\.com|fonts\.gstatic\.com/i.test(indexHtml), 'index.html must not call external Google Fonts');
+const mainKt = fs.readFileSync(path.resolve('android/app/src/main/java/com/dopamind/app/MainActivity.kt'), 'utf8');
+assert.ok(!mainKt.includes('fun readClipboard'), 'MainActivity must not expose silent readClipboard');
+assert.ok(mainKt.includes('safeBrowsingEnabled = true'), 'WebView should enable Safe Browsing');
+assert.ok(mainKt.includes('setGeolocationEnabled(false)'), 'WebView must disable geolocation');
+assert.ok(mainKt.includes('onShowFileChooser'), 'MainActivity should support native file chooser');
+const manifestXml = fs.readFileSync(path.resolve('android/app/src/main/AndroidManifest.xml'), 'utf8');
+assert.ok(manifestXml.includes('android:allowBackup="false"'), 'AndroidManifest must disable backup');
+for (const badPerm of ['ACCESS_FINE_LOCATION', 'READ_CONTACTS', 'READ_PHONE_STATE', 'AD_ID', 'ACCESS_WIFI_STATE', 'MODIFY_AUDIO_SETTINGS']) {
+  assert.ok(!manifestXml.includes(badPerm), `AndroidManifest should not request ${badPerm}`);
+}
+const embedTsx = fs.readFileSync(path.resolve('src/components/EmbedPlayer.tsx'), 'utf8');
+assert.ok(embedTsx.includes('referrerPolicy="no-referrer"'), 'EmbedPlayer iframe must set referrerPolicy="no-referrer"');
+
 await client.close();
 db.close();
 fs.rmSync(tmpDir, { recursive: true, force: true });

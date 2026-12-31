@@ -44,6 +44,7 @@ export const EmbedPlayer: React.FC<EmbedPlayerProps> = ({ embed, className = '',
         allowFullScreen
         loading="lazy"
         scrolling="no"
+        referrerPolicy="no-referrer"
         className={`h-full w-full border-0 bg-black ${
           embed.provider === 'tiktok' ? 'max-w-[460px]' : 'max-w-[480px]'
         }`}

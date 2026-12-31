@@ -4,7 +4,6 @@ export interface DopamindAndroidBridge {
   isAndroid?: () => boolean;
   getServerUrl?: () => string;
   openServerSettings?: () => void;
-  readClipboard?: () => string;
   copyText?: (text: string) => void;
   openExternalApp?: (url: string) => void;
 }
@@ -55,10 +54,6 @@ export function useIsMobile(): boolean {
 }
 
 export async function readClipboardSafe(): Promise<string> {
-  try {
-    const native = window.DopamindAndroid?.readClipboard?.();
-    if (typeof native === 'string' && native.length > 0) return native;
-  } catch {}
   try {
     if (navigator.clipboard?.readText) {
       return await navigator.clipboard.readText();

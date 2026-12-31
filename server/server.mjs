@@ -82,7 +82,40 @@ const MIME_MAP = {
 };
 
 const app = express();
-app.use(cors({ origin: true }));
+function isAllowedLocalOrigin(origin) {
+  if (!origin) return true;
+  let u;
+  try { u = new URL(origin); } catch { return false; }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+  const h = u.hostname.toLowerCase();
+  if (h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]') return true;
+  const parts = h.split('.');
+  if (parts.length !== 4) return false;
+  const nums = parts.map((p) => Number(p));
+  if (nums.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+  return nums[0] === 10 || (nums[0] === 192 && nums[1] === 168) || (nums[0] === 172 && nums[1] >= 16 && nums[1] <= 31);
+}
+
+function requireLoopback(req, res, next) {
+  const addr = String(req.socket?.remoteAddress || '');
+  if (addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1') {
+    return next();
+  }
+  return res.status(403).json({ error: 'Akses ditolak: hanya boleh dijalankan langsung dari laptop host.' });
+}
+
+app.use(
+  cors({
+    origin: (origin, cb) => cb(null, isAllowedLocalOrigin(origin)),
+  })
+);
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Permissions-Policy', 'geolocation=(), camera=(), usb=()');
+  next();
+});
 app.use(express.json({ limit: '4mb' }));
 
 // SSE subscribers
@@ -412,7 +445,7 @@ app.post('/api/library/upload-backup', libraryUpload.single('file'), (req, res) 
   res.status(201).json({ ok: true, filename: f, url: `/library/${appKey}/${f}`, synced });
 });
 
-app.post('/api/library/import-local', (_req, res) => {
+app.post('/api/library/import-local', requireLoopback, (_req, res) => {
   const db = getDb();
   const manifestPath = path.join(LIBRARY_ROOT, 'manifest.json');
   let manifest = { updated_at: new Date().toISOString(), items: [], audio_tracks: [] };
@@ -745,18 +778,18 @@ app.get('/api/events', (req, res) => {
     Connection: 'keep-alive',
     'X-Accel-Buffering': 'no',
   });
+  let catchup_delivered = 0;
   try {
     const db = getDb();
-    runInteractiveFallbackTick(db, broadcast);
-    runDeliveryTick(db);
+    catchup_delivered = runInteractiveFallbackTick(db, broadcast) + runDeliveryTick(db);
   } catch {}
-  res.write(`data: ${JSON.stringify({ type: 'connected', ts: Date.now() })}\n\n`);
+  res.write(`data: ${JSON.stringify({ type: 'connected', catchup_delivered, ts: Date.now() })}\n\n`);
   sseClients.add(res);
   req.on('close', () => sseClients.delete(res));
 });
 
 // Internal ping from MCP stdio server when it writes directly to SQLite
-app.post('/api/internal/notify', (req, res) => {
+app.post('/api/internal/notify', requireLoopback, (req, res) => {
   broadcast(req.body || { type: 'mcp_update' });
   res.json({ ok: true });
 });
@@ -857,7 +890,7 @@ app.get('/api/llm-bridge/status', async (_req, res) => {
   });
 });
 
-app.post('/api/llm-bridge/launch-omniroute', async (_req, res) => {
+app.post('/api/llm-bridge/launch-omniroute', requireLoopback, async (_req, res) => {
   const db = getDb();
   const out = await launchLocalOmniRoute();
   if (out.ok) {
@@ -876,7 +909,7 @@ app.post('/api/llm-bridge/launch-omniroute', async (_req, res) => {
 });
 
 // Test OmniRoute / Gemini / OpenAI / Ollama connection cleanly
-app.post('/api/llm-bridge/test', async (req, res) => {
+app.post('/api/llm-bridge/test', requireLoopback, async (req, res) => {
   const db = getDb();
   const saved = getSetting(db, 'llm_bridge', {});
   const body = req.body || {};
@@ -2153,7 +2186,7 @@ app.post('/api/queue/flush-now', (_req, res) => {
   res.json({ ok: true, delivered });
 });
 
-app.post('/api/reset-seed', (_req, res) => {
+app.post('/api/reset-seed', requireLoopback, (_req, res) => {
   const db = getDb();
   const tables = ['comments', 'reactions', 'chat_messages', 'chat_threads', 'notifications', 'telemetry', 'mcp_queue', 'stories', 'posts'];
   for (const t of tables) db.exec(`DELETE FROM ${t}`);
@@ -2269,7 +2302,7 @@ app.post('/api/weekly-wrapped/seen', (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/export', (_req, res) => {
+app.get('/api/export', requireLoopback, (_req, res) => {
   const db = getDb();
   const data = {
     exported_at: new Date().toISOString(),

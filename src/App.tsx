@@ -152,13 +152,15 @@ export const App: React.FC = () => {
       .catch(() => {});
   }, [refreshAll]);
 
-  // Real-time SSE connection for staggered organic arrivals
+  // Real-time SSE connection for staggered organic arrivals & instant offline catch-up
   useEffect(() => {
     const es = new EventSource('/api/events');
     es.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data);
-        if (msg.type === 'tick_delivered') {
+        if (msg.type === 'connected') {
+          if (msg.catchup_delivered > 0) refreshAll();
+        } else if (msg.type === 'tick_delivered') {
           if (msg.changed > 0) {
             refreshAll();
             if (soundEnabledRef.current) playSoftTick();
@@ -175,8 +177,18 @@ export const App: React.FC = () => {
         // ignore heartbeat parse
       }
     };
-    return () => es.close();
-  }, [refreshAll, refreshPosts]);
+    const onResume = () => {
+      if (document.visibilityState === 'visible') refreshAll().catch(() => {});
+    };
+    const onOnline = () => refreshAll().catch(() => {});
+    document.addEventListener('visibilitychange', onResume);
+    window.addEventListener('online', onOnline);
+    return () => {
+      es.close();
+      document.removeEventListener('visibilitychange', onResume);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [refreshAll, refreshPosts, refreshChats]);
 
   // Fallback soft poll every 20s for countdown text accuracy
   useEffect(() => {
