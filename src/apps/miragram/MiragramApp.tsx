@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { api, countdownLabel, formatClock, formatCount, heatColor, heatLabel, timeAgo, uploadMediaFile } from '../../lib/api';
 import type { AppKey, AppStateOverview, ChatMessage, ChatThread, NotificationItem, Persona, Post, Story } from '../../lib/types';
-import { Avatar, PersonaTag } from '../../components/Avatar';
+import { Avatar, PersonaTag, StreakBadge } from '../../components/Avatar';
 import { MediaPicker, StickerBubble } from '../../components/MediaPickers';
 import { DopamindLogo } from '../../components/DopamindLogo';
 import { VoiceNoteBubble, VoiceRecorderBar, type VoiceNotePayload } from '../../components/VoiceRecorder';
@@ -536,19 +536,20 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                     .sort((a, b) => Number(Boolean(a.seen_by_user)) - Number(Boolean(b.seen_by_user)))
                     .map((s) => {
                       const isSeen = Boolean(s.seen_by_user) && s.author_type === 'persona';
+                      const isCF = Boolean(s.close_friends);
                       return (
                         <button
                           key={s.id}
                           onClick={() => openStory(s)}
                           className={`anim-btn-press flex shrink-0 flex-col items-center gap-1 transition ${isSeen ? 'opacity-55 hover:opacity-90' : ''}`}
-                          title={isSeen ? 'Sudah dilihat' : 'Belum dilihat'}
+                          title={isCF ? 'Close Friends' : isSeen ? 'Sudah dilihat' : 'Belum dilihat'}
                         >
-                          <div className={isSeen ? 'rounded-full p-[2px] ring-2 ring-zinc-500/60' : ''}>
+                          <div className={isSeen ? 'rounded-full p-[2px] ring-2 ring-zinc-500/60' : isCF ? 'rounded-full p-[2px] ring-2 ring-[#21c063]' : ''}>
                             <Avatar
                               initials={s.persona?.initials || state.user_profile.avatar_initials}
                               gradient={s.persona?.avatar_gradient || state.user_profile.avatar_color}
                               size="lg"
-                              ring={!isSeen && !s.seen_by_user}
+                              ring={!isSeen && !s.seen_by_user && !isCF}
                               className="!h-[56px] !w-[56px]"
                             />
                           </div>
@@ -962,10 +963,10 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                 >
                   <div className="relative pt-4">
                     <span
-                      className="absolute top-0 left-1/2 max-w-[82px] -translate-x-1/2 truncate rounded-full px-2 py-0.5 text-[9.5px] shadow"
+                      className="absolute top-0 left-1/2 max-w-[90px] -translate-x-1/2 truncate rounded-full px-2 py-0.5 text-[9.5px] shadow"
                       style={{ backgroundColor: 'var(--ig-secondary-background)', color: 'var(--ig-primary-text)' }}
                     >
-                      {(s.caption || s.text || '...').slice(0, 18)}
+                      {s.music_title ? '♪ ' : ''}{(s.caption || s.text || '...').slice(0, 16)}
                     </span>
                     <Avatar
                       initials={s.persona?.initials || 'DM'}
@@ -1003,10 +1004,14 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                         initials={t.initials}
                         gradient={t.avatar_gradient}
                         size="md"
+                        online={Boolean(t.is_online)}
                         className="!h-[52px] !w-[52px]"
                       />
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-[14px] font-medium">{t.title}</p>
+                        <div className="flex items-center justify-between gap-1.5">
+                          <p className="truncate text-[14px] font-medium">{t.title}</p>
+                          <StreakBadge count={t.streak_count} compact />
+                        </div>
                         <p className="truncate text-[12.5px]" style={{ color: 'var(--ig-secondary-text)' }}>
                           {t.typing_persona
                             ? 'Typing...'
@@ -1031,9 +1036,12 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                   style={{ borderColor: 'var(--ig-separator)' }}
                 >
                   <div className="flex items-center gap-3">
-                    <Avatar initials={activeDmThread.initials} gradient={activeDmThread.avatar_gradient} size="sm" className="!h-[44px] !w-[44px]" />
+                    <Avatar initials={activeDmThread.initials} gradient={activeDmThread.avatar_gradient} size="sm" online={Boolean(activeDmThread.is_online)} className="!h-[44px] !w-[44px]" />
                     <div className="leading-tight">
-                      <p className="text-[15px] font-semibold">{activeDmThread.title}</p>
+                      <div className="flex items-center gap-2">
+                        <p className="text-[15px] font-semibold">{activeDmThread.title}</p>
+                        <StreakBadge count={activeDmThread.streak_count} compact />
+                      </div>
                       <p className="text-[12px]" style={{ color: 'var(--ig-secondary-text)' }}>
                         {activeDmThread.typing_persona
                           ? 'Sedang mengetik...'
@@ -1101,8 +1109,23 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                             <VoiceNoteBubble url={m.media_url} transcript={m.body} compact />
                           </div>
                         ) : (
+                      <div className="group flex items-end gap-1.5">
+                        {isUser && (
+                          <button
+                            onClick={async () => {
+                              await api(`/api/messages/${m.id}/react`, { method: 'POST', body: JSON.stringify({ emoji: '❤️' }) });
+                              const res = await api<{ messages: ChatMessage[] }>(`/api/chats/${activeDmThread.id}/messages`);
+                              setDmMessages(res.messages);
+                            }}
+                            className="opacity-0 group-hover:opacity-100 rounded-full p-1 text-xs hover:bg-white/10 transition"
+                            title="Sukai pesan"
+                          >
+                            ❤️
+                          </button>
+                        )}
+                        <div className="space-y-0.5">
                           <div
-                            className="max-w-[58%] rounded-2xl px-3.5 py-2 text-[14px] leading-snug"
+                            className="max-w-full rounded-2xl px-3.5 py-2 text-[14px] leading-snug"
                             style={{
                               backgroundColor: isUser ? '#4a5df9' : 'var(--ig-secondary-background)',
                               color: isUser ? '#ffffff' : 'var(--ig-primary-text)',
@@ -1119,6 +1142,26 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                             )}
                             <p className="whitespace-pre-wrap">{m.body}</p>
                           </div>
+                          {m.reactions && m.reactions.length > 0 && (
+                            <span className="inline-block rounded-full bg-white/10 px-1.5 py-0.5 text-[10px]">
+                              {m.reactions.join(' ')}
+                            </span>
+                          )}
+                        </div>
+                        {!isUser && (
+                          <button
+                            onClick={async () => {
+                              await api(`/api/messages/${m.id}/react`, { method: 'POST', body: JSON.stringify({ emoji: '❤️' }) });
+                              const res = await api<{ messages: ChatMessage[] }>(`/api/chats/${activeDmThread.id}/messages`);
+                              setDmMessages(res.messages);
+                            }}
+                            className="opacity-0 group-hover:opacity-100 rounded-full p-1 text-xs hover:bg-white/10 transition"
+                            title="Sukai pesan"
+                          >
+                            ❤️
+                          </button>
+                        )}
+                      </div>
                         )}
                       </div>
                     );
@@ -1146,6 +1189,27 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                   )}
                 </div>
 
+                {/* Quick IG DM streak & reaction bar */}
+                <div className="flex items-center gap-1.5 px-7 pb-1 overflow-x-auto no-scrollbar">
+                  {['❤️', '😂', '😮', '😢', '👏', '🔥'].map((em) => (
+                    <button
+                      key={em}
+                      type="button"
+                      onClick={async () => {
+                        await api(`/api/chats/${activeDmThread.id}/messages`, {
+                          method: 'POST',
+                          body: JSON.stringify({ body: em }),
+                        });
+                        const res = await api<{ messages: ChatMessage[] }>(`/api/chats/${activeDmThread.id}/messages`);
+                        setDmMessages(res.messages);
+                        onRefreshChats();
+                      }}
+                      className="rounded-full bg-white/[0.06] px-2.5 py-0.5 text-xs hover:bg-white/[0.14]"
+                    >
+                      {em}
+                    </button>
+                  ))}
+                </div>
                 {/* Instagram DM composer pill with Voice Note (id-ID), Emoji & Animated Sticker picker */}
                 <form onSubmit={sendDm} className="relative px-7 pb-4 pt-2">
                   {dmRecording ? (

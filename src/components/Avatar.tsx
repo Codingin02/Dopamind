@@ -73,3 +73,25 @@ export const PersonaTag: React.FC<{
     </span>
   );
 };
+
+/** TikTok / IG / WA style flame streak counter (amber -> orange -> purple Super Streak at 21+ days). */
+export const StreakBadge: React.FC<{ count?: number; compact?: boolean }> = ({ count = 0, compact = false }) => {
+  if (!count || count <= 0) return null;
+  const tier =
+    count >= 21
+      ? 'bg-fuchsia-500/18 text-fuchsia-300 border-fuchsia-400/40'
+      : count >= 7
+        ? 'bg-orange-500/18 text-orange-300 border-orange-400/40'
+        : 'bg-amber-500/15 text-amber-300 border-amber-400/35';
+  return (
+    <span
+      title={`Streak ${count} hari berturut-turut`}
+      className={`inline-flex shrink-0 items-center gap-0.5 rounded-full border font-bold tabular-nums ${tier} ${
+        compact ? 'px-1.5 py-[0.5px] text-[9.5px]' : 'px-2 py-0.5 text-[10.5px]'
+      }`}
+    >
+      <span aria-hidden="true">🔥</span>
+      {count}
+    </span>
+  );
+};

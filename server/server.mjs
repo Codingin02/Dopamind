@@ -4,7 +4,7 @@ import multer from 'multer';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getDb, getSetting, setSetting, seedSampleWorld, seedAutonomousDebates, seedMultiDomainWorld, upgradeSeedStoriesAndMusic, seedAuthenticSocialPosts, seedPerAppThreadsAndReposts, upgradeMetricsDiversityAndTrimDms, syncDownloadedLibraryToDb, DATA_DIR, UPLOADS_DIR, PROJECT_ROOT, uid } from './db.mjs';
+import { getDb, getSetting, setSetting, seedSampleWorld, seedAutonomousDebates, seedMultiDomainWorld, upgradeSeedStoriesAndMusic, seedAuthenticSocialPosts, seedPerAppThreadsAndReposts, upgradeMetricsDiversityAndTrimDms, seedStreaksAnd2026Parity, syncDownloadedLibraryToDb, DATA_DIR, UPLOADS_DIR, PROJECT_ROOT, uid } from './db.mjs';
 import { analyzePsychology, computeStaggeredDelaySeconds, computeUserEvaluation, domainLabel, patternLabel } from './psych.mjs';
 import { isBridgeEnabled, runOptionalBridge, testBridgeConnection, transcribeViaBridge } from './llm_bridge.mjs';
 import { DEFAULT_PERSONAS, DEFAULT_USER_PROFILE } from './personas.mjs';
@@ -575,6 +575,7 @@ function getOverviewState(db) {
     if (r.app in unreadByApp) unreadByApp[r.app] = r.c;
   }
   const unreadChats = unreadByApp.chatarsis + unreadByApp.miragram + unreadByApp.tiktoxin;
+  const maxStreak = db.prepare(`SELECT COALESCE(MAX(streak_count), 0) as ms FROM chat_threads`).get().ms || 0;
   const latestTel = db
     .prepare(`SELECT AVG(ego_heat) as avg_heat FROM (SELECT ego_heat FROM telemetry ORDER BY created_at DESC LIMIT 10)`)
     .get();
@@ -602,6 +603,7 @@ function getOverviewState(db) {
       unread_by_app: unreadByApp,
     },
     avg_ego_heat: Math.round(latestTel?.avg_heat || 0),
+    max_streak: maxStreak,
   };
 }
 
@@ -959,7 +961,18 @@ app.post('/api/posts/:id/interact', (req, res) => {
             tick_status, status, deliver_at, delivered_at, created_at
           ) VALUES (?, ?, 'user', NULL, ?, 'post_ref', ?, 'delivered', 'delivered', ?, ?, ?)
         `).run(msgId, thread.id, msgBody, post.id, now, now, now);
-        db.prepare('UPDATE chat_threads SET last_message_at = ? WHERE id = ?').run(now, thread.id);
+        // Auto-increment daily DM Streak (TikTok / IG / WA 🔥 flame streak!)
+  const today = new Date().toISOString().slice(0, 10);
+  const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  let nextStreak = Number(thread.streak_count || 0);
+  if (thread.streak_last_day === today) {
+    if (nextStreak === 0) nextStreak = 1;
+  } else if (thread.streak_last_day === yesterday) {
+    nextStreak += 1;
+  } else {
+    nextStreak = 1;
+  }
+  db.prepare('UPDATE chat_threads SET last_message_at = ?, streak_count = ?, streak_last_day = ? WHERE id = ?').run(now, nextStreak, today, thread.id);
         db.prepare(`
           INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at)
           VALUES (?, 'post_shared', 'chatarsis', ?, ?, ?, 'pending', ?)
@@ -1076,14 +1089,15 @@ app.post('/api/stories', (req, res) => {
         : 'text';
   const musicTitle = String(req.body?.music_title || '').trim();
   const musicUrl = req.body?.music_url || null;
+  const closeFriends = req.body?.close_friends ? 1 : 0;
   if (!text && !mediaUrl) return res.status(400).json({ error: 'Isi teks atau media story.' });
   const now = Date.now();
   const id = uid('st');
   db.prepare(`
     INSERT INTO stories (
       id, author_type, author_persona_id, media_type, media_url, text, caption, music_title, music_url,
-      bg_gradient, views_count, seen_by_user, expires_at, created_at
-    ) VALUES (?, 'user', NULL, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?)
+      bg_gradient, views_count, seen_by_user, close_friends, expires_at, created_at
+    ) VALUES (?, 'user', NULL, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?)
   `).run(
     id,
     mediaType,
@@ -1093,6 +1107,7 @@ app.post('/api/stories', (req, res) => {
     musicTitle,
     musicUrl,
     req.body?.bg_gradient || 'from-zinc-800 via-neutral-900 to-black',
+    closeFriends,
     now + 24 * 3_600_000,
     now
   );
@@ -1303,7 +1318,18 @@ app.post('/api/stories/:id/reply', (req, res) => {
       tick_status, status, deliver_at, delivered_at, created_at
     ) VALUES (?, ?, 'user', NULL, ?, 'text', 'delivered', 'delivered', ?, ?, ?)
   `).run(msgId, thread.id, `[Balas Story: "${story.text.slice(0, 50)}"] ${text}`, now, now, now);
-  db.prepare('UPDATE chat_threads SET last_message_at = ? WHERE id = ?').run(now, thread.id);
+  // Auto-increment daily DM Streak (TikTok / IG / WA 🔥 flame streak!)
+  const today = new Date().toISOString().slice(0, 10);
+  const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  let nextStreak = Number(thread.streak_count || 0);
+  if (thread.streak_last_day === today) {
+    if (nextStreak === 0) nextStreak = 1;
+  } else if (thread.streak_last_day === yesterday) {
+    nextStreak += 1;
+  } else {
+    nextStreak = 1;
+  }
+  db.prepare('UPDATE chat_threads SET last_message_at = ?, streak_count = ?, streak_last_day = ? WHERE id = ?').run(now, nextStreak, today, thread.id);
   db.prepare(`
     INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at)
     VALUES (?, 'story_reply', 'chatarsis', ?, ?, ?, 'pending', ?)
@@ -1481,7 +1507,18 @@ app.post('/api/chats/:threadId/messages', async (req, res) => {
     ) VALUES (?, ?, 'user', NULL, ?, ?, ?, ?, '[]', '', 'sent', 'delivered', ?, ?, ?)
   `).run(msgId, thread.id, text, mediaType, mediaUrl, req.body?.reply_to_id || null, now, now, now);
 
-  db.prepare('UPDATE chat_threads SET last_message_at = ? WHERE id = ?').run(now, thread.id);
+  // Auto-increment daily DM Streak (TikTok / IG / WA 🔥 flame streak!)
+  const today = new Date().toISOString().slice(0, 10);
+  const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  let nextStreak = Number(thread.streak_count || 0);
+  if (thread.streak_last_day === today) {
+    if (nextStreak === 0) nextStreak = 1;
+  } else if (thread.streak_last_day === yesterday) {
+    nextStreak += 1;
+  } else {
+    nextStreak = 1;
+  }
+  db.prepare('UPDATE chat_threads SET last_message_at = ?, streak_count = ?, streak_last_day = ? WHERE id = ?').run(now, nextStreak, today, thread.id);
 
   const analysisText = isVoiceNote ? (transcript || '') : text;
   const analysis = analyzePsychology(analysisText, { app: 'chatarsis', mediaType });
@@ -1550,6 +1587,59 @@ app.post('/api/messages/:id/react', (req, res) => {
   res.json({ reactions: next });
 });
 
+app.post('/api/messages/:id/pin', (req, res) => {
+  const db = getDb();
+  const m = db.prepare('SELECT * FROM chat_messages WHERE id = ?').get(req.params.id);
+  if (!m) return res.status(404).json({ error: 'Pesan tidak ditemukan' });
+  const next = m.pinned ? 0 : 1;
+  db.prepare('UPDATE chat_messages SET pinned = ? WHERE id = ?').run(next, m.id);
+  broadcast({ type: 'chat_updated', thread_id: m.thread_id });
+  res.json({ ok: true, pinned: Boolean(next) });
+});
+
+app.post('/api/messages/:id/star', (req, res) => {
+  const db = getDb();
+  const m = db.prepare('SELECT * FROM chat_messages WHERE id = ?').get(req.params.id);
+  if (!m) return res.status(404).json({ error: 'Pesan tidak ditemukan' });
+  const next = m.starred ? 0 : 1;
+  db.prepare('UPDATE chat_messages SET starred = ? WHERE id = ?').run(next, m.id);
+  broadcast({ type: 'chat_updated', thread_id: m.thread_id });
+  res.json({ ok: true, starred: Boolean(next) });
+});
+
+app.get('/api/starred-messages', (_req, res) => {
+  const db = getDb();
+  const pMap = getPersonaMap(db);
+  const rows = db.prepare(`
+    SELECT m.*, t.title as thread_title, t.avatar_gradient as thread_gradient, t.initials as thread_initials
+    FROM chat_messages m
+    JOIN chat_threads t ON t.id = m.thread_id
+    WHERE m.starred = 1 AND m.status = 'delivered'
+    ORDER BY m.created_at DESC LIMIT 60
+  `).all().map((m) => ({ ...m, persona: m.persona_id ? pMap[m.persona_id] || null : null }));
+  res.json({ messages: rows });
+});
+
+app.post('/api/chats/:threadId/pin', (req, res) => {
+  const db = getDb();
+  const t = db.prepare('SELECT * FROM chat_threads WHERE id = ?').get(req.params.threadId);
+  if (!t) return res.status(404).json({ error: 'Thread tidak ditemukan' });
+  const next = t.pinned ? 0 : 1;
+  db.prepare('UPDATE chat_threads SET pinned = ? WHERE id = ?').run(next, t.id);
+  broadcast({ type: 'chat_updated', thread_id: t.id });
+  res.json({ ok: true, pinned: Boolean(next) });
+});
+
+app.post('/api/chats/:threadId/mute', (req, res) => {
+  const db = getDb();
+  const t = db.prepare('SELECT * FROM chat_threads WHERE id = ?').get(req.params.threadId);
+  if (!t) return res.status(404).json({ error: 'Thread tidak ditemukan' });
+  const next = t.muted ? 0 : 1;
+  db.prepare('UPDATE chat_threads SET muted = ? WHERE id = ?').run(next, t.id);
+  broadcast({ type: 'chat_updated', thread_id: t.id });
+  res.json({ ok: true, muted: Boolean(next) });
+});
+
 app.post('/api/messages/:id/forward', (req, res) => {
   const db = getDb();
   const m = db.prepare('SELECT * FROM chat_messages WHERE id = ?').get(req.params.id);
@@ -1580,7 +1670,18 @@ app.post('/api/messages/:id/forward', (req, res) => {
       reactions_json, psych_tag, tick_status, status, deliver_at, delivered_at, created_at
     ) VALUES (?, ?, 'user', NULL, ?, ?, ?, ?, '[]', '', 'delivered', 'delivered', ?, ?, ?)
   `).run(newMsgId, thread.id, text, m.media_type, m.media_url, m.ref_post_id, now, now, now);
-  db.prepare('UPDATE chat_threads SET last_message_at = ? WHERE id = ?').run(now, thread.id);
+  // Auto-increment daily DM Streak (TikTok / IG / WA 🔥 flame streak!)
+  const today = new Date().toISOString().slice(0, 10);
+  const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  let nextStreak = Number(thread.streak_count || 0);
+  if (thread.streak_last_day === today) {
+    if (nextStreak === 0) nextStreak = 1;
+  } else if (thread.streak_last_day === yesterday) {
+    nextStreak += 1;
+  } else {
+    nextStreak = 1;
+  }
+  db.prepare('UPDATE chat_threads SET last_message_at = ?, streak_count = ?, streak_last_day = ? WHERE id = ?').run(now, nextStreak, today, thread.id);
   broadcast({ type: 'chat_updated', thread_id: thread.id });
   res.status(201).json({ ok: true, message_id: newMsgId, thread_id: thread.id });
 });
@@ -1755,6 +1856,7 @@ app.post('/api/reset-seed', (_req, res) => {
   seedAuthenticSocialPosts(db);
   seedPerAppThreadsAndReposts(db);
   upgradeMetricsDiversityAndTrimDms(db);
+  seedStreaksAnd2026Parity(db);
   syncDownloadedLibraryToDb(db);
   broadcast({ type: 'full_refresh' });
   res.json({ ok: true });

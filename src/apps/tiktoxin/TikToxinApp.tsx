@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { api, countdownLabel, formatClock, formatCount, heatColor, heatLabel, timeAgo, uploadMediaFile } from '../../lib/api';
 import type { AppKey, AppStateOverview, ChatMessage, ChatThread, NotificationItem, Persona, Post, PostComment, Story } from '../../lib/types';
-import { Avatar, PersonaTag } from '../../components/Avatar';
+import { Avatar, PersonaTag, StreakBadge } from '../../components/Avatar';
 import { MediaPicker, StickerBubble } from '../../components/MediaPickers';
 import { DopamindLogo } from '../../components/DopamindLogo';
 import { VoiceNoteBubble, VoiceRecorderBar, type VoiceNotePayload } from '../../components/VoiceRecorder';
@@ -102,6 +102,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
   const [curTime, setCurTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [profileTab, setProfileTab] = useState<'posts' | 'reposted' | 'saved' | 'liked'>('posts');
+  const [commentSort, setCommentSort] = useState<'top' | 'new'>('top');
   const [domainFilter, setDomainFilter] = useState('all');
   const [followedSet, setFollowedSet] = useState<Record<string, boolean>>({});
   const [showAllAccounts, setShowAllAccounts] = useState(false);
@@ -360,7 +361,11 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
     setTakoInput('');
   }
 
-  const rootComments = currentPost ? currentPost.comments.filter((c) => !c.parent_id) : [];
+  const rootComments = currentPost
+    ? currentPost.comments
+        .filter((c) => !c.parent_id)
+        .sort((a, b) => (commentSort === 'top' ? b.likes_count - a.likes_count || b.created_at - a.created_at : b.created_at - a.created_at))
+    : [];
   const childComments = (parentId: string) =>
     currentPost ? currentPost.comments.filter((c) => c.parent_id === parentId) : [];
 
@@ -1022,12 +1027,21 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                   <h3 className="text-[15px] font-bold">Comments</h3>
                   <span className="text-[14px] font-semibold text-white/75">{currentPost.comments_count}</span>
                 </div>
-                <button
-                  onClick={() => setCommentOpen(false)}
-                  className="flex h-[28px] w-[28px] items-center justify-center rounded-full bg-white/10 text-white/80 hover:bg-white/20"
-                >
-                  <X className="h-4 w-4" />
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={() => setCommentSort((s) => (s === 'top' ? 'new' : 'top'))}
+                    className="rounded-full bg-white/[0.08] px-2.5 py-1 text-[10.5px] font-semibold text-white/80 hover:bg-white/15"
+                    title="Urutkan komentar"
+                  >
+                    {commentSort === 'top' ? 'Teratas' : 'Terbaru'}
+                  </button>
+                  <button
+                    onClick={() => setCommentOpen(false)}
+                    className="flex h-[28px] w-[28px] items-center justify-center rounded-full bg-white/10 text-white/80 hover:bg-white/20"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
 
               {/* Quiet views line (spoiler / ego pills hidden unless spoiler_tags is enabled in Settings!) */}
@@ -1351,9 +1365,12 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                       active ? 'bg-white/[0.09]' : 'hover:bg-white/[0.05]'
                     }`}
                   >
-                    <Avatar initials={t.initials} gradient={t.avatar_gradient} size="md" className="!h-[46px] !w-[46px] !text-xs" />
+                    <Avatar initials={t.initials} gradient={t.avatar_gradient} size="md" online={Boolean(t.is_online)} className="!h-[46px] !w-[46px] !text-xs" />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-[14px] font-semibold text-white">{t.title}</p>
+                      <div className="flex items-center justify-between gap-1.5">
+                        <p className="truncate text-[14px] font-semibold text-white">{t.title}</p>
+                        <StreakBadge count={t.streak_count} compact />
+                      </div>
                       <div className="flex items-center justify-between gap-2 text-[12px] text-[#8a8b91]">
                         <span className="truncate">{t.typing_persona ? 'typing...' : t.last_message?.body || 'No messages yet'}</span>
                         <span className="shrink-0 text-[11px]">{t.last_message ? formatClock(t.last_message.created_at) : ''}</span>
@@ -1369,20 +1386,23 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
           <div className="flex min-w-0 flex-1 flex-col bg-black">
             {activeDmThread ? (
               <>
-                <header className="flex h-[80px] shrink-0 items-center gap-3 border-b border-white/[0.12] px-4">
-                  <Avatar initials={activeDmThread.initials} gradient={activeDmThread.avatar_gradient} size="md" className="!h-[48px] !w-[48px]" />
-                  <div className="leading-tight">
-                    <p className="text-[16px] font-bold text-white">{activeDmThread.title}</p>
-                    <p className="text-[13px] text-[#8a8b91]">
-                      {activeDmThread.typing_persona ? (
-                        <span className="text-[#25f4ee]">Sedang mengetik...</span>
-                      ) : activeDmThread.is_online ? (
-                        <span className="text-emerald-400">Online</span>
-                      ) : (
-                        `@${activeDmThread.persona?.handle || activeDmThread.id.replace('thread_', '')}`
-                      )}
-                    </p>
+                <header className="flex h-[80px] shrink-0 items-center justify-between border-b border-white/[0.12] px-4">
+                  <div className="flex items-center gap-3">
+                    <Avatar initials={activeDmThread.initials} gradient={activeDmThread.avatar_gradient} size="md" online={Boolean(activeDmThread.is_online)} className="!h-[48px] !w-[48px]" />
+                    <div className="leading-tight">
+                      <p className="text-[16px] font-bold text-white">{activeDmThread.title}</p>
+                      <p className="text-[13px] text-[#8a8b91]">
+                        {activeDmThread.typing_persona ? (
+                          <span className="text-[#25f4ee]">Sedang mengetik...</span>
+                        ) : activeDmThread.is_online ? (
+                          <span className="text-emerald-400">Online</span>
+                        ) : (
+                          `@${activeDmThread.persona?.handle || activeDmThread.id.replace('thread_', '')}`
+                        )}
+                      </p>
+                    </div>
                   </div>
+                  <StreakBadge count={activeDmThread.streak_count} />
                 </header>
 
                 <div className="flex-1 overflow-y-auto px-5 py-5 space-y-3">
@@ -1457,6 +1477,28 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                   )}
                 </div>
 
+                {/* Quick TikTok streak/reaction bar */}
+                <div className="flex items-center gap-1.5 px-4 pb-1.5 overflow-x-auto no-scrollbar">
+                  {['🔥', '😂', '😭', '❤️', '🙏', '👀'].map((em) => (
+                    <button
+                      key={em}
+                      type="button"
+                      onClick={async () => {
+                        await api(`/api/chats/${activeDmThread.id}/messages`, {
+                          method: 'POST',
+                          body: JSON.stringify({ body: em }),
+                        });
+                        const res = await api<{ messages: ChatMessage[] }>(`/api/chats/${activeDmThread.id}/messages`);
+                        setDmMessages(res.messages);
+                        onRefreshChats();
+                      }}
+                      className="rounded-full bg-white/[0.06] px-2.5 py-0.5 text-xs hover:bg-white/[0.14]"
+                      title={`Kirim cepat ${em}`}
+                    >
+                      {em}
+                    </button>
+                  ))}
+                </div>
                 {/* TikTok Messages composer bar with Voice Note (id-ID), Emoji & Animated Sticker picker */}
                 <form onSubmit={sendTikTokDm} className="relative px-4 pb-3 pt-1">
                   {dmRecording ? (
@@ -1597,10 +1639,10 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
 
             <div className="flex gap-9 border-b border-white/[0.12] text-[15px] font-bold">
               {[
-                { id: 'posts', label: 'Videos' },
-                { id: 'reposted', label: 'Reposts' },
-                { id: 'saved', label: 'Favorites' },
-                { id: 'liked', label: 'Liked' },
+                { id: 'posts', label: `Videos (${posts.filter((p) => p.author_type === 'user').length})` },
+                { id: 'reposted', label: `Reposts (${posts.filter((p) => p.user_reposted === 1).length})` },
+                { id: 'saved', label: `Favorites (${posts.filter((p) => p.saved === 1).length})` },
+                { id: 'liked', label: `Liked (${posts.filter((p) => p.user_liked === 1).length})` },
               ].map((t) => (
                 <button
                   key={t.id}

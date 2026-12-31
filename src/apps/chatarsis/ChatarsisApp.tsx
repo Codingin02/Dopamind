@@ -2,11 +2,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   MessageSquare, CircleDashed, Users, Search, Smile, Send, Check, CheckCheck,
   Pin, MoreVertical, X, Plus, Reply, Film, Camera, Settings, Sun, Moon,
-  Clock, Radio, Video, Phone, Mic, Archive, Lock, ChevronDown, Repeat2, Forward,
+  Clock, Radio, Video, Phone, Mic, Archive, Lock, ChevronDown, Repeat2, Forward, Star, BellOff,
 } from 'lucide-react';
 import { api, countdownLabel, formatClock, timeAgo, uploadMediaFile } from '../../lib/api';
 import type { AppKey, AppStateOverview, ChatMessage, ChatThread, Persona, Story } from '../../lib/types';
-import { Avatar, PersonaTag } from '../../components/Avatar';
+import { Avatar, PersonaTag, StreakBadge } from '../../components/Avatar';
 import { MediaPicker, StickerBubble } from '../../components/MediaPickers';
 import { DopamindLogo } from '../../components/DopamindLogo';
 import { VoiceNoteBubble, VoiceRecorderBar, type VoiceNotePayload } from '../../components/VoiceRecorder';
@@ -49,7 +49,8 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
 }) => {
   const isDark = state.theme === 'dark';
   const [paneTab, setPaneTab] = useState<'chats' | 'status' | 'calls' | 'channels'>('chats');
-  const [filter, setFilter] = useState<'all' | 'unread' | 'group' | 'direct' | 'archived'>('all');
+  const [filter, setFilter] = useState<'all' | 'unread' | 'starred' | 'group' | 'direct' | 'archived'>('all');
+  const [starredMsgs, setStarredMsgs] = useState<any[]>([]);
   const [search, setSearch] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [scheduled, setScheduled] = useState<{ id: string; persona: Persona | null; deliver_at: number }[]>([]);
@@ -103,6 +104,11 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
     if (paneTab !== 'calls') return;
     api<{ voice_notes: any[] }>('/api/voice-notes').then((d) => setVoiceNotes(d.voice_notes || [])).catch(() => {});
   }, [paneTab, threads]);
+
+  useEffect(() => {
+    if (filter !== 'starred') return;
+    api<{ messages: any[] }>('/api/starred-messages').then((d) => setStarredMsgs(d.messages || [])).catch(() => {});
+  }, [filter, messages.length]);
 
   const filteredThreads = useMemo(() => {
     let list = [...threads];
@@ -396,11 +402,12 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
               </div>
             </div>
 
-            {/* Filter Pills: All / Unread / Favorites / Groups */}
+            {/* Filter Pills: All / Unread / Starred / Favorites / Groups */}
             <div className="flex gap-1.5 overflow-x-auto px-4 pb-3 no-scrollbar">
               {[
                 { id: 'all', label: 'All' },
                 { id: 'unread', label: 'Unread' },
+                { id: 'starred', label: 'Starred' },
                 { id: 'direct', label: 'Favorites' },
                 { id: 'group', label: 'Groups' },
               ].map((f) => (
@@ -438,9 +445,27 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
               )}
             </button>
 
-            {/* Thread List (rounded row highlight matching 2026 WA Web) */}
+            {/* Thread List or Starred Messages list */}
             <div className="flex-1 overflow-y-auto px-2 pb-3 space-y-0.5">
-              {filteredThreads.map((t) => {
+              {filter === 'starred' ? (
+                starredMsgs.length === 0 ? (
+                  <p className="py-12 text-center text-xs text-zinc-500">Belum ada pesan berbintang. Klik ikon ★ pada pesan untuk menyimpannya.</p>
+                ) : (
+                  starredMsgs.map((sm) => (
+                    <button
+                      key={sm.id}
+                      onClick={() => { onSelectThread(sm.thread_id); setFilter('all'); }}
+                      className={`w-full rounded-xl px-3 py-2.5 text-left space-y-1 transition ${isDark ? 'hover:bg-[#202222]' : 'hover:bg-zinc-100'}`}
+                    >
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-bold text-[#21c063] truncate">{sm.thread_title}</span>
+                        <Star className="h-3 w-3 shrink-0 fill-amber-400 text-amber-400" />
+                      </div>
+                      <p className="line-clamp-2 text-xs text-zinc-300">{sm.body}</p>
+                    </button>
+                  ))
+                )
+              ) : filteredThreads.map((t) => {
                 const active = selectedThread?.id === t.id;
                 return (
                   <button
@@ -460,11 +485,15 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                       initials={t.initials}
                       gradient={t.avatar_gradient}
                       size="md"
+                      online={Boolean(t.is_online)}
                       className="!h-[48px] !w-[48px]"
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
-                        <p className="truncate text-[15px] font-semibold">{t.title}</p>
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <p className="truncate text-[15px] font-semibold">{t.title}</p>
+                          <StreakBadge count={t.streak_count} compact />
+                        </div>
                         <span className={`shrink-0 text-[11px] ${t.unread_count > 0 ? 'font-semibold text-[#21c063]' : 'text-zinc-400'}`}>
                           {t.last_message ? formatClock(t.last_message.created_at) : ''}
                         </span>
@@ -488,6 +517,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                           )}
                         </p>
                         <div className="flex shrink-0 items-center gap-1">
+                          {t.muted ? <BellOff className="h-3.5 w-3.5 text-zinc-500" /> : null}
                           {t.pinned ? <Pin className="h-3.5 w-3.5 text-zinc-500" /> : null}
                           {t.unread_count > 0 && (
                             <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#21c063] px-1 text-[10px] font-bold text-black">
@@ -724,10 +754,14 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                   initials={selectedThread.initials}
                   gradient={selectedThread.avatar_gradient}
                   size="sm"
+                  online={Boolean(selectedThread.is_online)}
                   className="!h-[40px] !w-[40px]"
                 />
                 <div className="min-w-0 leading-tight">
-                  <p className="truncate text-[15.5px] font-semibold">{selectedThread.title}</p>
+                  <div className="flex items-center gap-2">
+                    <p className="truncate text-[15.5px] font-semibold">{selectedThread.title}</p>
+                    <StreakBadge count={selectedThread.streak_count} compact />
+                  </div>
                   <p className={`truncate text-[12px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
                     {selectedThread.typing_persona ? (
                       <span className="inline-flex items-center gap-1.5 font-medium text-[#21c063]">
@@ -788,6 +822,29 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                 />
               </div>
             )}
+
+            {/* Pinned Message Banner (WhatsApp 2026!) */}
+            {(() => {
+              const pinnedMsg = messages.find((m) => m.pinned);
+              if (!pinnedMsg) return null;
+              return (
+                <div className={`flex items-center justify-between gap-3 border-b px-5 py-2 text-xs ${isDark ? 'border-white/10 bg-[#1b2220] text-zinc-200' : 'border-zinc-200 bg-emerald-50 text-zinc-800'}`}>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Pin className="h-3.5 w-3.5 shrink-0 text-[#21c063]" />
+                    <span className="truncate"><strong>Disematkan:</strong> {pinnedMsg.body}</span>
+                  </div>
+                  <button
+                    onClick={async () => {
+                      await api(`/api/messages/${pinnedMsg.id}/pin`, { method: 'POST' });
+                      if (selectedThread) await loadMessages(selectedThread.id);
+                    }}
+                    className="shrink-0 text-[10px] font-semibold text-zinc-400 hover:text-white"
+                  >
+                    Lepas
+                  </button>
+                </div>
+              );
+            })()}
 
             {/* Chat Wallpaper Messages */}
             <div className={`flex-1 overflow-y-auto px-6 py-5 space-y-2.5 ${isDark ? 'wa-wallpaper-dark' : 'wa-wallpaper-light'}`}>
@@ -894,10 +951,10 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                         </div>
                       )}
 
-                      {/* Hover actions: Reply, React, Forward/Repost */}
+                      {/* Hover actions: Reply, React, Star, Pin, Forward/Repost */}
                       <div
                         className={`pointer-events-none absolute top-1 flex gap-1 opacity-0 transition group-hover:pointer-events-auto group-hover:opacity-100 ${
-                          isUser ? '-left-24' : '-right-24'
+                          isUser ? '-left-36' : '-right-36'
                         }`}
                       >
                         <button
@@ -913,6 +970,26 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                           title="Reaksi"
                         >
                           <Smile className="h-3 w-3" />
+                        </button>
+                        <button
+                          onClick={async () => {
+                            await api(`/api/messages/${m.id}/star`, { method: 'POST' });
+                            if (selectedThread) await loadMessages(selectedThread.id);
+                          }}
+                          className={`rounded-full bg-black/60 p-1.5 hover:text-amber-300 ${m.starred ? 'text-amber-400' : 'text-zinc-300'}`}
+                          title={m.starred ? 'Hapus bintang' : 'Bintangi pesan'}
+                        >
+                          <Star className={`h-3 w-3 ${m.starred ? 'fill-amber-400' : ''}`} />
+                        </button>
+                        <button
+                          onClick={async () => {
+                            await api(`/api/messages/${m.id}/pin`, { method: 'POST' });
+                            if (selectedThread) await loadMessages(selectedThread.id);
+                          }}
+                          className={`rounded-full bg-black/60 p-1.5 hover:text-[#21c063] ${m.pinned ? 'text-[#21c063]' : 'text-zinc-300'}`}
+                          title={m.pinned ? 'Lepas sematan' : 'Sematkan pesan'}
+                        >
+                          <Pin className="h-3 w-3" />
                         </button>
                         <button
                           onClick={() => setForwardMsg(m)}
@@ -1100,13 +1177,35 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
             <Avatar initials={selectedThread.initials} gradient={selectedThread.avatar_gradient} size="xl" />
             <p className="mt-3 text-base font-bold">{selectedThread.title}</p>
             <p className="mt-1 text-xs text-zinc-400">{selectedThread.description}</p>
-            <button
-              onClick={() => toggleArchive(selectedThread.id)}
-              className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-white/15 px-3.5 py-1.5 text-[11px] font-semibold hover:bg-white/[0.08]"
-            >
-              <Archive className="h-3.5 w-3.5" />
-              {selectedThread.archived ? 'Keluarkan dari Arsip' : 'Arsipkan Obrolan'}
-            </button>
+            <div className="mt-3 flex flex-wrap justify-center gap-2">
+              <button
+                onClick={async () => {
+                  await api(`/api/chats/${selectedThread.id}/pin`, { method: 'POST' });
+                  onRefreshChats();
+                }}
+                className="inline-flex items-center gap-1 rounded-full border border-white/15 px-3 py-1.5 text-[11px] font-semibold hover:bg-white/[0.08]"
+              >
+                <Pin className="h-3 w-3" />
+                {selectedThread.pinned ? 'Lepas Pin' : 'Pin'}
+              </button>
+              <button
+                onClick={async () => {
+                  await api(`/api/chats/${selectedThread.id}/mute`, { method: 'POST' });
+                  onRefreshChats();
+                }}
+                className="inline-flex items-center gap-1 rounded-full border border-white/15 px-3 py-1.5 text-[11px] font-semibold hover:bg-white/[0.08]"
+              >
+                <BellOff className="h-3 w-3" />
+                {selectedThread.muted ? 'Bunyikan' : 'Bisukan'}
+              </button>
+              <button
+                onClick={() => toggleArchive(selectedThread.id)}
+                className="inline-flex items-center gap-1 rounded-full border border-white/15 px-3 py-1.5 text-[11px] font-semibold hover:bg-white/[0.08]"
+              >
+                <Archive className="h-3 w-3" />
+                {selectedThread.archived ? 'Batal Arsip' : 'Arsipkan'}
+              </button>
+            </div>
           </div>
           {(() => {
             const mediaItems = messages.filter((m) => m.media_url && (m.media_type === 'image' || m.media_type === 'video'));

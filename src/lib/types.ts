@@ -91,6 +91,7 @@ export interface AppStateOverview {
     unread_by_app?: { chatarsis: number; miragram: number; tiktoxin: number };
   };
   avg_ego_heat: number;
+  max_streak?: number;
 }
 
 export interface PostComment {
@@ -177,6 +178,7 @@ export interface Story {
   reposts_count?: number;
   user_reposted?: number;
   repost_of_id?: string | null;
+  close_friends?: number;
   expires_at: number;
   created_at: number;
 }
@@ -194,6 +196,9 @@ export interface ChatThread {
   initials: string;
   pinned: number;
   archived?: number;
+  muted?: number;
+  streak_count?: number;
+  streak_last_day?: string | null;
   unread_count: number;
   last_message_at: number;
   last_message: {
@@ -232,6 +237,8 @@ export interface ChatMessage {
   reply_to_id: string | null;
   reactions: string[];
   psych_tag: string;
+  pinned?: number;
+  starred?: number;
   tick_status: 'sent' | 'delivered' | 'read';
   created_at: number;
 }

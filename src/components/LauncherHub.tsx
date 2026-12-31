@@ -256,6 +256,11 @@ export const LauncherHub: React.FC<LauncherHubProps> = ({
               >
                 <UserPen className="h-3.5 w-3.5" /> Profil
               </button>
+              {(state.max_streak || 0) > 0 && (
+                <span className="hidden rounded-full border border-orange-400/40 bg-orange-500/15 px-3 py-1 text-[11px] font-bold text-orange-300 sm:inline-flex">
+                  🔥 Streak {state.max_streak}h
+                </span>
+              )}
               <span className={`rounded-full border px-3 py-1 text-[11px] font-bold ${isDark ? heatColor(state.avg_ego_heat) : egoBadgeLight}`}>
                 Ego {state.avg_ego_heat} · {heatLabel(state.avg_ego_heat)}
               </span>

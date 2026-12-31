@@ -427,11 +427,19 @@ function seedIfEmpty(db) {
   if (!storyCols.includes('reposts_count')) db.exec(`ALTER TABLE stories ADD COLUMN reposts_count INTEGER NOT NULL DEFAULT 0;`);
   if (!storyCols.includes('user_reposted')) db.exec(`ALTER TABLE stories ADD COLUMN user_reposted INTEGER NOT NULL DEFAULT 0;`);
   if (!storyCols.includes('repost_of_id')) db.exec(`ALTER TABLE stories ADD COLUMN repost_of_id TEXT;`);
+  if (!storyCols.includes('close_friends')) db.exec(`ALTER TABLE stories ADD COLUMN close_friends INTEGER NOT NULL DEFAULT 0;`);
 
   const threadCols = db.prepare(`PRAGMA table_info(chat_threads)`).all().map((c) => c.name);
   if (!threadCols.includes('archived')) db.exec(`ALTER TABLE chat_threads ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;`);
   if (!threadCols.includes('app')) db.exec(`ALTER TABLE chat_threads ADD COLUMN app TEXT NOT NULL DEFAULT 'chatarsis';`);
+  if (!threadCols.includes('streak_count')) db.exec(`ALTER TABLE chat_threads ADD COLUMN streak_count INTEGER NOT NULL DEFAULT 0;`);
+  if (!threadCols.includes('streak_last_day')) db.exec(`ALTER TABLE chat_threads ADD COLUMN streak_last_day TEXT;`);
+  if (!threadCols.includes('muted')) db.exec(`ALTER TABLE chat_threads ADD COLUMN muted INTEGER NOT NULL DEFAULT 0;`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_chat_threads_app ON chat_threads(app, pinned DESC, last_message_at DESC);`);
+
+  const msgCols = db.prepare(`PRAGMA table_info(chat_messages)`).all().map((c) => c.name);
+  if (!msgCols.includes('pinned')) db.exec(`ALTER TABLE chat_messages ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;`);
+  if (!msgCols.includes('starred')) db.exec(`ALTER TABLE chat_messages ADD COLUMN starred INTEGER NOT NULL DEFAULT 0;`);
 
   // Seed initial world on a fresh database BEFORE running v1->v2 thread migration
   const postCount = db.prepare('SELECT COUNT(*) as c FROM posts').get().c;
@@ -526,8 +534,45 @@ function seedIfEmpty(db) {
     upgradeMetricsDiversityAndTrimDms(db, now, min);
     setSetting(db, 'seed_version', 11);
   }
+  if (getSetting(db, 'seed_version', 1) < 12) {
+    seedStreaksAnd2026Parity(db);
+    setSetting(db, 'seed_version', 12);
+  }
   // Always sync any locally downloaded videos in data/library/manifest.json into SQLite (idempotent INSERT OR IGNORE)
   syncDownloadedLibraryToDb(db, now, min, hr);
+}
+
+export function seedStreaksAnd2026Parity(db) {
+  const today = new Date().toISOString().slice(0, 10);
+  const streaks = [
+    // TikToxin Streaks (flame fire icons!)
+    ['tt_thread_trend_chaser', 12],
+    ['tt_thread_stoic', 27],
+    ['tt_thread_skeptic', 5],
+    ['tt_thread_chill_comedian', 8],
+    ['tt_thread_fomo_gambler', 3],
+    // Miragram Streaks
+    ['ig_thread_idealist_thinker', 18],
+    ['ig_thread_skeptic', 9],
+    ['ig_thread_stoic', 15],
+    ['ig_thread_lazy_mager', 3],
+    ['ig_thread_supporter', 7],
+    // Chatarsis WA Streaks
+    ['thread_antigravity', 21],
+    ['thread_stoic', 34],
+    ['thread_skeptic', 14],
+    ['thread_realist', 6],
+    ['thread_advisor', 11],
+  ];
+  const upd = db.prepare(`UPDATE chat_threads SET streak_count = ?, streak_last_day = ? WHERE id = ?`);
+  for (const [id, count] of streaks) upd.run(count, today, id);
+
+  // Close Friends green star ring stories
+  db.prepare(`UPDATE stories SET close_friends = 1 WHERE id IN ('seed_st_maya', 'seed_st_empath')`).run();
+
+  // Seed 1 pinned & 1 starred message in Chatarsis so WA parity features feel immediately alive
+  db.prepare(`UPDATE chat_messages SET pinned = 1 WHERE id = 'msg_ag_1'`).run();
+  db.prepare(`UPDATE chat_messages SET starred = 1 WHERE id = 'msg_hr_3'`).run();
 }
 
 export function upgradeMetricsDiversityAndTrimDms(db, now = Date.now(), min = 60_000) {

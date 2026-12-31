@@ -237,6 +237,11 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
                 <div className="flex items-center gap-1.5">
                   <p className="truncate text-[13px] font-bold text-white drop-shadow">{authorName}</p>
                   <span className="text-[11px] text-white/70">{timeAgo(story.created_at)}</span>
+                  {story.close_friends ? (
+                    <span className="rounded-full bg-[#21c063] px-1.5 py-[0.5px] text-[9px] font-bold text-black">
+                      ★ CF
+                    </span>
+                  ) : null}
                 </div>
                 {story.music_title ? (
                   <p className="inline-flex max-w-[200px] items-center gap-1.5 truncate text-[11px] font-medium text-white/90">

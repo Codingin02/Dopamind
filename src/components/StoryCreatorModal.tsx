@@ -40,6 +40,7 @@ export const StoryCreatorModal: React.FC<StoryCreatorModalProps> = ({
   const [bgGradient, setBgGradient] = useState(STORY_BGS[0].cls);
   const [musicTitle, setMusicTitle] = useState('');
   const [musicUrl, setMusicUrl] = useState<string | null>(null);
+  const [closeFriends, setCloseFriends] = useState(false);
   const [tracks, setTracks] = useState<MusicTrack[]>(MUSIC_LIBRARY);
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -136,6 +137,7 @@ export const StoryCreatorModal: React.FC<StoryCreatorModalProps> = ({
           bg_gradient: bgGradient,
           music_title: musicTitle,
           music_url: musicUrl,
+          close_friends: closeFriends,
         }),
       });
       setMediaUrl(null);
@@ -143,6 +145,7 @@ export const StoryCreatorModal: React.FC<StoryCreatorModalProps> = ({
       setCaption('');
       setMusicTitle('');
       setMusicUrl(null);
+      setCloseFriends(false);
       onCreated();
       onClose();
     } catch (err: any) {
@@ -351,6 +354,11 @@ export const StoryCreatorModal: React.FC<StoryCreatorModalProps> = ({
             </div>
             <audio ref={audioRef} loop className="hidden" />
           </div>
+
+          <label className="flex cursor-pointer items-center justify-between rounded-xl border border-white/10 px-3 py-2 text-xs">
+            <span className="font-semibold text-[#21c063]">★ Close Friends (ring hijau)</span>
+            <input type="checkbox" checked={closeFriends} onChange={(e) => setCloseFriends(e.target.checked)} className="accent-[#21c063]" />
+          </label>
 
           {error && <p className="text-xs text-rose-400">{error}</p>}
         </div>
