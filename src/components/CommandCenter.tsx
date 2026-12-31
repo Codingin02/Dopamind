@@ -3,7 +3,7 @@ import {
   X, Cpu, Activity, Users, User, Copy, Check, Zap, Clock,
   Download, RotateCcw, Sun, Moon, Eye, EyeOff, Volume2, VolumeX, RefreshCw,
   Wifi, LogOut, Smartphone, Lightbulb, Palette, HardDrive, Search, Power,
-  AlertTriangle, CheckCircle2,
+  AlertTriangle, CheckCircle2, Sparkles,
 } from 'lucide-react';
 import { api, countdownLabel, heatColor, heatLabel, timeAgo } from '../lib/api';
 import { copyTextSafe, isAndroidClient, openAndroidServerSettings } from '../lib/platform';
@@ -1141,6 +1141,74 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
 
             {section === 'ai' && (
               <div className="space-y-4">
+                {/* Primary AI Engine Switch: OmniRoute (default) vs Antigravity MCP */}
+                <div className={`rounded-xl border p-4 space-y-3 ${cardCls}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-bold">Otak AI Utama</p>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-bold ${
+                        (state.ai_engine || 'omniroute') === 'omniroute'
+                          ? 'bg-[#D95B26]/20 text-[#E58E26]'
+                          : 'bg-[#25f4ee]/20 text-[#25f4ee]'
+                      }`}
+                    >
+                      {(state.ai_engine || 'omniroute') === 'omniroute' ? 'OmniRoute (Default)' : 'Antigravity MCP'}
+                    </span>
+                  </div>
+                  <div className="grid gap-2.5 sm:grid-cols-2" role="group" aria-label="Pilih otak AI utama">
+                    <button
+                      type="button"
+                      aria-pressed={(state.ai_engine || 'omniroute') === 'omniroute'}
+                      onClick={async () => {
+                        await updateSettings({ ai_engine: 'omniroute' });
+                        await loadSectionData();
+                      }}
+                      className={`rounded-xl border p-3 text-left transition ${
+                        (state.ai_engine || 'omniroute') === 'omniroute'
+                          ? isDark
+                            ? 'border-[#D95B26] bg-[#D95B26]/15 text-[#F4EDE2]'
+                            : 'border-[#D95B26] bg-orange-50 text-zinc-900'
+                          : isDark
+                            ? 'border-white/10 bg-black/25 text-zinc-300 hover:bg-white/[0.05]'
+                            : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 text-xs font-bold">
+                        <Cpu className={`h-4 w-4 ${(state.ai_engine || 'omniroute') === 'omniroute' ? 'text-[#E58E26]' : 'text-zinc-500'}`} />
+                        <span>OmniRoute (Default)</span>
+                      </div>
+                      <p className={`mt-1 text-[11px] leading-relaxed ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                        Balasan otomatis lewat router lokal (localhost:20128/v1), cocok untuk Laptop & Android.
+                      </p>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={state.ai_engine === 'antigravity'}
+                      onClick={async () => {
+                        await updateSettings({ ai_engine: 'antigravity' });
+                        await loadSectionData();
+                      }}
+                      className={`rounded-xl border p-3 text-left transition ${
+                        state.ai_engine === 'antigravity'
+                          ? isDark
+                            ? 'border-[#25f4ee] bg-[#25f4ee]/12 text-[#F4EDE2]'
+                            : 'border-cyan-500 bg-cyan-50 text-zinc-900'
+                          : isDark
+                            ? 'border-white/10 bg-black/25 text-zinc-300 hover:bg-white/[0.05]'
+                            : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 text-xs font-bold">
+                        <Sparkles className={`h-4 w-4 ${state.ai_engine === 'antigravity' ? 'text-[#25f4ee]' : 'text-zinc-500'}`} />
+                        <span>Antigravity (MCP)</span>
+                      </div>
+                      <p className={`mt-1 text-[11px] leading-relaxed ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                        Semua event masuk antrian MCP untuk dibalas langsung oleh Antigravity.
+                      </p>
+                    </button>
+                  </div>
+                </div>
+
                 {/* Live OmniRoute Health & One-Click Launch */}
                 <div
                   className={`rounded-xl border p-4 space-y-3 ${
@@ -1198,7 +1266,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
 
                 <SettingRow
                   title="Respon Interaktif Lokal (Fallback Otomatis)"
-                  description="Prioritas: MCP Antigravity → OmniRoute / LLM Bridge → Respon Interaktif Lokal dengan jeda realistis."
+                  description="Aktif jika mesin utama (OmniRoute / Antigravity MCP) sedang offline atau belum merespons setelah jeda aman."
                   isDark={isDark}
                 >
                   <TogglePill

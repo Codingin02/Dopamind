@@ -164,7 +164,14 @@ export function formatFetchError(err, endpoint) {
   };
 }
 
+export function getActiveAiEngine(db) {
+  const raw = getSetting(db, 'ai_engine', null);
+  if (raw === 'antigravity' || raw === 'omniroute') return raw;
+  return 'omniroute';
+}
+
 export function isBridgeEnabled(db) {
+  if (getActiveAiEngine(db) === 'antigravity') return false;
   const cfg = getSetting(db, 'llm_bridge', null);
   if (!cfg || !cfg.enabled) return false;
   if (cfg.provider === 'ollama') return Boolean(cfg.endpoint && cfg.model);

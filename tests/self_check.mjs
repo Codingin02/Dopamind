@@ -305,9 +305,17 @@ assert.ok(ev.ego_trend.length > 0, 'Expected ego trend points');
 assert.equal(ev.word_stats.hour_histogram.length, 24, 'Expected 24-hour histogram');
 
 // Verify OmniRoute testBridgeConnection & detectLocalOmniRoute return cleanly without exposing secrets
-const { testBridgeConnection, detectLocalOmniRoute, extractJsonObject, OMNIROUTE_DEFAULT_BASE, OMNIROUTE_DEFAULT_MODEL } = await import('../server/llm_bridge.mjs');
+const { testBridgeConnection, detectLocalOmniRoute, extractJsonObject, getActiveAiEngine, isBridgeEnabled, OMNIROUTE_DEFAULT_BASE, OMNIROUTE_DEFAULT_MODEL } = await import('../server/llm_bridge.mjs');
 assert.equal(OMNIROUTE_DEFAULT_BASE, 'http://127.0.0.1:20128/v1');
 assert.equal(OMNIROUTE_DEFAULT_MODEL, 'antigravity/gemini-3.1-flash-lite');
+const { setSetting } = await import('../server/db.mjs');
+assert.equal(getActiveAiEngine(db), 'omniroute', 'Default AI engine must be omniroute');
+assert.equal(isBridgeEnabled(db), true, 'Default OmniRoute bridge must be enabled');
+setSetting(db, 'ai_engine', 'antigravity');
+assert.equal(getActiveAiEngine(db), 'antigravity', 'AI engine should switch to antigravity');
+assert.equal(isBridgeEnabled(db), false, 'Bridge must pause when switched to antigravity');
+setSetting(db, 'ai_engine', 'omniroute');
+assert.equal(isBridgeEnabled(db), true, 'Bridge must re-enable when switched back to omniroute');
 assert.equal(
   extractJsonObject('```json\n{"reactions":[{"persona_id":"stoic","body":"tenang"}]}\n```').reactions[0].persona_id,
   'stoic',
@@ -344,7 +352,6 @@ for (const brand of ['dopamind', 'tiktoxin', 'chatarsis', 'miragram']) {
 }
 
 // Verify Offline Catch-Up Time-Anchored Delivery (sent 60m ago -> reply timestamp authentically mid-offline!)
-const { setSetting } = await import('../server/db.mjs');
 setSetting(db, 'timing_mode', 'realistic');
 setSetting(db, 'last_mcp_heartbeat', 0);
 const tNow = Date.now();
@@ -375,8 +382,8 @@ assert.ok(
 const realistThread = db.prepare(`SELECT last_message_at FROM chat_threads WHERE id = 'thread_realist'`).get();
 assert.ok(realistThread.last_message_at >= offReply.created_at, 'Thread last_message_at should advance to reply timestamp');
 
-// Verify NO instant unsolicited reply in realistic mode (fresh message 5s ago stays scheduled, NOT prematurely read!)
-const origin5sAgo = Date.now() - 5_000;
+// Verify NO instant unsolicited reply in realistic mode (fresh message 50s ago clears 45s grace window yet stays scheduled, NOT prematurely read!)
+const origin50sAgo = Date.now() - 50_000;
 const freshMsgId = uid('msg_fresh');
 const freshQId = uid('mcpq_fresh');
 db.prepare(`
@@ -384,17 +391,17 @@ db.prepare(`
     id, thread_id, sender_type, persona_id, body, media_type,
     reactions_json, psych_tag, tick_status, status, deliver_at, delivered_at, created_at
   ) VALUES (?, 'thread_stoic', 'user', NULL, 'Lagi mikirin arah hidup pelan pelan nih', 'text', '[]', '', 'delivered', 'delivered', ?, ?, ?)
-`).run(freshMsgId, origin5sAgo, origin5sAgo, origin5sAgo);
+`).run(freshMsgId, origin50sAgo, origin50sAgo, origin50sAgo);
 db.prepare(`
   INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at)
   VALUES (?, 'chat_message', 'chatarsis', ?, 'thread_stoic', ?, 'pending', ?)
-`).run(freshQId, freshMsgId, JSON.stringify({ user_message_id: freshMsgId, user_message: 'Lagi mikirin arah hidup pelan pelan nih' }), origin5sAgo);
+`).run(freshQId, freshMsgId, JSON.stringify({ user_message_id: freshMsgId, user_message: 'Lagi mikirin arah hidup pelan pelan nih' }), origin50sAgo);
 runInteractiveFallbackTick(db, null);
 runDeliveryTick(db);
 const freshReply = db.prepare(`SELECT * FROM chat_messages WHERE reply_to_id = ?`).get(freshMsgId);
 assert.ok(freshReply, 'Expected scheduled reply for realistic fresh message');
 assert.equal(freshReply.status, 'scheduled', 'Fresh message in realistic mode must NOT reply instantaneously');
-assert.ok(freshReply.deliver_at >= origin5sAgo + 90_000, `Realistic delay too short: ${(freshReply.deliver_at - origin5sAgo)/1000}s`);
+assert.ok(freshReply.deliver_at >= origin50sAgo + 90_000, `Realistic delay too short: ${(freshReply.deliver_at - origin50sAgo)/1000}s`);
 assert.equal(db.prepare(`SELECT tick_status FROM chat_messages WHERE id = ?`).get(freshMsgId).tick_status, 'delivered', 'Fresh message must NOT prematurely turn blue read');
 
 // Verify official TikTok / Instagram embed parser (Opsi B)

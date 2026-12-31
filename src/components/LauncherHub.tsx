@@ -3,7 +3,7 @@ import {
   Home, LayoutGrid, Activity, Sparkles, Cpu, Settings, Search,
   Play, ShieldCheck, Mic, Film, MessageCircle, Camera, Sun, Moon, ArrowRight, UserPen, HardDrive, Wifi, Copy, Check,
 } from 'lucide-react';
-import type { AppKey, AppStateOverview, ChatThread, NotificationItem, Post } from '../lib/types';
+import type { AiEngine, AppKey, AppStateOverview, ChatThread, NotificationItem, Post } from '../lib/types';
 import { DopamindLogo } from './DopamindLogo';
 import { Avatar } from './Avatar';
 import { heatColor, heatLabel, timeAgo } from '../lib/api';
@@ -21,6 +21,7 @@ interface LauncherHubProps {
   onOpenProfileEdit: () => void;
   onOpenWrapped: () => void;
   onToggleTheme: () => void;
+  onSwitchAiEngine: (engine: AiEngine) => void;
 }
 
 /**
@@ -39,6 +40,7 @@ export const LauncherHub: React.FC<LauncherHubProps> = ({
   onOpenProfileEdit,
   onOpenWrapped,
   onToggleTheme,
+  onSwitchAiEngine,
 }) => {
   const [query, setQuery] = useState('');
   const [view, setView] = useState<'home' | 'library'>('home');
@@ -263,7 +265,43 @@ export const LauncherHub: React.FC<LauncherHubProps> = ({
               />
             </div>
 
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <div
+                role="group"
+                aria-label="Pilih mesin AI"
+                className={`inline-flex items-center rounded-full border p-0.5 text-[11px] font-bold ${
+                  isDark ? 'border-white/12 bg-black/40' : 'border-zinc-300 bg-zinc-100'
+                }`}
+              >
+                <button
+                  type="button"
+                  aria-pressed={(state.ai_engine || 'omniroute') === 'omniroute'}
+                  onClick={() => onSwitchAiEngine('omniroute')}
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition ${
+                    (state.ai_engine || 'omniroute') === 'omniroute'
+                      ? 'bg-[#D95B26] text-white shadow-sm'
+                      : isDark
+                        ? 'text-zinc-400 hover:text-white'
+                        : 'text-zinc-600 hover:text-zinc-900'
+                  }`}
+                >
+                  <Cpu className="h-3 w-3" /> OmniRoute
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={state.ai_engine === 'antigravity'}
+                  onClick={() => onSwitchAiEngine('antigravity')}
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition ${
+                    state.ai_engine === 'antigravity'
+                      ? 'bg-[#25f4ee] text-black shadow-sm'
+                      : isDark
+                        ? 'text-zinc-400 hover:text-white'
+                        : 'text-zinc-600 hover:text-zinc-900'
+                  }`}
+                >
+                  <Sparkles className="h-3 w-3" /> Antigravity
+                </button>
+              </div>
               <button
                 onClick={onOpenProfileEdit}
                 className={`anim-btn-press inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold transition ${

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getDb, getSetting, setSetting, seedSampleWorld, seedAutonomousDebates, seedMultiDomainWorld, upgradeSeedStoriesAndMusic, seedAuthenticSocialPosts, seedPerAppThreadsAndReposts, upgradeMetricsDiversityAndTrimDms, seedStreaksAnd2026Parity, seedExpandedCommunity, seedRealSocialEmbeds, syncDownloadedLibraryToDb, DATA_DIR, UPLOADS_DIR, PROJECT_ROOT, uid } from './db.mjs';
 import { analyzePsychology, computeStaggeredDelaySeconds, computeUserEvaluation, domainLabel, patternLabel } from './psych.mjs';
-import { detectLocalOmniRoute, hasLocalOmniRouteAuth, isBridgeEnabled, launchLocalOmniRoute, OMNIROUTE_DEFAULT_BASE, OMNIROUTE_DEFAULT_MODEL, runOptionalBridge, testBridgeConnection, transcribeViaBridge } from './llm_bridge.mjs';
+import { detectLocalOmniRoute, getActiveAiEngine, hasLocalOmniRouteAuth, isBridgeEnabled, launchLocalOmniRoute, OMNIROUTE_DEFAULT_BASE, OMNIROUTE_DEFAULT_MODEL, runOptionalBridge, testBridgeConnection, transcribeViaBridge } from './llm_bridge.mjs';
 import { isValidTikTokId, streamTikTokVideo } from './tiktok_stream.mjs';
 import { runInteractiveFallbackTick, answerTakoQuestion } from './interactive_ai.mjs';
 import { DEFAULT_PERSONAS, DEFAULT_USER_PROFILE } from './personas.mjs';
@@ -746,6 +746,7 @@ function getOverviewState(db) {
     theme: getSetting(db, 'theme', 'dark'),
     chat_theme: getSetting(db, 'chat_theme', 'default'),
     interactive_fallback: Boolean(getSetting(db, 'interactive_fallback', true)),
+    ai_engine: getActiveAiEngine(db),
     spoiler_tags: getSetting(db, 'spoiler_tags', true),
     sound_enabled: getSetting(db, 'sound_enabled', false),
     onboarding_done: Boolean(getSetting(db, 'onboarding_done', false)),
@@ -753,7 +754,7 @@ function getOverviewState(db) {
     user_profile: getSetting(db, 'user_profile', DEFAULT_USER_PROFILE),
     llm_bridge: (() => {
       const cfg = getSetting(db, 'llm_bridge', {
-        enabled: false,
+        enabled: true,
         provider: 'omniroute',
         endpoint: OMNIROUTE_DEFAULT_BASE,
         model: OMNIROUTE_DEFAULT_MODEL,
@@ -866,11 +867,38 @@ app.patch('/api/settings', (req, res) => {
     const cur = getSetting(db, 'user_profile', DEFAULT_USER_PROFILE);
     setSetting(db, 'user_profile', { ...cur, ...body.user_profile });
   }
+  if (body.ai_engine === 'omniroute' || body.ai_engine === 'antigravity') {
+    setSetting(db, 'ai_engine', body.ai_engine);
+    const curBridge = getSetting(db, 'llm_bridge', {
+      enabled: true,
+      provider: 'omniroute',
+      endpoint: OMNIROUTE_DEFAULT_BASE,
+      model: OMNIROUTE_DEFAULT_MODEL,
+      api_key: '',
+    });
+    if (body.ai_engine === 'omniroute') {
+      setSetting(db, 'llm_bridge', {
+        ...curBridge,
+        enabled: true,
+        provider: curBridge.provider || 'omniroute',
+        endpoint: curBridge.endpoint || OMNIROUTE_DEFAULT_BASE,
+        model: !curBridge.model || curBridge.model === 'auto' ? OMNIROUTE_DEFAULT_MODEL : curBridge.model,
+      });
+    } else {
+      setSetting(db, 'llm_bridge', {
+        ...curBridge,
+        enabled: false,
+      });
+    }
+  }
   if (body.llm_bridge && typeof body.llm_bridge === 'object') {
     const cur = getSetting(db, 'llm_bridge', {});
     const next = { ...cur, ...body.llm_bridge };
     if (body.llm_bridge.api_key === '••••••••') next.api_key = cur.api_key || '';
     setSetting(db, 'llm_bridge', next);
+    if (typeof body.llm_bridge.enabled === 'boolean' && body.ai_engine === undefined) {
+      setSetting(db, 'ai_engine', body.llm_bridge.enabled ? 'omniroute' : 'antigravity');
+    }
   }
   const state = getOverviewState(db);
   broadcast({ type: 'state_updated', state });
@@ -880,7 +908,7 @@ app.patch('/api/settings', (req, res) => {
 // OmniRoute / LLM Bridge status & launcher (never leaks API keys)
 app.get('/api/llm-bridge/status', async (_req, res) => {
   const db = getDb();
-  const saved = getSetting(db, 'llm_bridge', { enabled: false, provider: 'omniroute', endpoint: '', model: '' });
+  const saved = getSetting(db, 'llm_bridge', { enabled: true, provider: 'omniroute', endpoint: '', model: '' });
   const detected = detectLocalOmniRoute();
   const provider = saved?.provider || 'omniroute';
   const endpoint =
@@ -898,6 +926,7 @@ app.get('/api/llm-bridge/status', async (_req, res) => {
     timeout_ms: 2500,
   });
   res.json({
+    ai_engine: getActiveAiEngine(db),
     detected,
     probe,
     saved_enabled: Boolean(saved?.enabled),

@@ -4,7 +4,7 @@
 
 import { getSetting, uid } from './db.mjs';
 import { analyzePsychology, computeStaggeredDelaySeconds, domainLabel } from './psych.mjs';
-import { isBridgeEnabled } from './llm_bridge.mjs';
+import { getActiveAiEngine, isBridgeEnabled } from './llm_bridge.mjs';
 
 function safeJson(s, fallback) {
   try { return JSON.parse(s); } catch { return fallback; }
@@ -205,9 +205,16 @@ export function runInteractiveFallbackTick(db, broadcast, opts = {}) {
   const now = Date.now();
   const timingMode = getSetting(db, 'timing_mode', 'realistic');
   const bridgeOn = isBridgeEnabled(db);
+  const aiEngine = getActiveAiEngine(db);
   const lastHb = Number(getSetting(db, 'last_mcp_heartbeat', 0) || 0);
   const mcpRecentlyActive = lastHb > 0 && now - lastHb < 90_000;
-  const graceMs = opts.force ? 0 : bridgeOn ? 45_000 : mcpRecentlyActive ? 45_000 : timingMode === 'instant' ? 1_000 : 4_000;
+  const graceMs = opts.force
+    ? 0
+    : bridgeOn || aiEngine === 'antigravity' || mcpRecentlyActive
+      ? 45_000
+      : timingMode === 'instant'
+        ? 1_000
+        : 4_000;
 
   const pending = db
     .prepare(`SELECT * FROM mcp_queue WHERE status = 'pending' AND created_at <= ? ORDER BY created_at ASC LIMIT 8`)

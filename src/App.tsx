@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, playSoftTick } from './lib/api';
 import { isAndroidClient, initNativeAndroidChrome } from './lib/platform';
 import type {
+  AiEngine,
   AppKey,
   AppStateOverview,
   ChatThread,
@@ -219,6 +220,24 @@ export const App: React.FC = () => {
     refreshBootstrap();
   }
 
+  async function switchAiEngine(engine: AiEngine) {
+    if (!state || state.ai_engine === engine) return;
+    try {
+      const res = await api<{ state: AppStateOverview }>('/api/settings', {
+        method: 'PATCH',
+        body: JSON.stringify({ ai_engine: engine }),
+      });
+      setState(res.state);
+      showToast(
+        engine === 'omniroute'
+          ? 'Otak AI aktif: OmniRoute (otomatis via router lokal)'
+          : 'Otak AI aktif: Antigravity (antrian MCP)'
+      );
+    } catch {
+      showToast('Gagal mengganti mesin AI.');
+    }
+  }
+
   if (!state) {
     return (
       <div className="flex h-[100dvh] w-screen flex-col items-center justify-center bg-[#0b0d10] text-white gap-3">
@@ -261,6 +280,7 @@ export const App: React.FC = () => {
             onOpenProfileEdit={() => { setProfileModalMode('edit'); setProfileModalOpen(true); }}
             onOpenWrapped={() => setWrappedOpen(true)}
             onToggleTheme={toggleTheme}
+            onSwitchAiEngine={switchAiEngine}
           />
         )}
 

@@ -1,5 +1,6 @@
 export type AppKey = 'hub' | 'tiktoxin' | 'chatarsis' | 'miragram';
 export type TimingMode = 'realistic' | 'fast' | 'instant';
+export type AiEngine = 'omniroute' | 'antigravity';
 
 export interface Persona {
   id: string;
@@ -69,6 +70,7 @@ export interface AppStateOverview {
   theme: 'dark' | 'light';
   chat_theme?: 'default' | 'midnight' | 'forest' | 'slate' | 'warm';
   interactive_fallback?: boolean;
+  ai_engine: AiEngine;
   spoiler_tags: boolean;
   sound_enabled: boolean;
   onboarding_done: boolean;
