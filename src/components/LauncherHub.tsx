@@ -499,8 +499,18 @@ export const LauncherHub: React.FC<LauncherHubProps> = ({
                     <span className="inline-flex items-center gap-1.5 font-bold">
                       <HardDrive className="h-4 w-4 text-[#25f4ee]" /> Penyimpanan Video Lokal (batas 3 GB / aplikasi, total 9 GB)
                     </span>
-                    <span className={`font-semibold tabular-nums ${mutedText}`}>
-                      {(libStats.total_bytes / 1024 ** 2).toFixed(1)} MB / 9.0 GB · {libStats.apps.audio.files} lagu
+                    <span className={`inline-flex items-center gap-2 font-semibold tabular-nums ${mutedText}`}>
+                      <span>{(libStats.total_bytes / 1024 ** 2).toFixed(1)} MB / 9.0 GB · {libStats.apps.audio.files} lagu</span>
+                      <button
+                        onClick={async () => {
+                          await fetch('/api/library/import-local', { method: 'POST' }).catch(() => {});
+                          const r = await fetch('/api/library/stats').then((x) => x.json()).catch(() => null);
+                          if (r) setLibStats(r);
+                        }}
+                        className="rounded-lg border border-white/15 px-2 py-0.5 text-[10px] font-bold hover:bg-white/10"
+                      >
+                        Impor File Lokal
+                      </button>
                     </span>
                   </div>
                   <div className="grid gap-3 sm:grid-cols-3">

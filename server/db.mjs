@@ -227,6 +227,31 @@ function initSchema(db) {
       created_at INTEGER NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS reposts (
+      id TEXT PRIMARY KEY,
+      target_type TEXT NOT NULL CHECK(target_type IN ('post', 'story')),
+      target_id TEXT NOT NULL,
+      app TEXT NOT NULL CHECK(app IN ('tiktoxin', 'miragram', 'chatarsis')),
+      author_type TEXT NOT NULL CHECK(author_type IN ('user', 'persona')),
+      author_persona_id TEXT,
+      note TEXT NOT NULL DEFAULT '',
+      likes_count INTEGER NOT NULL DEFAULT 0,
+      user_liked INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (author_persona_id) REFERENCES personas(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS repost_replies (
+      id TEXT PRIMARY KEY,
+      repost_id TEXT NOT NULL,
+      author_type TEXT NOT NULL CHECK(author_type IN ('user', 'persona')),
+      author_persona_id TEXT,
+      body TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (repost_id) REFERENCES reposts(id) ON DELETE CASCADE,
+      FOREIGN KEY (author_persona_id) REFERENCES personas(id)
+    );
+
     CREATE INDEX IF NOT EXISTS idx_posts_app_created ON posts(app, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_comments_post ON comments(post_id, status, deliver_at);
     CREATE INDEX IF NOT EXISTS idx_comments_status_deliver ON comments(status, deliver_at);
@@ -311,13 +336,48 @@ function seedIfEmpty(db) {
     if (!exists) setSetting(db, k, v);
   }
 
+  const personaCols = db.prepare(`PRAGMA table_info(personas)`).all().map((c) => c.name);
+  if (!personaCols.includes('chat_style')) db.exec(`ALTER TABLE personas ADD COLUMN chat_style TEXT NOT NULL DEFAULT 'normal';`);
+  if (!personaCols.includes('chat_style_note')) db.exec(`ALTER TABLE personas ADD COLUMN chat_style_note TEXT NOT NULL DEFAULT '';`);
+
   // Upsert / migrate all default human personas so existing DBs gain the full 28-person cast cleanly
+  const PERSONA_CHAT_STYLES = {
+    stoic: { chat_style: 'long_writer', chat_style_note: 'Tenang, kadang 1 paragraf reflektif; jarang spamming bubble.' },
+    realist: { chat_style: 'fast_typer', chat_style_note: 'Santai cepat, huruf kecil, langsung ke inti.' },
+    skeptic: { chat_style: 'moody_cryptic', chat_style_note: 'Mood-moodan, kadang 1 kalimat nyelekit atau kode tipis tanpa penjelasan panjang.' },
+    neutral: { chat_style: 'moody_cryptic', chat_style_note: 'Super singkat, sering read doang atau bales "y", "hm", "oh".' },
+    blunt: { chat_style: 'fast_typer', chat_style_note: 'Cepat, ngegas jujur, kadang langsung 2 bubble pedas.' },
+    empath: { chat_style: 'moody_cryptic', chat_style_note: 'Tergantung suasana hati; kadang hangat panjang, kadang cuma "hm lagi capek juga ya.."' },
+    supporter: { chat_style: 'fast_typer', chat_style_note: 'Responsif ramah, suka kirim semangat simpel tanpa lebay.' },
+    advisor: { chat_style: 'long_writer', chat_style_note: 'Panjang lebar terstruktur saat bahas risiko, karier, atau keputusan penting.' },
+    gymbro: { chat_style: 'fast_typer', chat_style_note: 'Cepat singkat, semangat latihan, fokus konsistensi.' },
+    cynic_netizen: { chat_style: 'moody_cryptic', chat_style_note: 'Datar sarkas, kode nyinyir pendek ("ya gitu deh", "tunggu aja").' },
+    quiet_reader: { chat_style: 'slow_replier', chat_style_note: 'Lama balasnya (berjam-jam), sekali bales satu kalimat dalam.' },
+    chaos_pal: { chat_style: 'bubble_spammer', chat_style_note: 'Sering pecah pesan jadi 3–5 bubble pendek beruntun (babble akrab).' },
+    psych_nerd: { chat_style: 'long_writer', chat_style_note: 'Suka cerita panjang soal pola pikir & bias dengan gaya santai.' },
+    lazy_mager: { chat_style: 'slow_replier', chat_style_note: 'Suka ketiduran / nunda bales lama, terus muncul bilang "baru buka hp bro".' },
+    lazy_genius: { chat_style: 'slow_replier', chat_style_note: 'Telat balas tapi isinya langsung kena sasaran tanpa basa-basi.' },
+    over_hustler: { chat_style: 'fast_typer', chat_style_note: 'Cepat tegas, gak sabaran kalau orang kebanyakan alasan.' },
+    fomo_gambler: { chat_style: 'bubble_spammer', chat_style_note: 'Panik/heboh -> kirim 3–6 bubble pendek berturut-turut.' },
+    overthinker: { chat_style: 'long_writer', chat_style_note: 'Ngetik panjang lebar penuh skenario "kalau nanti gini gimana".' },
+    perfectionist: { chat_style: 'long_writer', chat_style_note: 'Rapi, detail, jarang typo, panjang saat mengoreksi.' },
+    wise_elder: { chat_style: 'slow_replier', chat_style_note: 'Jarang pegang HP, balas lambat tapi teduh dan nempel di kepala.' },
+    rookie_honest: { chat_style: 'bubble_spammer', chat_style_note: 'Polos banyak tanya, suka pecah chat jadi beberapa bubble kecil.' },
+    cold_strategist: { chat_style: 'moody_cryptic', chat_style_note: 'Dingin, pendek, kadang cuma angka atau pertanyaan satu baris.' },
+    subtle_flexer: { chat_style: 'fast_typer', chat_style_note: 'Cepat bales kalau dibahas pencapaian; kadang menyelipkan kode halus.' },
+    chill_comedian: { chat_style: 'bubble_spammer', chat_style_note: 'Celetukan receh pendek 2–3 bubble berturut-turut.' },
+    people_pleaser: { chat_style: 'long_writer', chat_style_note: 'Panjang minta maaf & ragu-ragu supaya tidak menyinggung.' },
+    trend_chaser: { chat_style: 'bubble_spammer', chat_style_note: 'Babble antusias 3–5 bubble pendek kalau bahas tren/gadget/AI, tapi beda obrolan di tiap app!' },
+    idealist_thinker: { chat_style: 'long_writer', chat_style_note: 'Panjang reflektif tenang soal makna, batas diri, dan pilihan hidup.' },
+    antigravity: { chat_style: 'long_writer', chat_style_note: 'Menyesuaikan ritme obrolan secara natural — kadang singkat, kadang dalam.' },
+  };
   const upsertPersona = db.prepare(`
     INSERT INTO personas (
       id, handle, display_name, archetype, short_label, category,
       role_summary, voice_guide, accent_color, avatar_gradient, initials,
-      bio, weight, min_delay_sec, max_delay_sec, reaction_bias, active, verified
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      bio, weight, min_delay_sec, max_delay_sec, reaction_bias, active, verified,
+      chat_style, chat_style_note
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       handle = excluded.handle,
       display_name = excluded.display_name,
@@ -330,13 +390,17 @@ function seedIfEmpty(db) {
       initials = excluded.initials,
       min_delay_sec = excluded.min_delay_sec,
       max_delay_sec = excluded.max_delay_sec,
-      verified = excluded.verified
+      verified = excluded.verified,
+      chat_style = excluded.chat_style,
+      chat_style_note = excluded.chat_style_note
   `);
   for (const p of DEFAULT_PERSONAS) {
+    const st = PERSONA_CHAT_STYLES[p.id] || { chat_style: 'normal', chat_style_note: 'Gaya bicara natural.' };
     upsertPersona.run(
       p.id, p.handle, p.display_name, p.archetype, p.short_label, p.category,
       p.role_summary, p.voice_guide, p.accent_color, p.avatar_gradient, p.initials,
-      p.bio, p.weight, p.min_delay_sec, p.max_delay_sec, p.reaction_bias, p.active, p.verified
+      p.bio, p.weight, p.min_delay_sec, p.max_delay_sec, p.reaction_bias, p.active, p.verified,
+      st.chat_style, st.chat_style_note
     );
   }
 
@@ -360,6 +424,7 @@ function seedIfEmpty(db) {
 
   const threadCols = db.prepare(`PRAGMA table_info(chat_threads)`).all().map((c) => c.name);
   if (!threadCols.includes('archived')) db.exec(`ALTER TABLE chat_threads ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;`);
+  if (!threadCols.includes('app')) db.exec(`ALTER TABLE chat_threads ADD COLUMN app TEXT NOT NULL DEFAULT 'chatarsis';`);
 
   // Seed initial world on a fresh database BEFORE running v1->v2 thread migration
   const postCount = db.prepare('SELECT COUNT(*) as c FROM posts').get().c;
@@ -445,8 +510,68 @@ function seedIfEmpty(db) {
     seedAuthenticSocialPosts(db, now, min, hr);
     setSetting(db, 'seed_version', 9);
   }
+  // Ensure direct threads for all 28 personas in Chatarsis
+  if (getSetting(db, 'seed_version', 1) < 10) {
+    seedPerAppThreadsAndReposts(db, now, min, hr);
+    setSetting(db, 'seed_version', 10);
+  }
   // Always sync any locally downloaded videos in data/library/manifest.json into SQLite (idempotent INSERT OR IGNORE)
   syncDownloadedLibraryToDb(db, now, min, hr);
+}
+
+export function seedPerAppThreadsAndReposts(db, now = Date.now(), min = 60_000, hr = 3_600_000) {
+  // Separate direct DM threads for every persona in Miragram (ig_thread_*) & TikToxin (tt_thread_*)
+  // so chatting with Beno on WA is completely independent from IG DM & TikTok DM!
+  const insT = db.prepare(`
+    INSERT OR IGNORE INTO chat_threads (
+      id, app, kind, title, description, persona_id, member_ids_json, avatar_gradient, initials,
+      pinned, archived, unread_count, last_message_at, created_at
+    ) VALUES (?, ?, 'direct', ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?)
+  `);
+  for (const p of DEFAULT_PERSONAS) {
+    insT.run(`ig_thread_${p.id}`, 'miragram', p.display_name, p.bio, p.id, JSON.stringify([p.id]), p.avatar_gradient, p.initials, now - 8 * hr, now - 48 * hr);
+    insT.run(`tt_thread_${p.id}`, 'tiktoxin', p.display_name, p.bio, p.id, JSON.stringify([p.id]), p.avatar_gradient, p.initials, now - 10 * hr, now - 48 * hr);
+  }
+
+  // Give Beno, Nadia, and Raka distinct starter vibes per app (proves threads aren't mirrored!)
+  const insM = db.prepare(`
+    INSERT OR IGNORE INTO chat_messages (
+      id, thread_id, sender_type, persona_id, body, media_type, reactions_json, psych_tag, tick_status, status, deliver_at, delivered_at, is_seed, created_at
+    ) VALUES (?, ?, 'persona', ?, ?, 'text', '[]', '', 'read', 'delivered', ?, ?, 1, ?)
+  `);
+  insM.run('msg_tt_beno_1', 'tt_thread_trend_chaser', 'trend_chaser', 'eh btw', now - 52 * min, now - 52 * min, now - 52 * min);
+  insM.run('msg_tt_beno_2', 'tt_thread_trend_chaser', 'trend_chaser', 'repostanku yg td rame juga ya di fyp ternyata', now - 51 * min, now - 51 * min, now - 51 * min);
+  insM.run('msg_tt_beno_3', 'tt_thread_trend_chaser', 'trend_chaser', 'nanti kl nemu video elektro yg asik tag aja wkwk', now - 50 * min, now - 50 * min, now - 50 * min);
+  db.prepare(`UPDATE chat_threads SET last_message_at = ?, unread_count = 1 WHERE id = 'tt_thread_trend_chaser'`).run(now - 50 * min);
+
+  insM.run('msg_ig_nadia_1', 'ig_thread_skeptic', 'skeptic', 'yg story kopi td estetik sih', now - 75 * min, now - 75 * min, now - 75 * min);
+  insM.run('msg_ig_nadia_2', 'ig_thread_skeptic', 'skeptic', 'tapi jujur, abis itu beneran tidur apa lanjut scroll?', now - 74 * min, now - 74 * min, now - 74 * min);
+  db.prepare(`UPDATE chat_threads SET last_message_at = ?, unread_count = 1 WHERE id = 'ig_thread_skeptic'`).run(now - 74 * min);
+
+  insM.run('msg_ig_stoic_1', 'ig_thread_stoic', 'stoic', 'Kalau ada unggahan yang bikin kamu gelisah lihat angka orang lain, coba tahan 10 menit sebelum merespons. Di IG biasanya segalanya memang dipilih dari potongan terbaiknya saja.', now - 95 * min, now - 95 * min, now - 95 * min);
+  db.prepare(`UPDATE chat_threads SET last_message_at = ? WHERE id = 'ig_thread_stoic'`).run(now - 95 * min);
+
+  // Seed realistic Quote Reposts with replies (so users can immediately read & reply to people's reposts!)
+  const insR = db.prepare(`
+    INSERT OR IGNORE INTO reposts (id, target_type, target_id, app, author_type, author_persona_id, note, likes_count, user_liked, created_at)
+    VALUES (?, ?, ?, ?, 'persona', ?, ?, ?, 0, ?)
+  `);
+  const insRR = db.prepare(`
+    INSERT OR IGNORE INTO repost_replies (id, repost_id, author_type, author_persona_id, body, created_at)
+    VALUES (?, ?, 'persona', ?, ?, ?)
+  `);
+
+  insR.run('rp_seed_beno_tt', 'post', 'seed_tt_tech', 'tiktoxin', 'trend_chaser', 'ini gue banget njir kemarin abis checkout 2 langganan lagi 😭', 11, now - 42 * min);
+  insRR.run('rpr_seed_1', 'rp_seed_beno_tt', 'cold_strategist', 'Ukur dulu berapa jam kepake minggu ini, Ben.', now - 35 * min);
+  insRR.run('rpr_seed_2', 'rp_seed_beno_tt', 'trend_chaser', 'aduh rez jangan diingetin dulu', now - 31 * min);
+  db.prepare(`UPDATE posts SET reposts_count = MAX(reposts_count, 1) WHERE id = 'seed_tt_tech'`).run();
+
+  insR.run('rp_seed_nadia_ig', 'post', 'seed_ig_flexer', 'miragram', 'skeptic', '"masih receh" versi orang yg sebenernya nunggu dipuji. classic.', 17, now - 115 * min);
+  insRR.run('rpr_seed_3', 'rp_seed_nadia_ig', 'quiet_reader', 'simpel tapi ngena banget nad', now - 90 * min);
+  db.prepare(`UPDATE posts SET reposts_count = MAX(reposts_count, 1) WHERE id = 'seed_ig_flexer'`).run();
+
+  insR.run('rp_seed_raka_st', 'story', 'seed_st_fajar', 'chatarsis', 'stoic', 'ini yang sering lupa: latihan untuk badan, bukan buat papan skor orang lain.', 8, now - 18 * min);
+  db.prepare(`UPDATE stories SET reposts_count = MAX(reposts_count, 1) WHERE id = 'seed_st_fajar'`).run();
 }
 
 export function syncDownloadedLibraryToDb(db, now = Date.now(), min = 60_000, hr = 3_600_000) {
@@ -523,6 +648,7 @@ export function syncDownloadedLibraryToDb(db, now = Date.now(), min = 60_000, hr
     const views = 110 + ((idx * 53) % 1400);
 
     if (it.app === 'tiktoxin' || it.app === 'miragram') {
+      const mtype = it.media_type === 'image' ? 'image' : 'video';
       const info = insPost.run(
         it.id, it.app, pid, JSON.stringify([it.url]),
         it.title || '', it.caption || '', JSON.stringify(it.hashtags || []),
@@ -530,6 +656,9 @@ export function syncDownloadedLibraryToDb(db, now = Date.now(), min = 60_000, hr
         it.domain || 'daily_life', 28 + ((idx * 9) % 42),
         likes, reposts, shares, views, views + 40, createdAt
       );
+      if (info.changes > 0 && mtype !== 'video') {
+        db.prepare('UPDATE posts SET media_type = ? WHERE id = ?').run(mtype, it.id);
+      }
       if (info.changes > 0) {
         const pool = commentersByBucket[it.bucket] || commentersByBucket.daily_life;
         const pick = pool[idx % pool.length];

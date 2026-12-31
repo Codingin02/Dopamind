@@ -23,7 +23,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ post, onClose, onShared,
     setNote('');
     setSentIds([]);
     setRepostedStatus(false);
-    api<{ threads: ChatThread[] }>('/api/chats').then((d) => setThreads(d.threads)).catch(() => {});
+    api<{ threads: ChatThread[] }>('/api/chats?app=chatarsis').then((d) => setThreads(d.threads)).catch(() => {});
   }, [post]);
 
   useEffect(() => {

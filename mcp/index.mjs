@@ -115,7 +115,7 @@ server.tool(
     const events = rows.map((q) => {
       const payload = safeJson(q.payload_json, {});
       let context = {};
-      if (q.app === 'chatarsis' && q.thread_id) {
+      if ((q.app === 'chatarsis' || q.event_type === 'chat_message') && q.thread_id) {
         const recent = db
           .prepare(
             `SELECT id, sender_type, persona_id, body, media_type, media_url, created_at FROM chat_messages
@@ -129,6 +129,13 @@ server.tool(
             transcript: m.media_type === 'audio' ? String(m.body || '').replace(/^\[Suara\]\s*/i, '') : null,
           }));
         context.recent_messages = recent;
+        context.thread = db.prepare('SELECT id, app, title, kind, persona_id FROM chat_threads WHERE id = ?').get(q.thread_id);
+      } else if (q.event_type === 'repost_created' || q.event_type === 'repost_reply') {
+        const rp = db.prepare('SELECT * FROM reposts WHERE id = ?').get(q.target_id);
+        context.repost = rp;
+        if (rp) {
+          context.repost_replies = db.prepare('SELECT * FROM repost_replies WHERE repost_id = ? ORDER BY created_at ASC').all(rp.id);
+        }
       } else if (q.event_type === 'story_created' && q.target_id) {
         context.story = db.prepare('SELECT id, author_type, text, media_type, media_url, views_count, created_at FROM stories WHERE id = ?').get(q.target_id);
       } else if (q.target_id) {
@@ -152,8 +159,16 @@ server.tool(
     });
 
     const personas = db
-      .prepare('SELECT id, handle, display_name, archetype, short_label, role_summary, voice_guide, min_delay_sec, max_delay_sec FROM personas WHERE active = 1')
-      .all();
+      .prepare('SELECT id, handle, display_name, archetype, short_label, role_summary, voice_guide, chat_style, chat_style_note, min_delay_sec, max_delay_sec FROM personas WHERE active = 1')
+      .all()
+      .map((p) => ({
+        ...p,
+        cross_app_threads: {
+          chatarsis: `thread_${p.id}`,
+          miragram: `ig_thread_${p.id}`,
+          tiktoxin: `tt_thread_${p.id}`,
+        },
+      }));
 
     const payloadText = JSON.stringify(
       {
@@ -452,9 +467,10 @@ server.tool(
 // 8) dopamind_send_chat_reply
 server.tool(
   'dopamind_send_chat_reply',
-  'Kirim satu atau beberapa balon pesan (seperti ketikan WhatsApp sungguhan) di Chatarsis.',
+  'Kirim satu atau beberapa balon pesan terpisah per aplikasi (Chatarsis WA, Miragram IG DM, atau TikToxin DM!). Jika kamu mau Beno membalas komentar repost TikTok lewat DM TikTok (bukan WA), set app="tiktoxin"!',
   {
-    thread_id: z.string(),
+    thread_id: z.string().optional(),
+    app: z.enum(['chatarsis', 'miragram', 'tiktoxin']).optional(),
     persona_id: z.string(),
     bubbles: z.array(z.string().min(1)).min(1),
     reply_to_message_id: z.string().optional(),
@@ -462,18 +478,19 @@ server.tool(
     first_delay_seconds: z.number().int().min(0).max(86400).optional(),
     queue_id: z.string().optional(),
   },
-  async ({ thread_id, persona_id, bubbles, reply_to_message_id, psych_tag, first_delay_seconds, queue_id }) => {
+  async ({ thread_id, app, persona_id, bubbles, reply_to_message_id, psych_tag, first_delay_seconds, queue_id }) => {
     const db = getDb();
     touchHeartbeat(db);
     const persona = db.prepare('SELECT * FROM personas WHERE id = ?').get(persona_id);
     if (!persona) return { content: [{ type: 'text', text: JSON.stringify({ error: 'Persona tidak ditemukan' }) }] };
+    const resolvedThreadId = thread_id || (app === 'miragram' ? `ig_thread_${persona_id}` : app === 'tiktoxin' ? `tt_thread_${persona_id}` : `thread_${persona_id}`);
     const now = Date.now();
     const timingMode = getSetting(db, 'timing_mode', 'realistic');
     let runningDelay = first_delay_seconds ?? computeStaggeredDelaySeconds(persona, timingMode, 0);
     const ids = [];
 
     bubbles.forEach((bubble, idx) => {
-      if (idx > 0) runningDelay += timingMode === 'instant' ? 1 : 4 + Math.floor(Math.random() * 9);
+      if (idx > 0) runningDelay += timingMode === 'instant' ? 1 : persona.chat_style === 'bubble_spammer' ? 2 + Math.floor(Math.random() * 4) : 4 + Math.floor(Math.random() * 9);
       const deliverAt = now + runningDelay * 1000;
       const status = runningDelay <= 1 ? 'delivered' : 'scheduled';
       const id = uid('msg');
@@ -484,7 +501,7 @@ server.tool(
         ) VALUES (?, ?, 'persona', ?, ?, 'text', ?, '[]', ?, 'read', ?, ?, ?, ?)
       `).run(
         id,
-        thread_id,
+        resolvedThreadId,
         persona_id,
         bubble,
         idx === 0 ? reply_to_message_id || null : null,
@@ -495,7 +512,7 @@ server.tool(
         now
       );
       if (status === 'delivered') {
-        db.prepare(`UPDATE chat_threads SET last_message_at = ?, unread_count = unread_count + 1 WHERE id = ?`).run(now, thread_id);
+        db.prepare(`UPDATE chat_threads SET last_message_at = ?, unread_count = unread_count + 1 WHERE id = ?`).run(now, resolvedThreadId);
       }
       ids.push({ id, delay_seconds: runningDelay, status });
     });
@@ -507,12 +524,12 @@ server.tool(
       source: 'mcp_antigravity',
       tool_name: 'dopamind_send_chat_reply',
       model_label: 'antigravity-mcp',
-      input_tokens: estimateTokens({ thread_id, persona_id, bubbles }),
+      input_tokens: estimateTokens({ thread_id: resolvedThreadId, persona_id, bubbles }),
       output_tokens: estimateTokens(ids),
       is_estimated: 1,
     });
-    await notifyUi({ type: 'chat_updated', thread_id });
-    return { content: [{ type: 'text', text: JSON.stringify({ ok: true, bubbles: ids }, null, 2) }] };
+    await notifyUi({ type: 'chat_updated', thread_id: resolvedThreadId });
+    return { content: [{ type: 'text', text: JSON.stringify({ ok: true, thread_id: resolvedThreadId, bubbles: ids }, null, 2) }] };
   }
 );
 
@@ -833,6 +850,42 @@ server.tool(
     db.prepare('UPDATE chat_messages SET body = ? WHERE id = ?').run(nextBody, message_id);
     await notifyUi({ type: 'chat_updated', thread_id: m.thread_id });
     return { content: [{ type: 'text', text: JSON.stringify({ ok: true, id: message_id, body: nextBody }) }] };
+  }
+);
+
+// 17) dopamind_create_repost (quote-repost with words OR reply to someone's repost!)
+server.tool(
+  'dopamind_create_repost',
+  'Buat Quote Repost (repost dengan kata-kata) dari sebuah persona pada post/story, atau balas langsung ke repost milik pengguna/persona lain.',
+  {
+    mode: z.enum(['repost', 'reply']).default('repost'),
+    persona_id: z.string(),
+    app: z.enum(['tiktoxin', 'miragram', 'chatarsis']).optional(),
+    target_type: z.enum(['post', 'story']).optional(),
+    target_id: z.string().optional(),
+    repost_id: z.string().optional(),
+    body: z.string().min(1),
+    queue_id: z.string().optional(),
+  },
+  async ({ mode, persona_id, app = 'tiktoxin', target_type = 'post', target_id, repost_id, body, queue_id }) => {
+    const db = getDb();
+    touchHeartbeat(db);
+    const now = Date.now();
+    if (mode === 'reply' && repost_id) {
+      const id = uid('rpr');
+      db.prepare(`INSERT INTO repost_replies (id, repost_id, author_type, author_persona_id, body, created_at) VALUES (?, ?, 'persona', ?, ?, ?)`).run(id, repost_id, persona_id, body, now);
+      if (queue_id) db.prepare(`UPDATE mcp_queue SET status = 'done', completed_at = ? WHERE id = ?`).run(now, queue_id);
+      await notifyUi({ type: 'reposts_updated', repost_id });
+      return { content: [{ type: 'text', text: JSON.stringify({ ok: true, id }) }] };
+    }
+    if (!target_id) return { content: [{ type: 'text', text: JSON.stringify({ error: 'target_id wajib untuk mode repost' }) }] };
+    const id = uid('rp');
+    db.prepare(`INSERT INTO reposts (id, target_type, target_id, app, author_type, author_persona_id, note, likes_count, user_liked, created_at) VALUES (?, ?, ?, ?, 'persona', ?, ?, 0, 0, ?)`).run(id, target_type, target_id, app, persona_id, body, now);
+    if (target_type === 'post') db.prepare('UPDATE posts SET reposts_count = reposts_count + 1 WHERE id = ?').run(target_id);
+    else db.prepare('UPDATE stories SET reposts_count = reposts_count + 1 WHERE id = ?').run(target_id);
+    if (queue_id) db.prepare(`UPDATE mcp_queue SET status = 'done', completed_at = ? WHERE id = ?`).run(now, queue_id);
+    await notifyUi({ type: 'reposts_updated', repost_id: id });
+    return { content: [{ type: 'text', text: JSON.stringify({ ok: true, id }) }] };
   }
 );
 

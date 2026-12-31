@@ -22,6 +22,7 @@ interface ChatarsisAppProps {
   onSelectThread: (id: string) => void;
   onRefreshChats: () => void;
   onRefreshStories: () => void;
+  onOpenRepost?: (t: { type: 'post' | 'story'; id: string; app: 'tiktoxin' | 'miragram' | 'chatarsis'; preview: string }) => void;
   onSwitchApp: (app: AppKey) => void;
   onOpenCommand: (tab?: 'mcp' | 'telemetry' | 'personas' | 'settings') => void;
   onToggleTheme: () => void;
@@ -40,6 +41,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
   onSelectThread,
   onRefreshChats,
   onRefreshStories,
+  onOpenRepost,
   onSwitchApp,
   onOpenCommand,
   onToggleTheme,
@@ -1236,9 +1238,15 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
             onRefreshStories();
           }}
           onRepost={async (sid) => {
-            const res = await api<{ reposted: boolean }>(`/api/stories/${sid}/repost`, { method: 'POST' }).catch(() => ({ reposted: false }));
-            onRefreshStories();
-            onNotify?.(res.reposted ? 'Direpost ke Status saya.' : 'Repost status dibatalkan.');
+            const st = stories.find((x) => x.id === sid);
+            if (onOpenRepost) {
+              setSelectedStoryId(null);
+              onOpenRepost({ type: 'story', id: sid, app: 'chatarsis', preview: st?.caption || st?.text || '' });
+            } else {
+              const res = await api<{ reposted: boolean }>(`/api/stories/${sid}/repost`, { method: 'POST' }).catch(() => ({ reposted: false }));
+              onRefreshStories();
+              onNotify?.(res.reposted ? 'Direpost ke Status saya.' : 'Repost status dibatalkan.');
+            }
           }}
           onReply={async (sid, body) => {
             const res = await api<{ thread_id: string }>(`/api/stories/${sid}/reply`, {

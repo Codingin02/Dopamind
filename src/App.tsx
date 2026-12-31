@@ -19,6 +19,7 @@ import { WeeklyWrapped } from './components/WeeklyWrapped';
 import { DopamindLogo } from './components/DopamindLogo';
 import { LauncherHub } from './components/LauncherHub';
 import { OnboardingModal } from './components/OnboardingModal';
+import { RepostModal } from './components/RepostModal';
 
 export const App: React.FC = () => {
   const [activeApp, setActiveApp] = useState<AppKey>('hub');
@@ -39,6 +40,7 @@ export const App: React.FC = () => {
   const [wrappedOpen, setWrappedOpen] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [profileModalMode, setProfileModalMode] = useState<'onboarding' | 'edit'>('edit');
+  const [repostTarget, setRepostTarget] = useState<{ type: 'post' | 'story'; id: string; app: 'tiktoxin' | 'miragram' | 'chatarsis'; preview: string } | null>(null);
   const [weekendRecapReady, setWeekendRecapReady] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const soundEnabledRef = useRef(false);
@@ -78,9 +80,9 @@ export const App: React.FC = () => {
   }, []);
 
   const refreshChats = useCallback(async () => {
-    const data = await api<{ threads: ChatThread[] }>('/api/chats');
+    const data = await api<{ threads: ChatThread[] }>('/api/chats?app=all');
     setThreads(data.threads);
-    setActiveThreadId((prev) => prev || data.threads[0]?.id || null);
+    setActiveThreadId((prev) => prev || data.threads.find((t) => (t.app || 'chatarsis') === 'chatarsis')?.id || data.threads[0]?.id || null);
   }, []);
 
   const refreshStories = useCallback(async () => {
@@ -119,7 +121,7 @@ export const App: React.FC = () => {
             if (msg.thread_ids?.length) refreshChats();
           }
         } else if (
-          ['post_created', 'post_updated', 'post_deleted', 'chat_updated', 'mcp_batch_submitted', 'full_refresh', 'state_updated', 'personas_updated', 'notifications_updated', 'stories_updated'].includes(msg.type)
+          ['post_created', 'post_updated', 'post_deleted', 'chat_updated', 'mcp_batch_submitted', 'full_refresh', 'state_updated', 'personas_updated', 'notifications_updated', 'stories_updated', 'reposts_updated'].includes(msg.type)
         ) {
           refreshAll();
         }
@@ -171,7 +173,7 @@ export const App: React.FC = () => {
             state={state}
             tiktoxinPosts={tiktoxinPosts}
             miragramPosts={miragramPosts}
-            threads={threads}
+            threads={threads.filter((t) => (t.app || 'chatarsis') === 'chatarsis')}
             notifications={notifications}
             onLaunchApp={(app, threadId) => {
               if (threadId) setActiveThreadId(threadId);
@@ -189,7 +191,7 @@ export const App: React.FC = () => {
             posts={tiktoxinPosts}
             state={state}
             personas={personas}
-            threads={threads}
+            threads={threads.filter((t) => t.app === 'tiktoxin')}
             notifications={notifications}
             onRefreshPosts={() => { refreshPosts(); refreshBootstrap(); }}
             onRefreshChats={() => { refreshChats(); refreshBootstrap(); }}
@@ -197,6 +199,7 @@ export const App: React.FC = () => {
             stories={stories}
             onOpenUpload={(app) => { setUploadApp(app); setUploadOpen(true); }}
             onSharePost={(p) => setSharePost(p)}
+            onOpenRepost={(t) => setRepostTarget(t)}
             onSwitchApp={setActiveApp}
             onOpenCommand={(tab = 'mcp') => { setCommandTab(tab); setCommandOpen(true); }}
             onOpenProfileEdit={() => { setProfileModalMode('edit'); setProfileModalOpen(true); }}
@@ -206,7 +209,7 @@ export const App: React.FC = () => {
 
         {activeApp === 'chatarsis' && (
           <ChatarsisApp
-            threads={threads}
+            threads={threads.filter((t) => (t.app || 'chatarsis') === 'chatarsis')}
             stories={stories}
             personas={personas}
             state={state}
@@ -214,6 +217,7 @@ export const App: React.FC = () => {
             onSelectThread={(id) => setActiveThreadId(id)}
             onRefreshChats={() => { refreshChats(); refreshBootstrap(); }}
             onRefreshStories={refreshStories}
+            onOpenRepost={(t) => setRepostTarget(t)}
             onSwitchApp={setActiveApp}
             onOpenCommand={(tab = 'mcp') => { setCommandTab(tab); setCommandOpen(true); }}
             onToggleTheme={toggleTheme}
@@ -226,7 +230,7 @@ export const App: React.FC = () => {
             posts={miragramPosts}
             stories={stories}
             personas={personas}
-            threads={threads}
+            threads={threads.filter((t) => t.app === 'miragram')}
             notifications={notifications}
             state={state}
             onRefreshPosts={() => { refreshPosts(); refreshBootstrap(); }}
@@ -234,6 +238,7 @@ export const App: React.FC = () => {
             onRefreshChats={() => { refreshChats(); refreshBootstrap(); }}
             onOpenUpload={(app) => { setUploadApp(app); setUploadOpen(true); }}
             onSharePost={(p) => setSharePost(p)}
+            onOpenRepost={(t) => setRepostTarget(t)}
             onSwitchApp={setActiveApp}
             onOpenCommand={(tab = 'mcp') => { setCommandTab(tab); setCommandOpen(true); }}
             onOpenProfileEdit={() => { setProfileModalMode('edit'); setProfileModalOpen(true); }}
@@ -275,6 +280,18 @@ export const App: React.FC = () => {
           refreshChats();
           showToast('Dibagikan ke Chatarsis untuk refleksi.');
         }}
+      />
+
+      <RepostModal
+        open={Boolean(repostTarget)}
+        targetType={repostTarget?.type || 'post'}
+        targetId={repostTarget?.id || null}
+        targetPreview={repostTarget?.preview || ''}
+        app={repostTarget?.app || 'tiktoxin'}
+        userProfile={state.user_profile}
+        isDark={state.theme === 'dark'}
+        onClose={() => setRepostTarget(null)}
+        onChanged={() => { refreshPosts(); refreshStories(); }}
       />
 
       <CommandCenter

@@ -27,6 +27,7 @@ interface TikToxinAppProps {
   onRefreshStories: () => void;
   onOpenUpload: (app: 'tiktoxin' | 'miragram') => void;
   onSharePost: (post: Post) => void;
+  onOpenRepost?: (t: { type: 'post' | 'story'; id: string; app: 'tiktoxin' | 'miragram' | 'chatarsis'; preview: string }) => void;
   onSwitchApp: (app: AppKey) => void;
   onOpenCommand: (tab?: 'mcp' | 'telemetry' | 'personas' | 'settings') => void;
   onOpenProfileEdit: () => void;
@@ -71,6 +72,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
   onRefreshStories,
   onOpenUpload,
   onSharePost,
+  onOpenRepost,
   onSwitchApp,
   onOpenCommand,
   onOpenProfileEdit,
@@ -841,9 +843,13 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                   </button>
 
                   <button
-                    onClick={() => interact(currentPost, 'repost')}
+                    onClick={() =>
+                      onOpenRepost
+                        ? onOpenRepost({ type: 'post', id: currentPost.id, app: 'tiktoxin', preview: currentPost.title || currentPost.caption })
+                        : interact(currentPost, 'repost')
+                    }
                     className="group flex flex-col items-center gap-0.5 text-white drop-shadow-md"
-                    title={currentPost.user_reposted ? 'Batal Repost' : 'Repost'}
+                    title="Repost dengan kata-kata & lihat repostan orang"
                   >
                     <Repeat2
                       className={`h-[26px] w-[26px] transition group-hover:scale-110 ${
@@ -1642,8 +1648,14 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
             onRefreshStories();
           }}
           onRepost={async (sid) => {
-            await api(`/api/stories/${sid}/repost`, { method: 'POST' }).catch(() => {});
-            onRefreshStories();
+            const st = stories.find((x) => x.id === sid);
+            if (onOpenRepost) {
+              setActiveStoryId(null);
+              onOpenRepost({ type: 'story', id: sid, app: 'tiktoxin', preview: st?.caption || st?.text || '' });
+            } else {
+              await api(`/api/stories/${sid}/repost`, { method: 'POST' }).catch(() => {});
+              onRefreshStories();
+            }
           }}
           onReply={async (sid, body) => {
             const res = await api<{ thread_id: string }>(`/api/stories/${sid}/reply`, {

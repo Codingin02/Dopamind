@@ -4,7 +4,7 @@ import multer from 'multer';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getDb, getSetting, setSetting, seedSampleWorld, seedAutonomousDebates, seedMultiDomainWorld, upgradeSeedStoriesAndMusic, seedAuthenticSocialPosts, syncDownloadedLibraryToDb, DATA_DIR, UPLOADS_DIR, PROJECT_ROOT, uid } from './db.mjs';
+import { getDb, getSetting, setSetting, seedSampleWorld, seedAutonomousDebates, seedMultiDomainWorld, upgradeSeedStoriesAndMusic, seedAuthenticSocialPosts, seedPerAppThreadsAndReposts, syncDownloadedLibraryToDb, DATA_DIR, UPLOADS_DIR, PROJECT_ROOT, uid } from './db.mjs';
 import { analyzePsychology, computeStaggeredDelaySeconds, computeUserEvaluation, domainLabel, patternLabel } from './psych.mjs';
 import { isBridgeEnabled, runOptionalBridge, testBridgeConnection, transcribeViaBridge } from './llm_bridge.mjs';
 import { DEFAULT_PERSONAS, DEFAULT_USER_PROFILE } from './personas.mjs';
@@ -219,6 +219,169 @@ app.post('/api/library/sync', (_req, res) => {
   const synced = syncDownloadedLibraryToDb(db);
   broadcast({ type: 'full_refresh' });
   res.json({ ok: true, synced });
+});
+
+app.post('/api/library/import-local', (_req, res) => {
+  const db = getDb();
+  const manifestPath = path.join(LIBRARY_ROOT, 'manifest.json');
+  let manifest = { updated_at: new Date().toISOString(), items: [], audio_tracks: [] };
+  if (fs.existsSync(manifestPath)) {
+    try { manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')); } catch {}
+  }
+  const known = new Set((manifest.items || []).map((i) => `${i.app}/${i.filename}`));
+  let added = 0;
+  for (const appKey of ['tiktoxin', 'miragram', 'chatarsis']) {
+    const dir = path.join(LIBRARY_ROOT, appKey);
+    if (!fs.existsSync(dir)) continue;
+    for (const f of fs.readdirSync(dir)) {
+      if (f.startsWith('_raw_') || f.endsWith('.part')) continue;
+      const ext = path.extname(f).toLowerCase();
+      if (!['.mp4', '.webm', '.mov', '.jpg', '.jpeg', '.png', '.webp'].includes(ext)) continue;
+      if (known.has(`${appKey}/${f}`)) continue;
+      const full = path.join(dir, f);
+      const isImg = ['.jpg', '.jpeg', '.png', '.webp'].includes(ext);
+      manifest.items.push({
+        id: `local_${appKey.slice(0, 2)}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        app: appKey,
+        source_id: f,
+        bucket: 'local',
+        domain: 'daily_life',
+        persona_id: 'realist',
+        filename: f,
+        media_type: isImg ? 'image' : 'video',
+        url: `/library/${appKey}/${f}`,
+        title: path.basename(f, ext).replace(/[-_]+/g, ' ').slice(0, 60),
+        caption: path.basename(f, ext).replace(/[-_]+/g, ' '),
+        hashtags: ['lokal'],
+        music_title: isImg ? '' : 'Suara asli',
+        music_url: null,
+        aspect_ratio: 'auto',
+        bytes: fs.statSync(full).size,
+      });
+      known.add(`${appKey}/${f}`);
+      added++;
+    }
+  }
+  fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+  const synced = syncDownloadedLibraryToDb(db);
+  broadcast({ type: 'full_refresh' });
+  res.json({ ok: true, added, synced });
+});
+
+// Quote Reposts (repost with note/words + replies on anyone's repost!)
+function enrichRepost(db, row, pMap) {
+  const replies = db
+    .prepare('SELECT * FROM repost_replies WHERE repost_id = ? ORDER BY created_at ASC')
+    .all(row.id)
+    .map((rr) => ({ ...rr, persona: rr.author_persona_id ? pMap[rr.author_persona_id] || null : null }));
+  const target =
+    row.target_type === 'post'
+      ? db.prepare('SELECT id, app, title, caption, media_type, media_urls_json FROM posts WHERE id = ?').get(row.target_id)
+      : db.prepare('SELECT id, media_type, media_url, text, caption FROM stories WHERE id = ?').get(row.target_id);
+  return {
+    ...row,
+    persona: row.author_persona_id ? pMap[row.author_persona_id] || null : null,
+    replies,
+    target: target || null,
+  };
+}
+
+app.get('/api/reposts', (req, res) => {
+  const db = getDb();
+  const pMap = getPersonaMap(db);
+  let sql = 'SELECT * FROM reposts WHERE 1=1';
+  const params = [];
+  if (req.query.target_type) { sql += ' AND target_type = ?'; params.push(req.query.target_type); }
+  if (req.query.target_id) { sql += ' AND target_id = ?'; params.push(req.query.target_id); }
+  if (req.query.app && req.query.app !== 'all') { sql += ' AND app = ?'; params.push(req.query.app); }
+  sql += ' ORDER BY created_at DESC LIMIT 80';
+  const rows = db.prepare(sql).all(...params).map((r) => enrichRepost(db, r, pMap));
+  res.json({ reposts: rows });
+});
+
+app.post('/api/reposts', (req, res) => {
+  const db = getDb();
+  const targetType = req.body?.target_type === 'story' ? 'story' : 'post';
+  const targetId = String(req.body?.target_id || '').trim();
+  const note = String(req.body?.note || '').trim();
+  const appKey = ['tiktoxin', 'miragram', 'chatarsis'].includes(req.body?.app) ? req.body.app : 'tiktoxin';
+  if (!targetId) return res.status(400).json({ error: 'Target repost wajib diisi.' });
+  const now = Date.now();
+  const id = uid('rp');
+  db.prepare(`
+    INSERT INTO reposts (id, target_type, target_id, app, author_type, author_persona_id, note, likes_count, user_liked, created_at)
+    VALUES (?, ?, ?, ?, 'user', NULL, ?, 0, 0, ?)
+  `).run(id, targetType, targetId, appKey, note, now);
+
+  if (targetType === 'post') {
+    db.prepare('UPDATE posts SET reposts_count = reposts_count + 1, user_reposted = 1 WHERE id = ?').run(targetId);
+  } else {
+    db.prepare('UPDATE stories SET reposts_count = reposts_count + 1, user_reposted = 1 WHERE id = ?').run(targetId);
+  }
+
+  db.prepare(`
+    INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at)
+    VALUES (?, 'repost_created', ?, ?, NULL, ?, 'pending', ?)
+  `).run(
+    uid('mcpq'),
+    appKey,
+    id,
+    JSON.stringify({ repost_id: id, target_type: targetType, target_id: targetId, app: appKey, note }),
+    now
+  );
+
+  broadcast({ type: targetType === 'post' ? 'post_updated' : 'stories_updated', target_id: targetId });
+  const pMap = getPersonaMap(db);
+  res.status(201).json({ ok: true, repost: enrichRepost(db, db.prepare('SELECT * FROM reposts WHERE id = ?').get(id), pMap) });
+});
+
+app.post('/api/reposts/:id/reply', (req, res) => {
+  const db = getDb();
+  const rp = db.prepare('SELECT * FROM reposts WHERE id = ?').get(req.params.id);
+  if (!rp) return res.status(404).json({ error: 'Repost tidak ditemukan' });
+  const body = String(req.body?.body || '').trim();
+  if (!body) return res.status(400).json({ error: 'Balasan kosong' });
+  const now = Date.now();
+  const rid = uid('rpr');
+  db.prepare(`
+    INSERT INTO repost_replies (id, repost_id, author_type, author_persona_id, body, created_at)
+    VALUES (?, ?, 'user', NULL, ?, ?)
+  `).run(rid, rp.id, body, now);
+
+  db.prepare(`
+    INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at)
+    VALUES (?, 'repost_reply', ?, ?, NULL, ?, 'pending', ?)
+  `).run(
+    uid('mcpq'),
+    rp.app,
+    rp.id,
+    JSON.stringify({
+      repost_id: rp.id,
+      repost_author_persona_id: rp.author_persona_id,
+      repost_note: rp.note,
+      target_type: rp.target_type,
+      target_id: rp.target_id,
+      app: rp.app,
+      reply_id: rid,
+      user_reply: body,
+    }),
+    now
+  );
+
+  broadcast({ type: 'reposts_updated', repost_id: rp.id });
+  const pMap = getPersonaMap(db);
+  res.status(201).json({ ok: true, repost: enrichRepost(db, rp, pMap) });
+});
+
+app.post('/api/reposts/:id/like', (req, res) => {
+  const db = getDb();
+  const rp = db.prepare('SELECT * FROM reposts WHERE id = ?').get(req.params.id);
+  if (!rp) return res.status(404).json({ error: 'Repost tidak ditemukan' });
+  const next = rp.user_liked ? 0 : 1;
+  const count = Math.max(0, (rp.likes_count || 0) + (next ? 1 : -1));
+  db.prepare('UPDATE reposts SET user_liked = ?, likes_count = ? WHERE id = ?').run(next, count, rp.id);
+  broadcast({ type: 'reposts_updated', repost_id: rp.id });
+  res.json({ ok: true, user_liked: next, likes_count: count });
 });
 
 // Helper serializers
@@ -645,6 +808,12 @@ app.post('/api/posts/:id/interact', (req, res) => {
     const next = post.user_reposted ? 0 : 1;
     const count = Math.max(0, post.reposts_count + (next ? 1 : -1));
     db.prepare('UPDATE posts SET user_reposted = ?, reposts_count = ? WHERE id = ?').run(next, count, post.id);
+    if (next === 1 && req.body?.note) {
+      db.prepare(`
+        INSERT INTO reposts (id, target_type, target_id, app, author_type, author_persona_id, note, likes_count, user_liked, created_at)
+        VALUES (?, 'post', ?, ?, 'user', NULL, ?, 0, 0, ?)
+      `).run(uid('rp'), post.id, post.app, String(req.body.note).trim(), Date.now());
+    }
   } else if (action === 'share') {
     db.prepare('UPDATE posts SET shares_count = shares_count + 1 WHERE id = ?').run(post.id);
     // Optional bridge directly to a Chatarsis thread
@@ -956,12 +1125,20 @@ app.post('/api/stories/:id/reply', (req, res) => {
 });
 
 // Chatarsis (WhatsApp)
-app.get('/api/chats', (_req, res) => {
+app.get('/api/chats', (req, res) => {
   const db = getDb();
   const pMap = getPersonaMap(db);
+  const appFilter = req.query.app;
+  let sql = 'SELECT * FROM chat_threads';
+  const params = [];
+  if (appFilter && ['chatarsis', 'miragram', 'tiktoxin'].includes(appFilter)) {
+    sql += ' WHERE app = ?';
+    params.push(appFilter);
+  }
+  sql += ' ORDER BY pinned DESC, last_message_at DESC';
   const threads = db
-    .prepare('SELECT * FROM chat_threads ORDER BY pinned DESC, last_message_at DESC')
-    .all()
+    .prepare(sql)
+    .all(...params)
     .map((t) => {
       const last = db
         .prepare(
@@ -1134,8 +1311,8 @@ app.post('/api/chats/:threadId/messages', async (req, res) => {
 
   db.prepare(`
     INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at)
-    VALUES (?, 'chat_message', 'chatarsis', ?, ?, ?, 'pending', ?)
-  `).run(queueId, msgId, thread.id, JSON.stringify(payload), now);
+    VALUES (?, 'chat_message', ?, ?, ?, ?, 'pending', ?)
+  `).run(queueId, thread.app || 'chatarsis', msgId, thread.id, JSON.stringify({ ...payload, app: thread.app || 'chatarsis' }), now);
 
   // Subtle read-receipt progression: delivered at ~1.5s; read only when typing/reply queued or bridge active
   setTimeout(() => {
@@ -1382,6 +1559,7 @@ app.post('/api/reset-seed', (_req, res) => {
   seedMultiDomainWorld(db);
   upgradeSeedStoriesAndMusic(db);
   seedAuthenticSocialPosts(db);
+  seedPerAppThreadsAndReposts(db);
   syncDownloadedLibraryToDb(db);
   broadcast({ type: 'full_refresh' });
   res.json({ ok: true });

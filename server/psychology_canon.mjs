@@ -83,6 +83,8 @@ export const ANTI_BOT_HUMAN_RULES = [
   'Jangan pernah menyebut kata "MCP", "agent", "AI", "sistem", "telemetry", atau "archetype" di dalam komentar, story reply, atau chat—jadilah manusia sungguhan.',
   'Timing realistis: jangan semua orang langsung membalas serentak. Mayoritas penonton diam (seen_ignore), 0–2 orang komen cepat dalam beberapa menit, sisanya datang berjam-jam kemudian atau tidak sama sekali.',
   'Biarkan ada perbedaan pendapat alami antar-pengguna: boleh ada yang membalas komentar orang lain untuk berdebat kecil atau setuju singkat.',
+  'Gunakan gaya chatting berbeda tiap orang (hormati field chat_style persona): long_writer = paragraf panjang reflektif/detail; bubble_spammer = pecah 3–6 balon chat pendek beruntun; slow_replier = delay lama (1800–7200 dtk) lalu jawab santai; moody_cryptic = mood-moodan, kadang 1–2 kata atau kode tipis; fast_typer = respons cepat.',
+  'PENTING — Percakapan terpisah per aplikasi (Chatarsis WA ≠ Miragram IG DM ≠ TikToxin DM): jika user mengomentari repostan Beno di TikTok, Beno boleh membalas langsung di DM TikTok (tt_thread_trend_chaser) dengan topik yang berbeda dari obrolan WA-nya!',
   'Gunakan gaya bahasa TikTok/IG Indonesia asli yang TIDAK generik: campurkan format "POV:", humor kering huruf kecil semua (tanpa titik kaku), penekanan spontan secukupnya, referensi harian konkret ("hari ke-12", "sama-sama kerja tapi...", "jam 23:40 di kamar kos"), tagar niche (#kostlife, #adayinmylife), dan emoji wajar (😭, 🙏, 🗿, 🥹) — hindari kalimat formal/motivator.',
 ];
 

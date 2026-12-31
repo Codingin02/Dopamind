@@ -26,6 +26,7 @@ interface MiragramAppProps {
   onRefreshChats: () => void;
   onOpenUpload: (app: 'tiktoxin' | 'miragram') => void;
   onSharePost: (post: Post) => void;
+  onOpenRepost?: (t: { type: 'post' | 'story'; id: string; app: 'tiktoxin' | 'miragram' | 'chatarsis'; preview: string }) => void;
   onSwitchApp: (app: AppKey) => void;
   onOpenCommand: (tab?: 'mcp' | 'telemetry' | 'personas' | 'settings') => void;
   onOpenProfileEdit: () => void;
@@ -50,6 +51,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
   onRefreshChats,
   onOpenUpload,
   onSharePost,
+  onOpenRepost,
   onSwitchApp,
   onOpenCommand,
   onOpenProfileEdit,
@@ -744,7 +746,15 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                           <MessageCircle className="h-[24px] w-[24px]" strokeWidth={1.8} />
                           {post.comments_count > 0 && <span className="text-[13.5px] font-semibold tabular-nums">{formatCount(post.comments_count)}</span>}
                         </button>
-                        <button onClick={() => interact(post, 'repost')} className="inline-flex items-center gap-1.5 transition hover:opacity-75" title={post.user_reposted ? 'Batal Repost' : 'Repost'}>
+                        <button
+                          onClick={() =>
+                            onOpenRepost
+                              ? onOpenRepost({ type: 'post', id: post.id, app: 'miragram', preview: post.title || post.caption })
+                              : interact(post, 'repost')
+                          }
+                          className="inline-flex items-center gap-1.5 transition hover:opacity-75"
+                          title="Repost dengan kata-kata & lihat repostan orang"
+                        >
                           <Repeat2 className={`h-[24px] w-[24px] ${post.user_reposted ? 'text-[#21c063]' : ''}`} strokeWidth={1.9} />
                           {post.reposts_count > 0 && <span className={`text-[13.5px] font-semibold tabular-nums ${post.user_reposted ? 'text-[#21c063]' : ''}`}>{formatCount(post.reposts_count)}</span>}
                         </button>
@@ -1494,7 +1504,14 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                       <Heart className={`h-[24px] w-[24px] ${detailPost.user_liked ? 'fill-[#ff3040] text-[#ff3040]' : ''}`} strokeWidth={1.8} />
                     </button>
                     <MessageCircle className="h-[24px] w-[24px]" strokeWidth={1.8} />
-                    <button onClick={() => interact(detailPost, 'repost')} title="Repost">
+                    <button
+                      onClick={() =>
+                        onOpenRepost
+                          ? onOpenRepost({ type: 'post', id: detailPost.id, app: 'miragram', preview: detailPost.title || detailPost.caption })
+                          : interact(detailPost, 'repost')
+                      }
+                      title="Repost dengan kata-kata & balas repost"
+                    >
                       <Repeat2 className={`h-[24px] w-[24px] ${detailPost.user_reposted ? 'text-[#21c063]' : ''}`} strokeWidth={1.9} />
                     </button>
                     <button onClick={() => onSharePost(detailPost)} title="Share / Repost ke Status WA">
@@ -1560,8 +1577,14 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
             onRefreshStories();
           }}
           onRepost={async (sid) => {
-            await api(`/api/stories/${sid}/repost`, { method: 'POST' }).catch(() => {});
-            onRefreshStories();
+            const st = stories.find((x) => x.id === sid);
+            if (onOpenRepost) {
+              setActiveStoryId(null);
+              onOpenRepost({ type: 'story', id: sid, app: 'miragram', preview: st?.caption || st?.text || '' });
+            } else {
+              await api(`/api/stories/${sid}/repost`, { method: 'POST' }).catch(() => {});
+              onRefreshStories();
+            }
           }}
           onReply={async (sid, body) => {
             const res = await api<{ thread_id: string }>(`/api/stories/${sid}/reply`, {
@@ -1605,7 +1628,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                   <button
                     onClick={() => {
                       setShowAllPeople(false);
-                      setDmThreadId(`thread_${p.id}`);
+                      setDmThreadId(`ig_thread_${p.id}`);
                       setSection('messages');
                     }}
                     className="shrink-0 text-[12px] font-semibold"

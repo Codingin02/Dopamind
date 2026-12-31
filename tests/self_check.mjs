@@ -72,7 +72,13 @@ const db = getDb();
 const storyCols = db.prepare('PRAGMA table_info(stories)').all().map((c) => c.name);
 assert.ok(storyCols.includes('likes_count') && storyCols.includes('user_liked') && storyCols.includes('reposts_count') && storyCols.includes('repost_of_id'), 'Stories missing like/repost columns');
 const threadCols = db.prepare('PRAGMA table_info(chat_threads)').all().map((c) => c.name);
-assert.ok(threadCols.includes('archived'), 'chat_threads missing archived column');
+assert.ok(threadCols.includes('archived') && threadCols.includes('app'), 'chat_threads missing archived/app columns');
+assert.ok(db.prepare(`SELECT 1 FROM chat_threads WHERE id = 'tt_thread_trend_chaser' AND app = 'tiktoxin'`).get(), 'Missing separate TikToxin DM thread for Beno');
+assert.ok(db.prepare(`SELECT 1 FROM chat_threads WHERE id = 'ig_thread_trend_chaser' AND app = 'miragram'`).get(), 'Missing separate Miragram DM thread for Beno');
+assert.ok(db.prepare(`SELECT 1 FROM reposts WHERE id = 'rp_seed_beno_tt'`).get(), 'Missing seeded quote repost');
+assert.ok(db.prepare(`SELECT 1 FROM repost_replies WHERE repost_id = 'rp_seed_beno_tt'`).get(), 'Missing seeded repost reply');
+const personaStyles = new Set(db.prepare('SELECT chat_style FROM personas').all().map((p) => p.chat_style));
+assert.ok(personaStyles.has('bubble_spammer') && personaStyles.has('long_writer') && personaStyles.has('slow_replier') && personaStyles.has('moody_cryptic'), 'Missing diverse chat_style values');
 const personas = db.prepare('SELECT * FROM personas').all();
 assert.ok(personas.length >= 28, `Expected >=28 human personas, got ${personas.length}`);
 assert.ok(db.prepare(`SELECT 1 FROM posts WHERE id = 'seed_tt_lazy'`).get(), 'Missing lazy persona debate post');
@@ -127,6 +133,7 @@ assert.ok(personasJson.personas.length >= 25, 'MCP list_personas failed');
 
 assert.ok(tools.tools.some((t) => t.name === 'dopamind_create_agent_dialogue'), 'Missing autonomous dialogue tool');
 assert.ok(tools.tools.some((t) => t.name === 'dopamind_update_transcript'), 'Missing voice transcript MCP tool');
+assert.ok(tools.tools.some((t) => t.name === 'dopamind_create_repost'), 'Missing quote repost MCP tool');
 
 // Verify voice guide resource & transcript update tool round-trip
 const voiceGuideRes = await client.readResource({ uri: 'dopamind://guide/voice' });

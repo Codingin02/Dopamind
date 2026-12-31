@@ -20,6 +20,33 @@ export interface Persona {
   reaction_bias: string;
   active: number;
   verified: number;
+  chat_style?: string;
+  chat_style_note?: string;
+}
+
+export interface RepostReply {
+  id: string;
+  repost_id: string;
+  author_type: 'user' | 'persona';
+  author_persona_id: string | null;
+  persona: Persona | null;
+  body: string;
+  created_at: number;
+}
+
+export interface RepostItem {
+  id: string;
+  target_type: 'post' | 'story';
+  target_id: string;
+  app: 'tiktoxin' | 'miragram' | 'chatarsis';
+  author_type: 'user' | 'persona';
+  author_persona_id: string | null;
+  persona: Persona | null;
+  note: string;
+  likes_count: number;
+  user_liked: number;
+  replies: RepostReply[];
+  created_at: number;
 }
 
 export interface UserProfile {
@@ -145,6 +172,7 @@ export interface Story {
 
 export interface ChatThread {
   id: string;
+  app?: 'chatarsis' | 'miragram' | 'tiktoxin';
   kind: 'direct' | 'group';
   title: string;
   description: string;

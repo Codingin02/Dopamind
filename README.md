@@ -44,8 +44,12 @@ Klik ganda **[Setup.bat](Setup.bat)** untuk memasang dependensi wajib (Node.js +
 Setelah itu, klik ganda **[Dopamind.bat](Dopamind.bat)** kapan saja — berjalan ringan sebagai aplikasi web lokal di jendela Edge/Chrome `--app` (tanpa bloat `.exe` / Electron ganda).
 
 Fitur tambahan:
-- **Pustaka Video & Musik Lokal (opsional, maks 3 GB/aplikasi / 9 GB total)** lewat `node scripts/download_media_library.mjs` — mengunduh video 720p bebas royalti (Mixkit Free License) untuk topik **Teknik Elektro**, **Renang**, **Olahraga**, **Psikologi**, **Kuliah/Fokus**, dan **Keseharian**, lengkap dengan musik MP3 yang di-mux ke dalam video. Disimpan lokal di `data/library/` (dikecualikan dari Git).
-- **Repost lintas 3 aplikasi** (TikToxin, Miragram, dan Chatarsis Forward/Repost ke Status) + **Like & Repost di Status WhatsApp**.
+- **Pustaka Video & Musik Lokal (opsional, maks 3 GB/aplikasi / 9 GB total)**:
+  - Klip HD 720p + musik bebas royalti (Mixkit Free License): `node scripts/download_media_library.mjs`
+  - Video kuliah **15–70 menit** nyata (MIT OCW `CC BY-NC-SA` Teknik Elektro, Listrik & Magnetisme, Psikologi, Kognitif via Archive.org, resumable `.part`): `node scripts/download_longform_library.mjs --gb-per-app 2.9`
+  - Tombol **Impor File Lokal** di **LauncherHub → Koleksi** untuk mengimpor file video/foto pribadi di `data/library/<app>/`. Semua disimpan lokal (dikecualikan dari Git).
+- **Quote Repost & Balasan Repost** di TikToxin, Miragram, dan Chatarsis Status (tulis kata-kata saat repost + balas/sukai repostan orang).
+- **Percakapan Terpisah per Aplikasi & Gaya Chat Manusia**: Chatarsis WA (`thread_*`), Miragram IG DM (`ig_thread_*`), dan TikToxin DM (`tt_thread_*`) memiliki histori independen, dilengkapi `chat_style` beragam (`long_writer`, `bubble_spammer`, `slow_replier`, `moody_cryptic`, `fast_typer`) dan tool MCP `dopamind_create_repost`.
 - **28 akun manusia Indonesia bervariasi** (termasuk yang bijak, FOMO, malas, malas-tapi-jago, hustler, people pleaser, overthinker, senior, pemula, flexer halus) lintas **15+ topik hidup** lengkap dengan debat antar-warga & tool MCP `dopamind_create_agent_dialogue`.
 - **Launcher Hub ala Google Play Games PC** + logo seragam + animasi smooth (Light & Dark Mode) + setup awal **tanpa login** (tanpa email/password).
 - **Voice Note & transkrip otomatis (`id-ID`)** di Chatarsis, Miragram DM, dan TikToxin Messages — terbaca oleh Antigravity MCP (`dopamind_update_transcript`, `dopamind://guide/voice`) maupun OmniRoute Whisper (`/audio/transcriptions`).
