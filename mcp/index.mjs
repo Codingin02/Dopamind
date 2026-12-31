@@ -198,7 +198,7 @@ server.tool(
 // 2) dopamind_get_feed
 server.tool(
   'dopamind_get_feed',
-  'Baca feed TikToxin atau Miragram beserta komentar dan sinyal psikologisnya.',
+  'Baca feed TikToxin atau Miragram beserta media_urls (termasuk link embed TikTok/IG asli), komentar, views (>230), likes, dan sinyal psikologisnya.',
   {
     app: z.enum(['tiktoxin', 'miragram', 'all']).optional(),
     limit: z.number().int().min(1).max(50).optional(),
@@ -211,12 +211,20 @@ server.tool(
         ? db.prepare('SELECT * FROM posts ORDER BY created_at DESC LIMIT ?').all(limit)
         : db.prepare('SELECT * FROM posts WHERE app = ? ORDER BY created_at DESC LIMIT ?').all(app, limit);
 
-    const items = rows.map((p) => ({
-      ...p,
-      domain_label: domainLabel(p.domain),
-      psych_patterns: safeJson(p.psych_patterns_json, []),
-      comments_count: db.prepare(`SELECT COUNT(*) as c FROM comments WHERE post_id = ? AND status = 'delivered'`).get(p.id).c,
-    }));
+    const items = rows.map((p) => {
+      const mediaUrls = safeJson(p.media_urls_json, []);
+      const firstUrl = mediaUrls[0] || '';
+      const isEmbed = /^https?:\/\/(www\.|m\.)?(tiktok\.com|instagram\.com)\//i.test(firstUrl);
+      return {
+        ...p,
+        media_urls: mediaUrls,
+        is_embed: isEmbed,
+        embed_provider: /tiktok\.com/i.test(firstUrl) ? 'tiktok' : /instagram\.com/i.test(firstUrl) ? 'instagram' : null,
+        domain_label: domainLabel(p.domain),
+        psych_patterns: safeJson(p.psych_patterns_json, []),
+        comments_count: db.prepare(`SELECT COUNT(*) as c FROM comments WHERE post_id = ? AND status = 'delivered'`).get(p.id).c,
+      };
+    });
     return { content: [{ type: 'text', text: JSON.stringify({ posts: items }, null, 2) }] };
   }
 );
@@ -464,6 +472,17 @@ server.tool(
   }
 );
 
+function ensureDirectThread(db, persona, appKey = 'chatarsis') {
+  const threadId = appKey === 'miragram' ? `ig_thread_${persona.id}` : appKey === 'tiktoxin' ? `tt_thread_${persona.id}` : `thread_${persona.id}`;
+  db.prepare(`
+    INSERT OR IGNORE INTO chat_threads (
+      id, app, kind, title, description, persona_id, member_ids_json, avatar_gradient, initials,
+      pinned, archived, unread_count, last_message_at, created_at
+    ) VALUES (?, ?, 'direct', ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?)
+  `).run(threadId, appKey, persona.display_name, persona.bio || '', persona.id, JSON.stringify([persona.id]), persona.avatar_gradient, persona.initials, Date.now(), Date.now());
+  return threadId;
+}
+
 // 8) dopamind_send_chat_reply
 server.tool(
   'dopamind_send_chat_reply',
@@ -483,7 +502,7 @@ server.tool(
     touchHeartbeat(db);
     const persona = db.prepare('SELECT * FROM personas WHERE id = ?').get(persona_id);
     if (!persona) return { content: [{ type: 'text', text: JSON.stringify({ error: 'Persona tidak ditemukan' }) }] };
-    const resolvedThreadId = thread_id || (app === 'miragram' ? `ig_thread_${persona_id}` : app === 'tiktoxin' ? `tt_thread_${persona_id}` : `thread_${persona_id}`);
+    const resolvedThreadId = thread_id || ensureDirectThread(db, persona, app || 'chatarsis');
     const now = Date.now();
     const timingMode = getSetting(db, 'timing_mode', 'realistic');
     let runningDelay = first_delay_seconds ?? computeStaggeredDelaySeconds(persona, timingMode, 0);
@@ -640,7 +659,7 @@ server.tool(
 // 12) dopamind_create_feed_item
 server.tool(
   'dopamind_create_feed_item',
-  'Buat postingan refleksi proaktif dari agen di TikToxin atau Miragram untuk menyentuh kesadaran pengguna.',
+  'Buat postingan refleksi proaktif (teks, lokal, atau link embed resmi TikTok/IG!) dari agen di TikToxin atau Miragram dengan views > 230 dan likes natural.',
   {
     app: z.enum(['tiktoxin', 'miragram']),
     persona_id: z.string(),
@@ -648,22 +667,29 @@ server.tool(
     caption: z.string(),
     domain: z.string().optional(),
     hashtags: z.array(z.string()).optional(),
+    media_urls: z.array(z.string()).optional(),
+    views_count: z.number().int().min(231).optional(),
+    likes_count: z.number().int().min(0).optional(),
   },
-  async ({ app, persona_id, title, caption, domain = 'daily_life', hashtags = [] }) => {
+  async ({ app, persona_id, title, caption, domain = 'daily_life', hashtags = [], media_urls = [], views_count, likes_count }) => {
     const db = getDb();
     touchHeartbeat(db);
     const id = uid(app === 'tiktoxin' ? 'tt' : 'ig');
     const now = Date.now();
+    const isEmbed = media_urls.length > 0 && /^https?:\/\/(www\.|m\.)?(tiktok\.com|instagram\.com)\//i.test(media_urls[0]);
+    const mtype = isEmbed ? 'video' : media_urls.length > 0 ? (/\.(mp4|webm|mov)$/i.test(media_urls[0]) ? 'video' : 'image') : 'text';
+    const views = views_count ?? (app === 'tiktoxin' ? 420 + Math.floor(Math.random() * 6800) : 280 + Math.floor(Math.random() * 2900));
+    const likes = likes_count ?? Math.max(25, Math.floor(views * (0.08 + Math.random() * 0.14)));
     db.prepare(`
       INSERT INTO posts (
         id, app, author_type, author_persona_id, media_type, media_urls_json, bg_gradient,
         title, caption, hashtags_json, music_title, domain, psych_patterns_json, ego_heat,
         likes_count, user_liked, saved, reposts_count, user_reposted, shares_count,
         views_count, target_views, mcp_status, is_seed, created_at
-      ) VALUES (?, ?, 'persona', ?, 'text', '[]', 'from-slate-950 via-zinc-950 to-black', ?, ?, ?, 'Catatan cermin — hening', ?, '["genuine_reflection"]', 20, 0, 0, 0, 0, 0, 0, 1, 60, 'seeded', 0, ?)
-    `).run(id, app, persona_id, title, caption, JSON.stringify(hashtags), domain, now);
+      ) VALUES (?, ?, 'persona', ?, ?, ?, 'from-slate-950 via-zinc-950 to-black', ?, ?, ?, 'Suara asli', ?, '["genuine_reflection"]', 24, ?, 0, 0, ?, 0, ?, ?, ?, 'seeded', 0, ?)
+    `).run(id, app, persona_id, mtype, JSON.stringify(media_urls), title, caption, JSON.stringify(hashtags), domain, likes, Math.floor(likes * 0.12), Math.floor(likes * 0.08), views, views + 180, now);
     await notifyUi({ type: 'post_created', app });
-    return { content: [{ type: 'text', text: JSON.stringify({ ok: true, id }) }] };
+    return { content: [{ type: 'text', text: JSON.stringify({ ok: true, id, media_type: mtype, views_count: views, likes_count: likes }) }] };
   }
 );
 
@@ -699,7 +725,7 @@ server.tool(
     if (!story) return { content: [{ type: 'text', text: JSON.stringify({ error: 'Story tidak ditemukan' }) }] };
     const persona = db.prepare('SELECT * FROM personas WHERE id = ?').get(persona_id);
     if (!persona) return { content: [{ type: 'text', text: JSON.stringify({ error: 'Persona tidak ditemukan' }) }] };
-    const threadId = `thread_${persona_id}`;
+    const threadId = ensureDirectThread(db, persona, 'chatarsis');
     const now = Date.now();
     const timingMode = getSetting(db, 'timing_mode', 'realistic');
     const delaySec = delay_seconds ?? computeStaggeredDelaySeconds(persona, timingMode, 0);

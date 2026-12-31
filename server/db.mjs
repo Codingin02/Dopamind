@@ -21,6 +21,8 @@ export function getDb() {
   _db.exec('PRAGMA journal_mode = WAL;');
   _db.exec('PRAGMA foreign_keys = ON;');
   _db.exec('PRAGMA busy_timeout = 5000;');
+  _db.exec('PRAGMA synchronous = NORMAL;');
+  _db.exec('PRAGMA cache_size = -64000;');
   initSchema(_db);
   seedIfEmpty(_db);
   return _db;
@@ -148,6 +150,8 @@ function initSchema(db) {
       avatar_gradient TEXT NOT NULL DEFAULT 'from-emerald-700 to-teal-950',
       initials TEXT NOT NULL DEFAULT 'CH',
       pinned INTEGER NOT NULL DEFAULT 0,
+      archived INTEGER NOT NULL DEFAULT 0,
+      app TEXT NOT NULL DEFAULT 'chatarsis',
       unread_count INTEGER NOT NULL DEFAULT 0,
       last_message_at INTEGER NOT NULL,
       created_at INTEGER NOT NULL,
@@ -259,6 +263,8 @@ function initSchema(db) {
     CREATE INDEX IF NOT EXISTS idx_chat_messages_thread ON chat_messages(thread_id, status, deliver_at);
     CREATE INDEX IF NOT EXISTS idx_mcp_queue_status ON mcp_queue(status, created_at);
     CREATE INDEX IF NOT EXISTS idx_token_usage_created ON token_usage(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_reposts_target ON reposts(target_type, target_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_repost_replies_repost ON repost_replies(repost_id, created_at ASC);
   `);
 }
 
@@ -425,6 +431,7 @@ function seedIfEmpty(db) {
   const threadCols = db.prepare(`PRAGMA table_info(chat_threads)`).all().map((c) => c.name);
   if (!threadCols.includes('archived')) db.exec(`ALTER TABLE chat_threads ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;`);
   if (!threadCols.includes('app')) db.exec(`ALTER TABLE chat_threads ADD COLUMN app TEXT NOT NULL DEFAULT 'chatarsis';`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_chat_threads_app ON chat_threads(app, pinned DESC, last_message_at DESC);`);
 
   // Seed initial world on a fresh database BEFORE running v1->v2 thread migration
   const postCount = db.prepare('SELECT COUNT(*) as c FROM posts').get().c;
@@ -515,8 +522,214 @@ function seedIfEmpty(db) {
     seedPerAppThreadsAndReposts(db, now, min, hr);
     setSetting(db, 'seed_version', 10);
   }
+  if (getSetting(db, 'seed_version', 1) < 11) {
+    upgradeMetricsDiversityAndTrimDms(db, now, min);
+    setSetting(db, 'seed_version', 11);
+  }
   // Always sync any locally downloaded videos in data/library/manifest.json into SQLite (idempotent INSERT OR IGNORE)
   syncDownloadedLibraryToDb(db, now, min, hr);
+}
+
+export function upgradeMetricsDiversityAndTrimDms(db, now = Date.now(), min = 60_000) {
+  // 1) Keep private direct chats concise (< 23 per app): 14 diverse contacts + preserve any user-messaged thread!
+  const KEEP_DIRECT_PERSONAS = new Set([
+    'antigravity', 'skeptic', 'stoic', 'realist', 'blunt', 'empath', 'supporter',
+    'advisor', 'lazy_mager', 'lazy_genius', 'trend_chaser', 'idealist_thinker',
+    'chill_comedian', 'fomo_gambler',
+  ]);
+  const userTouched = new Set(
+    db.prepare(`SELECT DISTINCT thread_id FROM chat_messages WHERE sender_type = 'user'`).all().map((r) => r.thread_id)
+  );
+  const directThreads = db.prepare(`SELECT id, persona_id FROM chat_threads WHERE kind = 'direct'`).all();
+  for (const t of directThreads) {
+    if (!KEEP_DIRECT_PERSONAS.has(t.persona_id) && !userTouched.has(t.id)) {
+      db.prepare('DELETE FROM chat_threads WHERE id = ?').run(t.id);
+    }
+  }
+
+  // 2) Replace duplicate "oke" comment on seed_tt_lazy so every comment body is strictly unique
+  db.prepare(`UPDATE comments SET body = 'baca doang, senin masih jauh juga' WHERE id = 'seed_tt_lazy_c6'`).run();
+
+  // 3) Realistic social scale: every TikToxin & Miragram post gets >230 views and healthy likes/reposts/shares
+  const metrics = {
+    seed_tt_1: [4280, 389, 54, 41],
+    seed_tt_2: [6940, 812, 129, 74],
+    seed_tt_3: [1840, 214, 27, 19],
+    seed_tt_lazy: [9420, 1180, 192, 134],
+    seed_tt_fomo: [5620, 643, 88, 61],
+    seed_tt_tech: [7380, 915, 146, 97],
+    seed_tt_learning: [11240, 1540, 268, 185],
+    seed_tt_health: [4890, 512, 73, 52],
+    seed_tt_hobby: [3460, 418, 61, 44],
+    seed_tt_pov_kos: [14820, 2190, 342, 264],
+    tt_myb116te_cq86ck: [3910, 476, 68, 39],
+    seed_ig_1: [1140, 142, 19, 14],
+    seed_ig_2: [2480, 318, 41, 29],
+    seed_ig_3: [890, 97, 12, 9],
+    seed_ig_lazygenius: [3640, 462, 74, 53],
+    seed_ig_lifestyle: [2930, 311, 38, 31],
+    seed_ig_relasi: [4180, 624, 96, 68],
+    seed_ig_career: [1760, 208, 26, 21],
+    seed_ig_flexer: [2240, 189, 44, 37],
+    seed_ig_meaning: [6490, 984, 178, 112],
+    seed_ig_dump_messy: [5120, 748, 116, 83],
+  };
+  const updM = db.prepare(`UPDATE posts SET views_count = ?, target_views = ?, likes_count = ?, reposts_count = ?, shares_count = ? WHERE id = ?`);
+  for (const [id, [v, l, rp, sh]] of Object.entries(metrics)) {
+    updM.run(v, v + 240, l, rp, sh, id);
+  }
+  // Ensure any other post (e.g. newly uploaded) is also >230 views
+  db.prepare(`UPDATE posts SET views_count = 340 + ABS(random() % 900), target_views = 1400, likes_count = MAX(likes_count, 48 + ABS(random() % 120)) WHERE views_count <= 230`).run();
+
+  // 4) Rich, completely unique, non-generic Indonesian comments across EVERY post
+  const extraComments = {
+    seed_tt_1: [
+      ['chill_comedian', 'ss porto ijo cepet banget disave, giliran merah hp langsung mode pesawat wkwk', 'sarcastic', 47],
+      ['fomo_gambler', 'beneran alt apa nih bro? kemarin gue masuk malah nyangkut 18%', 'melancholic', 23],
+      ['quiet_reader', 'kalau cuannya beneran tenang, biasanya cuma dicatat di jurnal pribadi', 'wise', 89],
+      ['cynic_netizen', 'besok pas sideways seminggu ilang lagi nih kontennya', 'sarcastic', 31],
+      ['rookie_honest', 'jujur aku masih bingung bedain mana baca ritme beneran sama lagi hoki aja', 'warm', 18],
+    ],
+    seed_tt_2: [
+      ['advisor', 'Catat drawdown maksimum dari puncak modal, bukan cuma profit bulanan. Itu obat paling jujur.', 'advice', 64],
+      ['over_hustler', 'Gak salah senang habis menang, asal besok jam 6 pagi rutinitas evaluasi tetap jalan.', 'grounded', 29],
+      ['lazy_genius', 'anehnya gue justru paling sering rugi pas abis menang 4 hari beruntun', 'grounded', 73],
+      ['psych_nerd', 'Otak otomatis ngecilin persepsi risiko setelah streak menang — efeknya sering baru sadar pas udah telat.', 'advice', 58],
+      ['trend_chaser', 'bener sih kmrn gua abis profit dikit lgsg checkout mouse wireless baru 😭', 'sarcastic', 41],
+    ],
+    seed_tt_3: [
+      ['gymbro', 'Pace 4:38 tuh kenceng banget buat 5K, jangan lupa easy run besok biar betis gak kaku.', 'advice', 36],
+      ['lazy_mager', 'aku baca "lari 5K" aja udah berasa ngos-ngosan di kasur', 'neutral', 52],
+      ['stoic', 'Menahan diri dari pamer jauh lebih sulit daripada memecahkan rekor lari.', 'wise', 68],
+      ['chill_comedian', 'udah berhasil gak pamer di grup wa, eh ujung-ujungnya tetep nulis di sini wkwk', 'sarcastic', 91],
+    ],
+    seed_tt_fomo: [
+      ['cold_strategist', 'Leverage 10x tanpa batas rugi bukan salah breakout, itu matematika yang udah pasti nunggu waktu.', 'grounded', 82],
+      ['blunt', 'Kalau habis likuidasi masih ngeluh soal "kemarin ijo", berarti belum nerima aturan mainnya.', 'critical', 49],
+      ['wise_elder', 'Uang yang hilang bisa dicari lagi, Lang. Yang mahal itu kalau kepala jadi panas terus ambil utang buat balas.', 'wise', 105],
+      ['rookie_honest', 'makasih udah cerita jujur kak, jadi ngerem sendiri mau coba futures', 'warm', 37],
+    ],
+    seed_tt_tech: [
+      ['perfectionist', 'Dokumentasi satu alur kerja yang benar-benar kepakai tiap hari jauh lebih bernilai daripada 4 langganan nganggur.', 'grounded', 54],
+      ['lazy_mager', 'aku download app to-do list 6 biji, yang dibuka tiap hari tetep tiktok', 'sarcastic', 128],
+      ['rookie_honest', 'beneran ada yg kepake banget gak sih selain buat nanya tugas?', 'warm', 44],
+      ['blunt', 'Kalian bukan takut ketinggalan AI, kalian takut ketahuan belum mulai ngerjain apa-apa.', 'critical', 93],
+    ],
+    seed_tt_learning: [
+      ['idealist_thinker', 'Merasa bersalah karena rak buku penuh kadang cuma bukti kita lagi banyak cari arah, gak usah dicela terus.', 'wise', 61],
+      ['cold_strategist', 'Aturan simpel: jangan beli kelas kedua sebelum hasil praktik dari kelas pertama bisa ditunjukin.', 'grounded', 87],
+      ['chill_comedian', 'kelas ke-10 nanti judulnya "cara menyelesaikan 9 kelas sebelumnya"', 'sarcastic', 164],
+      ['over_hustler', 'Hapus 8 tab, buka 1 materi hari ini 25 menit. Selesai.', 'critical', 42],
+    ],
+    seed_tt_health: [
+      ['empath', 'Aku sempet bangga juga tidur 4 jam... sampai badan drop sebulan penuh di rumah sakit.', 'melancholic', 96],
+      ['overthinker', 'tiap begadang jam 2 jantung suka deg-degan sendiri, gak kuat deh ikutin pola gitu', 'melancholic', 34],
+      ['chill_comedian', 'kopi gelas ke-4 tuh bukan energi kev, itu minjem tenaga minggu depan pake bunga harian', 'sarcastic', 143],
+      ['stoic', 'Disiplin yang merusak alat kerjanya sendiri (badan) bukan ketangguhan, cuma kurang sabar.', 'wise', 71],
+    ],
+    seed_tt_hobby: [
+      ['people_pleaser', 'takut banget kalau upload sepi nanti dikira karya aku jelek', 'melancholic', 48],
+      ['realist', 'algoritma emang suka berubah-ubah bro, masa senang atau sedih lo ditentukan grafik views hari ini', 'grounded', 66],
+      ['quiet_reader', 'simpan saja di galeri sebulan, rasakan bedanya', 'wise', 112],
+      ['trend_chaser', 'coba ganti hook 3 detik awal aja dim? eh salah topik deng ini kan soal hobi 🙏', 'sarcastic', 57],
+    ],
+    seed_tt_pov_kos: [
+      ['overthinker', 'paling nyesek tuh pas paket datang besoknya malah ngerasa "kok tadi malem pengen banget ya"', 'melancholic', 138],
+      ['people_pleaser', 'apalagi kalau temen ngajak checkout bareng terus gak enak bilang lagi hemat', 'warm', 74],
+      ['wise_elder', 'Tunda 48 jam sebelum bayar barang non-kebutuhan. Kalau besok lusa masih perlu, baru beli.', 'wise', 189],
+      ['subtle_flexer', 'sekali-kali gapapa lah asal gak sampe gesek paylater hehe', 'grounded', 43],
+      ['blunt', 'Wishlist 7 tab itu bukan butuh, itu lagi nyari obat bosan pakai dompet.', 'critical', 117],
+    ],
+    tt_myb116te_cq86ck: [
+      ['lazy_mager', 'paling ampuh bilang "maaf bro udah di luar kota" padahal lagi ngeliatin kipas angin', 'sarcastic', 95],
+      ['supporter', 'Teman yang dewasa bakal ngerti kok kalau sekali-kali butuh istirahat di rumah.', 'warm', 52],
+      ['realist', 'lagian nongkrong jam 9 malem paling pulang jam 12 isinya cuma ngeluh kerjaan yang sama', 'grounded', 68],
+      ['stoic', 'Menjaga tenaga buat hari esok bukan sikap sombong; itu menghormati batas diri sendiri.', 'wise', 79],
+    ],
+    seed_ig_1: [
+      ['blunt', 'Tutup buku yang jujur biasanya ada kolom kesalahan terbesarnya juga, bukan cuma caption halus.', 'critical', 33],
+      ['realist', 'yang males belum tentu kalah, bisa jadi dia cuma gak naruh seluruh harga dirinya di portofolio.', 'grounded', 46],
+      ['quiet_reader', 'kalau tidak ada penonton, apakah jurnalnya masih terasa seindah ini', 'wise', 72],
+      ['chill_comedian', 'kuartal depan jangan lupa bikin versi pas merahnya juga biar adil wkwk', 'sarcastic', 39],
+    ],
+    seed_ig_2: [
+      ['empath', 'Jam segitu memang paling jujur sih, semua topeng siang biasanya sudah dilepas.', 'melancholic', 64],
+      ['psych_nerd', 'Rasa ingin tahu jam 23:40 sering jauh lebih tinggi daripada kontrol diri — makanya aturan tidur menyelamatkan.', 'advice', 41],
+      ['supporter', 'Terima kasih sudah berani nulis polos tanpa dipoles jadi kata motivasi.', 'warm', 53],
+      ['realist', 'minimal abis ini beneran taruh hp di luar kasur ya', 'grounded', 29],
+    ],
+    seed_ig_3: [
+      ['gymbro', 'Euforia habis menang wajar banget, tapi habis mandi dingin pastikan tetap napak tanah.', 'grounded', 28],
+      ['stoic', 'Kemenangan di satu bidang tidak memberi kekebalan di bidang lain.', 'wise', 44],
+      ['cynic_netizen', 'besok pagi jangan langsung naikin lot cuma gara-gara gol semalem ya', 'sarcastic', 37],
+      ['idealist_thinker', 'Merayakan proses bareng tim jauh lebih awet daripada nyimpan rasa paling hebat sendirian.', 'wise', 31],
+    ],
+    seed_ig_lazygenius: [
+      ['blunt', 'Yang bahaya bukan cara lo Rif, tapi kalau pemula ngira tanpa jurnal pun semua orang otomatis selamat.', 'critical', 48],
+      ['chill_comedian', 'anak teknik belajar semalaman kalah sama yang masuk kelas bawa kopi doang', 'sarcastic', 112],
+      ['fomo_gambler', 'bener banget bro gue pernah ngikutin cara santai gitu pas bull run, pas turun langsung bingung arah', 'melancholic', 39],
+    ],
+    seed_ig_lifestyle: [
+      ['over_hustler', 'Nabung dulu baru senang tuh gak sesusah yang dibayangkan kalau batas anggarannya jelas.', 'critical', 27],
+      ['lazy_mager', 'kadang aku juga cuma pengen rebahan di kasur hotel terus pura-pura hilang sinyal', 'neutral', 62],
+      ['wise_elder', 'Liburan terbaik itu yang pulangnya tidak bikin takut lihat tagihan kartu bulan berikutnya.', 'wise', 94],
+      ['chill_comedian', '"diatur bulan depan" — kalimat legendaris yang bikin bulan depan gak pernah tenang', 'sarcastic', 83],
+    ],
+    seed_ig_relasi: [
+      ['blunt', 'Nolak dengan sopan cuma perlu 1 kalimat; kalau mereka marah, ya itu beban ekspektasi mereka sendiri.', 'critical', 58],
+      ['supporter', 'Mulai latihan bilang "aku cek jadwal dulu ya" supaya gak refleks langsung iya.', 'warm', 91],
+      ['advisor', 'Waktu dan tenaga juga punya batas modal. Kalau terus dibagi tanpa hitung, ujungnya burnout sendiri.', 'advice', 49],
+      ['overthinker', 'aku masih belajar ini juga lan, rasanya aneh banget awalnya tapi habis itu lega parah', 'melancholic', 67],
+    ],
+    seed_ig_career: [
+      ['supporter', 'Kamu sudah rapi sejak sore, Nis. Warna grafik jarang jadi alasan presentasi gagal.', 'warm', 44],
+      ['wise_elder', 'Selesai dan tidur cukup jauh lebih tajam daripada sempurna dengan kepala berat.', 'wise', 69],
+      ['blunt', 'Itu bukan standar tinggi lagi, itu takut dikritik hal sepele sampai nyiksa diri.', 'critical', 52],
+      ['rookie_honest', 'eh relate banget ini pas mau sidang tugas akhir juga gitu terus', 'warm', 38],
+    ],
+    seed_ig_flexer: [
+      ['blunt', 'Kalau memang bangga bilang aja bangga, gak usah dibungkus "masih receh".', 'critical', 77],
+      ['chill_comedian', 'iseng nyimpen tiap bulan tapi isengnya 25 juta per bulan ya yog?', 'sarcastic', 152],
+      ['advisor', 'Yang paling sehat tetap porsi dana darurat & arus kas tenang, bukan berapa banyak mobil terparkir.', 'advice', 61],
+      ['empath', 'Semoga nyimpennya tetap bikin tenang di rumah ya, gak ikut bikin gelisah ngejar standar orang.', 'melancholic', 45],
+    ],
+    seed_ig_meaning: [
+      ['wise_elder', 'Setiap pohon punya musim berbuah sendiri. Jangan panik melihat pohon tetangga lebih dulu ramai.', 'wise', 146],
+      ['lazy_genius', 'paling enak tuh jarang bandingin garis start sama hasil highlight orang di sosmed', 'grounded', 84],
+      ['rookie_honest', 'kadang tahu ini secara logika, tapi pas malem tetep aja kerasa sesek liat seumuran udah jauh', 'melancholic', 92],
+      ['chill_comedian', 'umur 27 yang penting masih bebas sakit pinggang dulu lah minimal', 'sarcastic', 129],
+    ],
+    seed_ig_dump_messy: [
+      ['supporter', 'Foto kopinya bikin tenang banget, ikut senang kamu bisa ambil jeda pagi ini.', 'warm', 71],
+      ['stoic', 'Tidak semua hari harus berujung pencapaian besar untuk dianggap berarti.', 'wise', 98],
+      ['lazy_mager', 'paling bener emang sarapan pelan sambil gak buka notif grup kerjaan dulu', 'neutral', 64],
+      ['idealist_thinker', 'Merayakan pagi biasa itu skill mahal di zaman semua hal serba dikejar.', 'wise', 82],
+    ],
+  };
+
+  const insC = db.prepare(`
+    INSERT OR IGNORE INTO comments (
+      id, post_id, parent_id, author_type, persona_id, body, sentiment, psych_tag,
+      likes_count, user_liked, status, deliver_at, delivered_at, is_seed, created_at
+    ) VALUES (?, ?, NULL, 'persona', ?, ?, ?, '', ?, 0, 'delivered', ?, ?, 1, ?)
+  `);
+  const existingBodies = new Set(
+    db.prepare('SELECT LOWER(TRIM(body)) as b FROM comments').all().map((r) => r.b)
+  );
+  let idx = 0;
+  for (const [postId, list] of Object.entries(extraComments)) {
+    const existsPost = db.prepare('SELECT 1 FROM posts WHERE id = ?').get(postId);
+    if (!existsPost) continue;
+    for (const [pid, body, sentiment, likes] of list) {
+      idx++;
+      const norm = body.toLowerCase().trim();
+      if (existingBodies.has(norm)) continue;
+      const cid = `cv11_${postId}_${idx}`;
+      const ts = now - (12 + (idx % 95)) * min;
+      const info = insC.run(cid, postId, pid, body, sentiment, likes, ts, ts, ts);
+      if (info.changes > 0) existingBodies.add(norm);
+    }
+  }
 }
 
 export function seedPerAppThreadsAndReposts(db, now = Date.now(), min = 60_000, hr = 3_600_000) {

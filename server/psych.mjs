@@ -352,9 +352,9 @@ export function planReactionCast({ domain, patterns, ego_heat, app }) {
   const targetCount = app === 'chatarsis' ? 1 : ego_heat >= 70 ? 4 : Math.random() < 0.25 ? 2 : 3;
   const picked = list.slice(0, Math.max(1, Math.min(targetCount, list.length)));
 
-  // Include silent "seen_ignore" count expectation
-  const silent_views_min = app === 'tiktoxin' ? 18 : app === 'miragram' ? 11 : 1;
-  const silent_views_max = app === 'tiktoxin' ? 140 : app === 'miragram' ? 62 : 1;
+  // Realistic social reach: TikTok & IG posts always cross 230+ views organically
+  const silent_views_min = app === 'tiktoxin' ? 320 : app === 'miragram' ? 245 : 1;
+  const silent_views_max = app === 'tiktoxin' ? 9800 : app === 'miragram' ? 4200 : 1;
 
   return {
     personas: picked,

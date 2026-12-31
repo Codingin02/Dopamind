@@ -4,7 +4,7 @@ import multer from 'multer';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getDb, getSetting, setSetting, seedSampleWorld, seedAutonomousDebates, seedMultiDomainWorld, upgradeSeedStoriesAndMusic, seedAuthenticSocialPosts, seedPerAppThreadsAndReposts, syncDownloadedLibraryToDb, DATA_DIR, UPLOADS_DIR, PROJECT_ROOT, uid } from './db.mjs';
+import { getDb, getSetting, setSetting, seedSampleWorld, seedAutonomousDebates, seedMultiDomainWorld, upgradeSeedStoriesAndMusic, seedAuthenticSocialPosts, seedPerAppThreadsAndReposts, upgradeMetricsDiversityAndTrimDms, syncDownloadedLibraryToDb, DATA_DIR, UPLOADS_DIR, PROJECT_ROOT, uid } from './db.mjs';
 import { analyzePsychology, computeStaggeredDelaySeconds, computeUserEvaluation, domainLabel, patternLabel } from './psych.mjs';
 import { isBridgeEnabled, runOptionalBridge, testBridgeConnection, transcribeViaBridge } from './llm_bridge.mjs';
 import { DEFAULT_PERSONAS, DEFAULT_USER_PROFILE } from './personas.mjs';
@@ -1205,8 +1205,18 @@ app.post('/api/stories/:id/reply', (req, res) => {
   if (!text) return res.status(400).json({ error: 'Pesan kosong' });
   const targetPersona = story.author_persona_id || 'antigravity';
   const threadId = `thread_${targetPersona}`;
-  const thread = db.prepare('SELECT * FROM chat_threads WHERE id = ?').get(threadId);
-  if (!thread) return res.status(404).json({ error: 'Thread tidak ditemukan' });
+  let thread = db.prepare('SELECT * FROM chat_threads WHERE id = ?').get(threadId);
+  if (!thread) {
+    const p = db.prepare('SELECT * FROM personas WHERE id = ?').get(targetPersona);
+    if (!p) return res.status(404).json({ error: 'Thread tidak ditemukan' });
+    db.prepare(`
+      INSERT OR IGNORE INTO chat_threads (
+        id, app, kind, title, description, persona_id, member_ids_json, avatar_gradient, initials,
+        pinned, archived, unread_count, last_message_at, created_at
+      ) VALUES (?, 'chatarsis', 'direct', ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?)
+    `).run(threadId, p.display_name, p.bio || '', p.id, JSON.stringify([p.id]), p.avatar_gradient, p.initials, Date.now(), Date.now());
+    thread = db.prepare('SELECT * FROM chat_threads WHERE id = ?').get(threadId);
+  }
   const now = Date.now();
   const msgId = uid('msg');
   db.prepare(`
@@ -1666,6 +1676,7 @@ app.post('/api/reset-seed', (_req, res) => {
   upgradeSeedStoriesAndMusic(db);
   seedAuthenticSocialPosts(db);
   seedPerAppThreadsAndReposts(db);
+  upgradeMetricsDiversityAndTrimDms(db);
   syncDownloadedLibraryToDb(db);
   broadcast({ type: 'full_refresh' });
   res.json({ ok: true });
@@ -1868,11 +1879,11 @@ export function runDeliveryTick(db = getDb()) {
     changed++;
   }
 
-  // 4) Organic silent view drift (people scroll past without reacting!)
+  // 4) Organic silent view drift (crosses 230+ naturally on TikToxin/Miragram)
   const drifting = db.prepare(`SELECT id, views_count, target_views FROM posts WHERE views_count < target_views`).all();
   for (const row of drifting) {
-    if (Math.random() < 0.22) {
-      const bump = 1 + Math.floor(Math.random() * 2);
+    if (Math.random() < 0.35) {
+      const bump = row.views_count < 230 ? 8 + Math.floor(Math.random() * 24) : 2 + Math.floor(Math.random() * 9);
       db.prepare('UPDATE posts SET views_count = MIN(target_views, views_count + ?) WHERE id = ?').run(bump, row.id);
       touchedPosts.add(row.id);
     }
@@ -1889,13 +1900,22 @@ export function runDeliveryTick(db = getDb()) {
   return changed;
 }
 
-// Serve built frontend SPA when present
+// Serve built frontend SPA when present (no-store on index.html so updates appear immediately!)
 if (fs.existsSync(DIST_DIR)) {
-  app.use(express.static(DIST_DIR));
+  app.use(
+    express.static(DIST_DIR, {
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith('index.html')) {
+          res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+        }
+      },
+    })
+  );
   app.use((req, res, next) => {
-    if (req.path.startsWith('/api/') || req.path.startsWith('/media/') || req.path.startsWith('/seed/')) {
+    if (req.path.startsWith('/api/') || req.path.startsWith('/media/') || req.path.startsWith('/seed/') || req.path.startsWith('/library/')) {
       return next();
     }
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     res.sendFile(path.join(DIST_DIR, 'index.html'));
   });
 }

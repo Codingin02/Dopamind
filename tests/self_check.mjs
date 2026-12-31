@@ -80,6 +80,13 @@ assert.ok(db.prepare(`SELECT 1 FROM repost_replies WHERE repost_id = 'rp_seed_be
 const personaStyles = new Set(db.prepare('SELECT chat_style FROM personas').all().map((p) => p.chat_style));
 assert.ok(personaStyles.has('bubble_spammer') && personaStyles.has('long_writer') && personaStyles.has('slow_replier') && personaStyles.has('moody_cryptic'), 'Missing diverse chat_style values');
 const personas = db.prepare('SELECT * FROM personas').all();
+assert.ok(db.prepare(`SELECT COUNT(*) as c FROM chat_threads WHERE app = 'chatarsis' AND kind = 'direct'`).get().c < 23, 'Too many direct chats in Chatarsis (>=23)');
+assert.ok(db.prepare(`SELECT COUNT(*) as c FROM chat_threads WHERE app = 'miragram' AND kind = 'direct'`).get().c < 23, 'Too many direct chats in Miragram (>=23)');
+assert.ok(db.prepare(`SELECT COUNT(*) as c FROM chat_threads WHERE app = 'tiktoxin' AND kind = 'direct'`).get().c < 23, 'Too many direct chats in TikToxin (>=23)');
+const minViews = db.prepare(`SELECT MIN(views_count) as mv FROM posts`).get().mv;
+assert.ok(minViews > 230, `Expected all posts views > 230, got ${minViews}`);
+const dupComments = db.prepare(`SELECT LOWER(TRIM(body)) as b, COUNT(*) as c FROM comments GROUP BY b HAVING c > 1`).all();
+assert.equal(dupComments.length, 0, `Found duplicate comments: ${JSON.stringify(dupComments)}`);
 assert.ok(personas.length >= 28, `Expected >=28 human personas, got ${personas.length}`);
 assert.ok(db.prepare(`SELECT 1 FROM posts WHERE id = 'seed_tt_lazy'`).get(), 'Missing lazy persona debate post');
 assert.ok(db.prepare(`SELECT 1 FROM posts WHERE id = 'seed_ig_lazygenius'`).get(), 'Missing lazy-genius debate post');
