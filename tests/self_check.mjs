@@ -305,8 +305,14 @@ assert.ok(ev.ego_trend.length > 0, 'Expected ego trend points');
 assert.equal(ev.word_stats.hour_histogram.length, 24, 'Expected 24-hour histogram');
 
 // Verify OmniRoute testBridgeConnection & detectLocalOmniRoute return cleanly without exposing secrets
-const { testBridgeConnection, detectLocalOmniRoute, OMNIROUTE_DEFAULT_BASE } = await import('../server/llm_bridge.mjs');
+const { testBridgeConnection, detectLocalOmniRoute, extractJsonObject, OMNIROUTE_DEFAULT_BASE, OMNIROUTE_DEFAULT_MODEL } = await import('../server/llm_bridge.mjs');
 assert.equal(OMNIROUTE_DEFAULT_BASE, 'http://127.0.0.1:20128/v1');
+assert.equal(OMNIROUTE_DEFAULT_MODEL, 'antigravity/gemini-3.1-flash-lite');
+assert.equal(
+  extractJsonObject('```json\n{"reactions":[{"persona_id":"stoic","body":"tenang"}]}\n```').reactions[0].persona_id,
+  'stoic',
+  'extractJsonObject must parse fenced JSON'
+);
 const offTest = await testBridgeConnection({ provider: 'omniroute', endpoint: 'http://127.0.0.1:29999/v1', timeout_ms: 1200 });
 assert.equal(offTest.ok, false);
 assert.equal(offTest.error_code, 'ECONNREFUSED', `Expected ECONNREFUSED, got ${JSON.stringify(offTest)}`);

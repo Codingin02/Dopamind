@@ -81,6 +81,7 @@ export interface AppStateOverview {
     model: string;
     api_key: string;
     has_key?: boolean;
+    using_env_auth?: boolean;
   };
   last_mcp_heartbeat: number | null;
   counts: {

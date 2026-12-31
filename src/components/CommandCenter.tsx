@@ -39,6 +39,7 @@ interface BridgeStatusResp {
     installed_path: string | null;
     configured_base_url: string | null;
     configured_model: string | null;
+    env_auth_ready?: boolean;
   };
   probe: {
     ok: boolean;
@@ -46,6 +47,7 @@ interface BridgeStatusResp {
     endpoint: string;
     status?: number;
     latency_ms: number;
+    using_env_auth?: boolean;
     models?: string[];
     error?: string;
     error_code?: string;
@@ -176,6 +178,9 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
     endpoint?: string;
     latency_ms?: number;
     models?: string[];
+    completion_ok?: boolean;
+    completion_model?: string;
+    completion_latency_ms?: number;
     error?: string;
     error_code?: string;
   } | null>(null);
@@ -308,7 +313,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
           ...prev,
           provider: 'omniroute',
           endpoint: res.configured_base_url || prev.endpoint || 'http://127.0.0.1:20128/v1',
-          model: prev.model || res.configured_model || 'auto',
+          model: !prev.model || prev.model === 'auto' ? 'antigravity/gemini-3.1-flash-lite' : prev.model,
         }));
       }
       await loadSectionData();
@@ -1172,6 +1177,11 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                           Terdeteksi: {bridgeStatus.detected.installed_path}
                         </p>
                       )}
+                      {llmForm.provider === 'omniroute' && (state.llm_bridge.using_env_auth || bridgeStatus?.detected?.env_auth_ready) && (
+                        <p className="inline-flex items-center gap-1 rounded-md border border-[#E58E26]/35 bg-[#E58E26]/12 px-2 py-0.5 text-[10.5px] font-semibold text-[#fde68a]">
+                          <CheckCircle2 className="h-3 w-3" /> API Key otomatis aktif dari OMNIROUTE_API_KEY
+                        </p>
+                      )}
                     </div>
                     {!androidMode && (
                       <button
@@ -1227,7 +1237,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                               : nextP === 'ollama'
                                 ? 'http://127.0.0.1:11434'
                                 : '',
-                          model: nextP === 'omniroute' ? bridgeStatus?.detected?.configured_model || 'auto' : llmForm.model,
+                          model: nextP === 'omniroute' ? 'antigravity/gemini-3.1-flash-lite' : llmForm.model,
                         });
                       }}
                       className={`rounded-lg border px-3 py-2 text-xs outline-none ${inputCls}`}
@@ -1240,7 +1250,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                     <input
                       value={llmForm.model}
                       onChange={(e) => setLlmForm({ ...llmForm, model: e.target.value })}
-                      placeholder="Model (mis. auto / auto/coding)"
+                      placeholder="Model (mis. antigravity/gemini-3.1-flash-lite)"
                       className={`rounded-lg border px-3 py-2 text-xs outline-none ${inputCls}`}
                     />
                     <input
@@ -1257,6 +1267,31 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                       className={`rounded-lg border px-3 py-2 text-xs outline-none ${inputCls}`}
                     />
                   </div>
+                  {llmForm.provider === 'omniroute' && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10.5px] text-zinc-400">Preset cepat:</span>
+                      {[
+                        { id: 'antigravity/gemini-3.1-flash-lite', label: 'Flash Lite (Cepat & Stabil)' },
+                        { id: 'kilocode/openrouter/free', label: 'OpenRouter Free (Cadangan)' },
+                        { id: 'auto/chat', label: 'Auto Chat' },
+                      ].map((preset) => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => setLlmForm({ ...llmForm, model: preset.id })}
+                          className={`rounded-md border px-2 py-1 text-[10.5px] font-semibold transition ${
+                            llmForm.model === preset.id
+                              ? 'border-[#E58E26] bg-[#E58E26]/15 text-[#fde68a]'
+                              : isDark
+                                ? 'border-white/12 text-zinc-300 hover:bg-white/10'
+                                : 'border-zinc-300 text-zinc-700 hover:bg-zinc-100'
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       onClick={async () => {
@@ -1276,7 +1311,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                         try {
                           const r = await api('/api/llm-bridge/test', {
                             method: 'POST',
-                            body: JSON.stringify(llmForm),
+                            body: JSON.stringify({ ...llmForm, test_completion: true }),
                           });
                           setBridgeTestResult(r);
                         } catch (err: any) {
@@ -1299,7 +1334,11 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                       }`}
                     >
                       {bridgeTestResult.ok
-                        ? `Terhubung (${bridgeTestResult.latency_ms}ms) ke ${bridgeTestResult.endpoint}${bridgeTestResult.models?.length ? ` • Models: ${bridgeTestResult.models.slice(0, 5).join(', ')}` : ''}`
+                        ? `Terhubung (${bridgeTestResult.latency_ms}ms) ke ${bridgeTestResult.endpoint}${
+                            bridgeTestResult.completion_model
+                              ? ` • Completion aktif: ${bridgeTestResult.completion_model} (${bridgeTestResult.completion_latency_ms}ms)`
+                              : ''
+                          }${bridgeTestResult.models?.length ? ` • Models: ${bridgeTestResult.models.slice(0, 5).join(', ')}` : ''}`
                         : bridgeTestResult.error || `Belum terhubung ke ${bridgeTestResult.endpoint}.`}
                     </div>
                   )}

@@ -201,13 +201,13 @@ function splitForStyle(persona, text) {
 
 export function runInteractiveFallbackTick(db, broadcast, opts = {}) {
   if (!getSetting(db, 'interactive_fallback', true)) return 0;
-  if (isBridgeEnabled(db) && !opts.force) return 0;
 
   const now = Date.now();
   const timingMode = getSetting(db, 'timing_mode', 'realistic');
+  const bridgeOn = isBridgeEnabled(db);
   const lastHb = Number(getSetting(db, 'last_mcp_heartbeat', 0) || 0);
   const mcpRecentlyActive = lastHb > 0 && now - lastHb < 90_000;
-  const graceMs = opts.force ? 0 : mcpRecentlyActive ? 45_000 : timingMode === 'instant' ? 1_000 : 4_000;
+  const graceMs = opts.force ? 0 : bridgeOn ? 45_000 : mcpRecentlyActive ? 45_000 : timingMode === 'instant' ? 1_000 : 4_000;
 
   const pending = db
     .prepare(`SELECT * FROM mcp_queue WHERE status = 'pending' AND created_at <= ? ORDER BY created_at ASC LIMIT 8`)

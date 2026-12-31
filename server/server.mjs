@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getDb, getSetting, setSetting, seedSampleWorld, seedAutonomousDebates, seedMultiDomainWorld, upgradeSeedStoriesAndMusic, seedAuthenticSocialPosts, seedPerAppThreadsAndReposts, upgradeMetricsDiversityAndTrimDms, seedStreaksAnd2026Parity, seedExpandedCommunity, seedRealSocialEmbeds, syncDownloadedLibraryToDb, DATA_DIR, UPLOADS_DIR, PROJECT_ROOT, uid } from './db.mjs';
 import { analyzePsychology, computeStaggeredDelaySeconds, computeUserEvaluation, domainLabel, patternLabel } from './psych.mjs';
-import { detectLocalOmniRoute, isBridgeEnabled, launchLocalOmniRoute, OMNIROUTE_DEFAULT_BASE, runOptionalBridge, testBridgeConnection, transcribeViaBridge } from './llm_bridge.mjs';
+import { detectLocalOmniRoute, isBridgeEnabled, launchLocalOmniRoute, OMNIROUTE_DEFAULT_BASE, OMNIROUTE_DEFAULT_MODEL, runOptionalBridge, testBridgeConnection, transcribeViaBridge } from './llm_bridge.mjs';
 import { runInteractiveFallbackTick, answerTakoQuestion } from './interactive_ai.mjs';
 import { DEFAULT_PERSONAS, DEFAULT_USER_PROFILE } from './personas.mjs';
 
@@ -751,8 +751,20 @@ function getOverviewState(db) {
     followed_personas: getSetting(db, 'followed_personas', []),
     user_profile: getSetting(db, 'user_profile', DEFAULT_USER_PROFILE),
     llm_bridge: (() => {
-      const cfg = getSetting(db, 'llm_bridge', { enabled: false, provider: 'gemini', endpoint: '', model: '', api_key: '' });
-      return { ...cfg, api_key: cfg.api_key ? '••••••••' : '', has_key: Boolean(cfg.api_key) };
+      const cfg = getSetting(db, 'llm_bridge', {
+        enabled: false,
+        provider: 'omniroute',
+        endpoint: OMNIROUTE_DEFAULT_BASE,
+        model: OMNIROUTE_DEFAULT_MODEL,
+        api_key: '',
+      });
+      const envAuth = cfg.provider === 'omniroute' && Boolean((process.env.OMNIROUTE_API_KEY || process.env.ROUTER_API_KEY || '').trim());
+      return {
+        ...cfg,
+        api_key: cfg.api_key ? '••••••••' : '',
+        has_key: Boolean(cfg.api_key || envAuth),
+        using_env_auth: Boolean(!cfg.api_key && envAuth),
+      };
     })(),
     last_mcp_heartbeat: getSetting(db, 'last_mcp_heartbeat', null),
     counts: {
@@ -873,11 +885,15 @@ app.get('/api/llm-bridge/status', async (_req, res) => {
   const endpoint =
     saved?.endpoint ||
     (provider === 'omniroute' ? detected.configured_base_url || OMNIROUTE_DEFAULT_BASE : '');
+  const model =
+    provider === 'omniroute' && (!saved?.model || saved.model === 'auto')
+      ? OMNIROUTE_DEFAULT_MODEL
+      : saved?.model || detected.configured_model || OMNIROUTE_DEFAULT_MODEL;
   const probe = await testBridgeConnection({
     provider,
     endpoint,
     api_key: saved?.api_key || '',
-    model: saved?.model || detected.configured_model || 'auto',
+    model,
     timeout_ms: 2500,
   });
   res.json({
@@ -886,7 +902,7 @@ app.get('/api/llm-bridge/status', async (_req, res) => {
     saved_enabled: Boolean(saved?.enabled),
     saved_provider: provider,
     saved_endpoint: endpoint,
-    saved_model: saved?.model || detected.configured_model || 'auto',
+    saved_model: model,
   });
 });
 
@@ -895,12 +911,12 @@ app.post('/api/llm-bridge/launch-omniroute', requireLoopback, async (_req, res) 
   const out = await launchLocalOmniRoute();
   if (out.ok) {
     const cur = getSetting(db, 'llm_bridge', {});
-    if (!cur?.endpoint) {
+    if (!cur?.endpoint || cur?.model === 'auto') {
       setSetting(db, 'llm_bridge', {
         ...cur,
         provider: cur?.provider || 'omniroute',
-        endpoint: out.configured_base_url || OMNIROUTE_DEFAULT_BASE,
-        model: cur?.model || out.configured_model || 'auto',
+        endpoint: cur?.endpoint || out.configured_base_url || OMNIROUTE_DEFAULT_BASE,
+        model: !cur?.model || cur.model === 'auto' ? OMNIROUTE_DEFAULT_MODEL : cur.model,
       });
     }
     broadcast({ type: 'state_updated', state: getOverviewState(db) });
@@ -1893,7 +1909,14 @@ app.post('/api/chats/:threadId/messages', async (req, res) => {
 
   if (isBridgeEnabled(db)) {
     const appName = thread.app || 'chatarsis';
-    runOptionalBridge(db, { id: queueId, event_type: 'chat_message', app: appName, target_id: msgId, thread_id: thread.id, created_at: now }, { ...payload, app: appName }, broadcast).catch((err) => {
+    let memberIds = [];
+    try { memberIds = JSON.parse(thread.member_ids_json || '[]'); } catch {}
+    runOptionalBridge(
+      db,
+      { id: queueId, event_type: 'chat_message', app: appName, target_id: msgId, thread_id: thread.id, created_at: now },
+      { ...payload, app: appName, thread_kind: thread.kind, persona_id: thread.persona_id || null, member_ids: memberIds },
+      broadcast
+    ).catch((err) => {
       console.error('[llm_bridge] chat failed:', err.message);
     });
   }

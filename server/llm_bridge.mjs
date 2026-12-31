@@ -10,6 +10,36 @@ import { getSetting, recordTokenUsage, uid } from './db.mjs';
 import { buildCanonPromptBlock } from './psychology_canon.mjs';
 
 export const OMNIROUTE_DEFAULT_BASE = 'http://127.0.0.1:20128/v1';
+export const OMNIROUTE_DEFAULT_MODEL = 'antigravity/gemini-3.1-flash-lite';
+export const OMNIROUTE_FALLBACK_MODEL = 'kilocode/openrouter/free';
+
+function resolveBridgeApiKey(cfg) {
+  const explicit = typeof cfg?.api_key === 'string' ? cfg.api_key.trim() : '';
+  if (explicit && explicit !== '••••••••') {
+    return { key: explicit, fromEnv: false };
+  }
+  if ((cfg?.provider || 'omniroute') === 'omniroute') {
+    const envVal = (process.env.OMNIROUTE_API_KEY || process.env.ROUTER_API_KEY || '').trim();
+    return { key: envVal, fromEnv: Boolean(envVal) };
+  }
+  return { key: '', fromEnv: false };
+}
+
+export function extractJsonObject(rawText) {
+  let s = String(rawText || '').trim();
+  const fence = s.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fence) s = fence[1].trim();
+  try {
+    return JSON.parse(s);
+  } catch {
+    const start = s.indexOf('{');
+    const end = s.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+      return JSON.parse(s.slice(start, end + 1));
+    }
+    throw new Error('Response is not valid JSON');
+  }
+}
 
 const OMNIROUTE_ALLOWED_EXES = [
   'D:\\Tools\\OmniRoute\\OmniRoute.exe',
@@ -42,7 +72,12 @@ export function detectLocalOmniRoute() {
     // ignore read errors on optional user config
   }
 
-  return { installed_path, configured_base_url, configured_model };
+  return {
+    installed_path,
+    configured_base_url,
+    configured_model,
+    env_auth_ready: Boolean((process.env.OMNIROUTE_API_KEY || process.env.ROUTER_API_KEY || '').trim()),
+  };
 }
 
 function getPortLabel(endpoint) {
@@ -126,9 +161,10 @@ export async function testBridgeConnection(cfg) {
 
   try {
     if (provider === 'omniroute' || provider === 'openai') {
+      const { key: resolvedKey, fromEnv } = resolveBridgeApiKey(cfg);
       const headers = {};
-      if (cfg?.api_key && cfg.api_key !== '••••••••') {
-        headers.Authorization = `Bearer ${cfg.api_key}`;
+      if (resolvedKey) {
+        headers.Authorization = `Bearer ${resolvedKey}`;
       }
       const candidates = [configuredBase];
       const altHost = swapLoopbackHost(configuredBase);
@@ -170,6 +206,7 @@ export async function testBridgeConnection(cfg) {
             endpoint: usedBase,
             status: lastRes.status,
             latency_ms,
+            using_env_auth: fromEnv,
             error_code: `HTTP_${lastRes.status}`,
             error: `Server aktif di ${usedBase}, namun membutuhkan API Key (HTTP ${lastRes.status}). Isi kolom API Key di bawah lalu tes ulang.`,
             omniroute_detected: detected,
@@ -182,6 +219,7 @@ export async function testBridgeConnection(cfg) {
             endpoint: usedBase,
             status: lastRes.status,
             latency_ms,
+            using_env_auth: fromEnv,
             error_code: `HTTP_${lastRes.status}`,
             error: `Endpoint merespons HTTP ${lastRes.status}. Pastikan path router memakai akhiran /v1.`,
             omniroute_detected: detected,
@@ -193,15 +231,78 @@ export async function testBridgeConnection(cfg) {
           : Array.isArray(data?.models)
             ? data.models.slice(0, 16).map((m) => m.name || m.id).filter(Boolean)
             : [];
-        return {
+
+        const result = {
           ok: true,
           provider,
           endpoint: usedBase,
           status: lastRes.status,
           latency_ms,
+          using_env_auth: fromEnv,
           models,
           omniroute_detected: detected,
         };
+
+        if (cfg?.test_completion) {
+          const targetModel =
+            provider === 'omniroute'
+              ? (!cfg?.model || cfg.model === 'auto' ? OMNIROUTE_DEFAULT_MODEL : cfg.model)
+              : (cfg?.model || 'gpt-4o-mini');
+          const modelCandidates =
+            provider === 'omniroute'
+              ? [targetModel, targetModel === OMNIROUTE_FALLBACK_MODEL ? OMNIROUTE_DEFAULT_MODEL : OMNIROUTE_FALLBACK_MODEL]
+              : [targetModel];
+          let completionOk = false;
+          let completionModel = '';
+          let completionLatency = 0;
+          let completionError = '';
+          const compHeaders = { 'Content-Type': 'application/json', ...headers };
+          for (const candidate of modelCandidates) {
+            const ct0 = Date.now();
+            try {
+              const compRes = await fetch(`${usedBase}/chat/completions`, {
+                method: 'POST',
+                headers: compHeaders,
+                signal: AbortSignal.timeout(15000),
+                body: JSON.stringify({
+                  model: candidate,
+                  temperature: 0.2,
+                  max_tokens: 24,
+                  messages: [
+                    { role: 'system', content: 'Balas HANYA JSON: {"ok":true}' },
+                    { role: 'user', content: 'ping' },
+                  ],
+                }),
+              });
+              completionLatency = Date.now() - ct0;
+              if (compRes.ok) {
+                const compData = await compRes.json().catch(() => ({}));
+                const content = compData?.choices?.[0]?.message?.content || '';
+                if (content) {
+                  completionOk = true;
+                  completionModel = compData?.model || candidate;
+                  break;
+                }
+                completionError = `Model ${candidate} mengembalikan respons kosong.`;
+              } else {
+                completionError = `Model ${candidate} merespons HTTP ${compRes.status}.`;
+              }
+            } catch (err) {
+              completionLatency = Date.now() - ct0;
+              completionError = `Model ${candidate}: ${formatFetchError(err, usedBase).message}`;
+            }
+          }
+          result.completion_ok = completionOk;
+          result.completion_model = completionModel || undefined;
+          result.completion_latency_ms = completionLatency;
+          if (!completionOk) {
+            result.ok = false;
+            result.completion_error = completionError;
+            result.error_code = 'COMPLETION_FAILED';
+            result.error = `Router aktif, namun uji completion gagal (${completionError})`;
+          }
+        }
+        return result;
       }
       const diag = formatFetchError(lastErr, configuredBase);
       return {
@@ -209,6 +310,7 @@ export async function testBridgeConnection(cfg) {
         provider,
         endpoint: configuredBase,
         latency_ms,
+        using_env_auth: fromEnv,
         error_code: diag.code,
         error: diag.message,
         omniroute_detected: detected,
@@ -366,7 +468,8 @@ export async function transcribeViaBridge(db, filePath, filename = 'voice.webm')
     fd.append('language', 'id');
 
     const headers = {};
-    if (cfg.api_key) headers.Authorization = `Bearer ${cfg.api_key}`;
+    const { key: resolvedKey } = resolveBridgeApiKey(cfg);
+    if (resolvedKey) headers.Authorization = `Bearer ${resolvedKey}`;
     const res = await fetch(`${base}/audio/transcriptions`, {
       method: 'POST',
       headers,
@@ -396,217 +499,336 @@ export async function runOptionalBridge(db, queueEvent, context, notifyFn) {
   const cfg = getSetting(db, 'llm_bridge', null);
   if (!isBridgeEnabled(db)) return { skipped: true, reason: 'bridge_disabled' };
 
-  const personas = db.prepare('SELECT * FROM personas WHERE active = 1').all();
-  const timingMode = getSetting(db, 'timing_mode', 'realistic');
-  const systemPrompt = [
-    'Kamu adalah sekumpulan manusia biasa Indonesia di media sosial (TikToxin, Chatarsis, Miragram).',
-    'Tujuannya menjadi cermin realitas halus untuk kesadaran diri—pengguna TIDAK BOLEH merasa sedang bicara dengan AI/bot/agen.',
-    buildCanonPromptBlock(),
-    'Keluarkan HANYA JSON valid: {"reactions":[{"persona_id":"...","kind":"comment|chat_message|like|repost|seen_ignore","body":"...","sentiment":"wise|grounded|sarcastic|critical|melancholic|warm|advice|neutral","psych_tag":"..."}],"reflection_summary":"...","grounding_prompt":"..."}',
-    'Daftar persona aktif:',
-    ...personas.map((p) => `- ${p.id} (@${p.handle}, ${p.display_name}): ${p.voice_guide}`),
-  ].join('\n');
+  const claimed = db.prepare(`UPDATE mcp_queue SET status = 'claimed' WHERE id = ? AND status = 'pending'`).run(queueEvent.id);
+  if (claimed.changes !== 1) return { skipped: true, reason: 'already_claimed' };
 
-  const userPrompt = JSON.stringify({ event: queueEvent, context }, null, 2);
+  try {
+    const personas = db.prepare('SELECT * FROM personas WHERE active = 1').all();
+    const timingMode = getSetting(db, 'timing_mode', 'realistic');
+    const scopeHint =
+      queueEvent.event_type === 'chat_message' && context?.thread_kind === 'direct' && context?.persona_id
+        ? `WAJIB membalas HANYA sebagai persona_id "${context.persona_id}" (1-3 bubble pendek sesuai chat_style).`
+        : queueEvent.event_type === 'chat_message' && Array.isArray(context?.member_ids) && context.member_ids.length
+          ? `Balas menggunakan 1-2 persona dari member_ids: ${context.member_ids.join(', ')}.`
+          : queueEvent.event_type === 'story_created' || queueEvent.event_type === 'repost_reply'
+            ? 'Berikan 1-2 reaksi singkat yang natural.'
+            : 'Berikan 2-4 reaksi manusia Indonesia yang beragam dan realistis.';
 
-  let text = '';
-  let exactUsage = null;
-  let usedModel = cfg.model || (cfg.provider === 'omniroute' ? 'auto' : '');
+    const systemPrompt = [
+      'Kamu adalah sekumpulan manusia biasa Indonesia di media sosial (TikToxin, Chatarsis, Miragram).',
+      'Tujuannya menjadi cermin realitas halus untuk kesadaran diri—pengguna TIDAK BOLEH merasa sedang bicara dengan AI/bot/agen/Dopamind.',
+      buildCanonPromptBlock(),
+      scopeHint,
+      'Keluarkan HANYA JSON valid: {"reactions":[{"persona_id":"...","kind":"comment|chat_message|like|repost|seen_ignore","body":"...","sentiment":"wise|grounded|sarcastic|critical|melancholic|warm|advice|neutral","psych_tag":"..."}],"reflection_summary":"...","grounding_prompt":"..."}',
+      'Daftar persona aktif:',
+      ...personas.map((p) => `- ${p.id} (@${p.handle}, ${p.display_name}, gaya:${p.chat_style || 'normal'}): ${p.voice_guide}`),
+    ].join('\n');
 
-  if (cfg.provider === 'gemini') {
-    const endpoint =
-      cfg.endpoint ||
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent`;
-    const res = await fetch(`${endpoint}?key=${encodeURIComponent(cfg.api_key)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-        generationConfig: { responseMimeType: 'application/json', temperature: 0.9 },
-      }),
-    });
-    if (!res.ok) throw new Error(`Gemini HTTP ${res.status}`);
-    const data = await res.json();
-    text = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    if (data?.usageMetadata) {
-      exactUsage = {
-        input: data.usageMetadata.promptTokenCount || 0,
-        output: data.usageMetadata.candidatesTokenCount || 0,
-      };
-    }
-  } else if (cfg.provider === 'ollama') {
-    const base = cfg.endpoint.replace(/\/$/, '');
-    const res = await fetch(`${base}/api/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: cfg.model,
-        stream: false,
-        format: 'json',
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt },
-        ],
-      }),
-    });
-    if (!res.ok) throw new Error(`Ollama HTTP ${res.status}`);
-    const data = await res.json();
-    text = data?.message?.content || '';
-    if (data?.prompt_eval_count || data?.eval_count) {
-      exactUsage = { input: data.prompt_eval_count || 0, output: data.eval_count || 0 };
-    }
-  } else {
-    const defaultBase = cfg.provider === 'omniroute' ? OMNIROUTE_DEFAULT_BASE : 'https://api.openai.com/v1';
-    const base = (cfg.endpoint || defaultBase).replace(/\/$/, '');
-    const endpoint = base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
-    const headers = { 'Content-Type': 'application/json' };
-    if (cfg.api_key) headers.Authorization = `Bearer ${cfg.api_key}`;
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model: usedModel || 'auto',
-        response_format: { type: 'json_object' },
-        temperature: 0.9,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt },
-        ],
-      }),
-    });
-    if (!res.ok) throw new Error(`${cfg.provider} HTTP ${res.status}`);
-    const data = await res.json();
-    text = data?.choices?.[0]?.message?.content || '';
-    if (data?.model) usedModel = data.model;
-    if (data?.usage) {
-      exactUsage = {
-        input: data.usage.prompt_tokens || 0,
-        output: data.usage.completion_tokens || 0,
-      };
-    }
-  }
+    const userPrompt = JSON.stringify({ event: queueEvent, context }, null, 2);
 
-  recordTokenUsage(db, {
-    source: cfg.provider || 'openai',
-    tool_name: queueEvent.event_type || 'bridge_reply',
-    model_label: usedModel || cfg.provider,
-    input_tokens: exactUsage ? exactUsage.input : Math.ceil((systemPrompt.length + userPrompt.length) / 4),
-    output_tokens: exactUsage ? exactUsage.output : Math.ceil(text.length / 4),
-    is_estimated: exactUsage ? 0 : 1,
-  });
+    let text = '';
+    let exactUsage = null;
+    let usedModel = cfg.model || (cfg.provider === 'omniroute' ? OMNIROUTE_DEFAULT_MODEL : '');
 
-  const parsed = JSON.parse(text);
-  const now = Date.now();
-  const originTs = Number(queueEvent.created_at) || now;
-  const reactions = Array.isArray(parsed.reactions) ? parsed.reactions : [];
-
-  reactions.forEach((r, idx) => {
-    const persona = personas.find((p) => p.id === r.persona_id);
-    if (!persona) return;
-    const delaySec = computeStaggeredDelaySeconds(persona, timingMode, idx);
-    const deliverAt = originTs + delaySec * 1000;
-    const isDueNow = deliverAt <= now;
-    const effectiveTs = Math.min(now, deliverAt);
-
-    if ((queueEvent.event_type === 'chat_message' || queueEvent.event_type === 'story_reply') && queueEvent.thread_id && r.body) {
-      db.prepare(`
-        INSERT INTO chat_messages (
-          id, thread_id, sender_type, persona_id, body, media_type, psych_tag,
-          tick_status, status, deliver_at, delivered_at, created_at
-        ) VALUES (?, ?, 'persona', ?, ?, 'text', ?, 'read', ?, ?, ?, ?)
-      `).run(
-        uid('msg'),
-        queueEvent.thread_id,
-        persona.id,
-        r.body,
-        r.psych_tag || persona.short_label,
-        isDueNow ? 'delivered' : 'scheduled',
-        deliverAt,
-        isDueNow ? effectiveTs : null,
-        effectiveTs
-      );
-      if (isDueNow) {
-        db.prepare(`UPDATE chat_threads SET last_message_at = MAX(last_message_at, ?), unread_count = unread_count + 1 WHERE id = ?`).run(effectiveTs, queueEvent.thread_id);
-        db.prepare(`UPDATE chat_messages SET tick_status = 'read' WHERE thread_id = ? AND sender_type = 'user'`).run(queueEvent.thread_id);
-        db.prepare(`
-          INSERT INTO notifications (id, app, type, actor_persona_id, target_type, target_id, preview, read, created_at)
-          VALUES (?, ?, 'message', ?, 'thread', ?, ?, 0, ?)
-        `).run(uid('n'), queueEvent.app || 'chatarsis', persona.id, queueEvent.thread_id, `${persona.display_name}: ${r.body.slice(0, 72)}`, effectiveTs);
+    if (cfg.provider === 'gemini') {
+      const endpoint =
+        cfg.endpoint ||
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent`;
+      const res = await fetch(`${endpoint}?key=${encodeURIComponent(cfg.api_key)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(25000),
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+          generationConfig: { responseMimeType: 'application/json', temperature: 0.9 },
+        }),
+      });
+      if (!res.ok) throw new Error(`Gemini HTTP ${res.status}`);
+      const data = await res.json();
+      text = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      if (data?.usageMetadata) {
+        exactUsage = {
+          input: data.usageMetadata.promptTokenCount || 0,
+          output: data.usageMetadata.candidatesTokenCount || 0,
+        };
       }
-    } else if ((queueEvent.event_type === 'repost_created' || queueEvent.event_type === 'repost_reply') && r.body && (context?.repost_id || queueEvent.target_id)) {
-      db.prepare(`
-        INSERT INTO repost_replies (id, repost_id, author_type, author_persona_id, body, created_at)
-        VALUES (?, ?, 'persona', ?, ?, ?)
-      `).run(uid('rpr'), context?.repost_id || queueEvent.target_id, persona.id, r.body, effectiveTs);
-    } else if ((r.kind === 'comment' || r.kind === 'reply') && r.body && queueEvent.target_id) {
-      const parentId = queueEvent.event_type === 'user_comment' ? (context?.comment_id || null) : null;
-      db.prepare(`
-        INSERT INTO comments (
-          id, post_id, parent_id, author_type, persona_id, body, sentiment, psych_tag,
-          likes_count, user_liked, status, deliver_at, delivered_at, created_at
-        ) VALUES (?, ?, ?, 'persona', ?, ?, ?, ?, 0, 0, ?, ?, ?, ?)
-      `).run(
-        uid('c'),
-        queueEvent.target_id,
-        parentId,
-        persona.id,
-        r.body,
-        r.sentiment || 'neutral',
-        r.psych_tag || '',
-        isDueNow ? 'delivered' : 'scheduled',
-        deliverAt,
-        isDueNow ? effectiveTs : null,
-        effectiveTs
-      );
-      if (isDueNow) {
-        db.prepare(`
-          INSERT INTO notifications (id, app, type, actor_persona_id, target_type, target_id, preview, read, created_at)
-          VALUES (?, ?, 'comment', ?, 'post', ?, ?, 0, ?)
-        `).run(uid('n'), queueEvent.app || 'tiktoxin', persona.id, queueEvent.target_id, `${persona.display_name}: ${r.body.slice(0, 72)}`, effectiveTs);
+    } else if (cfg.provider === 'ollama') {
+      const base = cfg.endpoint.replace(/\/$/, '');
+      const res = await fetch(`${base}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(25000),
+        body: JSON.stringify({
+          model: cfg.model,
+          stream: false,
+          format: 'json',
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt },
+          ],
+        }),
+      });
+      if (!res.ok) throw new Error(`Ollama HTTP ${res.status}`);
+      const data = await res.json();
+      text = data?.message?.content || '';
+      if (data?.prompt_eval_count || data?.eval_count) {
+        exactUsage = { input: data.prompt_eval_count || 0, output: data.eval_count || 0 };
       }
-    } else if (['like', 'repost', 'share', 'save', 'seen_ignore'].includes(r.kind)) {
+    } else {
+      const defaultBase = cfg.provider === 'omniroute' ? OMNIROUTE_DEFAULT_BASE : 'https://api.openai.com/v1';
+      const base = (cfg.endpoint || defaultBase).replace(/\/$/, '');
+      const endpoint = base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
+      const headers = { 'Content-Type': 'application/json' };
+      const { key: resolvedKey } = resolveBridgeApiKey(cfg);
+      if (resolvedKey) headers.Authorization = `Bearer ${resolvedKey}`;
+
+      const primaryModel =
+        cfg.provider === 'omniroute'
+          ? (!cfg.model || cfg.model === 'auto' ? OMNIROUTE_DEFAULT_MODEL : cfg.model)
+          : (cfg.model || 'gpt-4o-mini');
+      const modelCandidates =
+        cfg.provider === 'omniroute'
+          ? [primaryModel, primaryModel === OMNIROUTE_FALLBACK_MODEL ? OMNIROUTE_DEFAULT_MODEL : OMNIROUTE_FALLBACK_MODEL]
+          : [primaryModel];
+
+      let lastErr = null;
+      for (const candidate of modelCandidates) {
+        for (const useResponseFormat of [true, false]) {
+          try {
+            const payloadBody = {
+              model: candidate,
+              temperature: 0.9,
+              messages: [
+                { role: 'system', content: systemPrompt },
+                { role: 'user', content: userPrompt },
+              ],
+            };
+            if (useResponseFormat) payloadBody.response_format = { type: 'json_object' };
+            const res = await fetch(endpoint, {
+              method: 'POST',
+              headers,
+              signal: AbortSignal.timeout(25000),
+              body: JSON.stringify(payloadBody),
+            });
+            if (res.status === 400 && useResponseFormat) {
+              const errTxt = await res.text().catch(() => '');
+              if (/response_format|json_object/i.test(errTxt) || !errTxt) continue;
+              lastErr = new Error(`${cfg.provider} (${candidate}) HTTP 400`);
+              break;
+            }
+            if (!res.ok) {
+              lastErr = new Error(`${cfg.provider} (${candidate}) HTTP ${res.status}`);
+              break;
+            }
+            const data = await res.json();
+            const content = data?.choices?.[0]?.message?.content || '';
+            if (!content) {
+              lastErr = new Error(`${cfg.provider} (${candidate}) empty response`);
+              break;
+            }
+            text = content;
+            usedModel = data?.model || candidate;
+            if (data?.usage) {
+              exactUsage = {
+                input: data.usage.prompt_tokens || 0,
+                output: data.usage.completion_tokens || 0,
+              };
+            }
+            lastErr = null;
+            break;
+          } catch (err) {
+            lastErr = err;
+            break;
+          }
+        }
+        if (text) break;
+      }
+      if (!text) throw lastErr || new Error(`${cfg.provider} completion failed`);
+    }
+
+    recordTokenUsage(db, {
+      source: cfg.provider || 'openai',
+      tool_name: queueEvent.event_type || 'bridge_reply',
+      model_label: usedModel || cfg.provider,
+      input_tokens: exactUsage ? exactUsage.input : Math.ceil((systemPrompt.length + userPrompt.length) / 4),
+      output_tokens: exactUsage ? exactUsage.output : Math.ceil(text.length / 4),
+      is_estimated: exactUsage ? 0 : 1,
+    });
+
+    const parsed = extractJsonObject(text);
+    const now = Date.now();
+    const originTs = Number(queueEvent.created_at) || now;
+    const reactions = Array.isArray(parsed.reactions) ? parsed.reactions : [];
+    if (reactions.length === 0) throw new Error('Empty bridge reactions');
+
+    const fallbackDirectPersona =
+      queueEvent.event_type === 'chat_message' && context?.thread_kind === 'direct' && context?.persona_id
+        ? personas.find((p) => p.id === context.persona_id) || null
+        : null;
+
+    let insertedCount = 0;
+    let notifyChatThread = null;
+    let notifyPostId = null;
+    let notifyRepostId = null;
+
+    reactions.forEach((r, idx) => {
+      const persona = personas.find((p) => p.id === r.persona_id) || fallbackDirectPersona;
+      if (!persona) return;
+      const delaySec = computeStaggeredDelaySeconds(persona, timingMode, idx);
+      const deliverAt = originTs + delaySec * 1000;
+      const isDueNow = deliverAt <= now;
+      const effectiveTs = Math.min(now, deliverAt);
+
+      if ((queueEvent.event_type === 'chat_message' || queueEvent.event_type === 'story_reply') && queueEvent.thread_id && r.body) {
+        db.prepare(`
+          INSERT INTO chat_messages (
+            id, thread_id, sender_type, persona_id, body, media_type, psych_tag,
+            tick_status, status, deliver_at, delivered_at, created_at
+          ) VALUES (?, ?, 'persona', ?, ?, 'text', ?, 'read', ?, ?, ?, ?)
+        `).run(
+          uid('msg'),
+          queueEvent.thread_id,
+          persona.id,
+          r.body,
+          r.psych_tag || persona.short_label,
+          isDueNow ? 'delivered' : 'scheduled',
+          deliverAt,
+          isDueNow ? effectiveTs : null,
+          effectiveTs
+        );
+        insertedCount++;
+        if (isDueNow) {
+          notifyChatThread = queueEvent.thread_id;
+          db.prepare(`UPDATE chat_threads SET last_message_at = MAX(last_message_at, ?), unread_count = unread_count + 1 WHERE id = ?`).run(effectiveTs, queueEvent.thread_id);
+          db.prepare(`UPDATE chat_messages SET tick_status = 'read' WHERE thread_id = ? AND sender_type = 'user'`).run(queueEvent.thread_id);
+          db.prepare(`
+            INSERT INTO notifications (id, app, type, actor_persona_id, target_type, target_id, preview, read, created_at)
+            VALUES (?, ?, 'message', ?, 'thread', ?, ?, 0, ?)
+          `).run(uid('n'), queueEvent.app || 'chatarsis', persona.id, queueEvent.thread_id, `${persona.display_name}: ${r.body.slice(0, 72)}`, effectiveTs);
+        }
+      } else if (queueEvent.event_type === 'story_created' && r.body) {
+        const threadId = `thread_${persona.id}`;
+        db.prepare(`
+          INSERT OR IGNORE INTO chat_threads (
+            id, app, kind, title, description, persona_id, member_ids_json, avatar_gradient, initials,
+            pinned, archived, unread_count, last_message_at, created_at
+          ) VALUES (?, 'chatarsis', 'direct', ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?)
+        `).run(threadId, persona.display_name, persona.bio || '', persona.id, JSON.stringify([persona.id]), persona.avatar_gradient, persona.initials, originTs, originTs);
+        db.prepare(`
+          INSERT INTO chat_messages (
+            id, thread_id, sender_type, persona_id, body, media_type,
+            reactions_json, psych_tag, tick_status, status, deliver_at, delivered_at, created_at
+          ) VALUES (?, ?, 'persona', ?, ?, 'text', '[]', ?, 'read', ?, ?, ?, ?)
+        `).run(
+          uid('msg'),
+          threadId,
+          persona.id,
+          r.body,
+          r.psych_tag || persona.short_label,
+          isDueNow ? 'delivered' : 'scheduled',
+          deliverAt,
+          isDueNow ? effectiveTs : null,
+          effectiveTs
+        );
+        insertedCount++;
+        if (isDueNow) {
+          notifyChatThread = threadId;
+          db.prepare(`UPDATE chat_threads SET last_message_at = MAX(last_message_at, ?), unread_count = unread_count + 1 WHERE id = ?`).run(effectiveTs, threadId);
+          db.prepare(`
+            INSERT INTO notifications (id, app, type, actor_persona_id, target_type, target_id, preview, read, created_at)
+            VALUES (?, 'chatarsis', 'message', ?, 'thread', ?, ?, 0, ?)
+          `).run(uid('n'), persona.id, threadId, `${persona.display_name}: ${r.body.slice(0, 72)}`, effectiveTs);
+        }
+      } else if ((queueEvent.event_type === 'repost_created' || queueEvent.event_type === 'repost_reply') && r.body && (context?.repost_id || queueEvent.target_id)) {
+        const rpId = context?.repost_id || queueEvent.target_id;
+        db.prepare(`
+          INSERT INTO repost_replies (id, repost_id, author_type, author_persona_id, body, created_at)
+          VALUES (?, ?, 'persona', ?, ?, ?)
+        `).run(uid('rpr'), rpId, persona.id, r.body, effectiveTs);
+        insertedCount++;
+        notifyRepostId = rpId;
+      } else if ((r.kind === 'comment' || r.kind === 'reply') && r.body && queueEvent.target_id) {
+        const parentId = queueEvent.event_type === 'user_comment' ? (context?.comment_id || null) : null;
+        db.prepare(`
+          INSERT INTO comments (
+            id, post_id, parent_id, author_type, persona_id, body, sentiment, psych_tag,
+            likes_count, user_liked, status, deliver_at, delivered_at, created_at
+          ) VALUES (?, ?, ?, 'persona', ?, ?, ?, ?, 0, 0, ?, ?, ?, ?)
+        `).run(
+          uid('c'),
+          queueEvent.target_id,
+          parentId,
+          persona.id,
+          r.body,
+          r.sentiment || 'neutral',
+          r.psych_tag || '',
+          isDueNow ? 'delivered' : 'scheduled',
+          deliverAt,
+          isDueNow ? effectiveTs : null,
+          effectiveTs
+        );
+        insertedCount++;
+        if (isDueNow) {
+          notifyPostId = queueEvent.target_id;
+          db.prepare(`
+            INSERT INTO notifications (id, app, type, actor_persona_id, target_type, target_id, preview, read, created_at)
+            VALUES (?, ?, 'comment', ?, 'post', ?, ?, 0, ?)
+          `).run(uid('n'), queueEvent.app || 'tiktoxin', persona.id, queueEvent.target_id, `${persona.display_name}: ${r.body.slice(0, 72)}`, effectiveTs);
+        }
+      } else if (['like', 'repost', 'share', 'save', 'seen_ignore'].includes(r.kind)) {
+        db.prepare(`
+          INSERT INTO reactions (id, target_type, target_id, persona_id, kind, note, status, deliver_at, delivered_at, created_at)
+          VALUES (?, 'post', ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          uid('rx'),
+          queueEvent.target_id,
+          persona.id,
+          r.kind,
+          r.psych_tag || '',
+          isDueNow ? 'delivered' : 'scheduled',
+          deliverAt,
+          isDueNow ? effectiveTs : null,
+          effectiveTs
+        );
+        insertedCount++;
+      }
+    });
+
+    if (insertedCount === 0) throw new Error('No valid persona reactions produced');
+
+    if (parsed.reflection_summary || parsed.grounding_prompt) {
       db.prepare(`
-        INSERT INTO reactions (id, target_type, target_id, persona_id, kind, note, status, deliver_at, delivered_at, created_at)
-        VALUES (?, 'post', ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO telemetry (
+          id, source_app, target_type, target_id, domain, patterns_json, ego_heat,
+          reflection_summary, grounding_prompt, created_by, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'llm_bridge', ?)
       `).run(
-        uid('rx'),
+        uid('tel'),
+        queueEvent.app,
+        queueEvent.app === 'chatarsis' ? 'thread' : 'post',
         queueEvent.target_id,
-        persona.id,
-        r.kind,
-        r.psych_tag || '',
-        isDueNow ? 'delivered' : 'scheduled',
-        deliverAt,
-        isDueNow ? effectiveTs : null,
-        effectiveTs
+        context?.domain || 'daily_life',
+        JSON.stringify(context?.patterns || []),
+        context?.ego_heat ?? 40,
+        parsed.reflection_summary || '',
+        parsed.grounding_prompt || '',
+        now
       );
     }
-  });
 
-  if (parsed.reflection_summary || parsed.grounding_prompt) {
-    db.prepare(`
-      INSERT INTO telemetry (
-        id, source_app, target_type, target_id, domain, patterns_json, ego_heat,
-        reflection_summary, grounding_prompt, created_by, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'llm_bridge', ?)
-    `).run(
-      uid('tel'),
-      queueEvent.app,
-      queueEvent.app === 'chatarsis' ? 'thread' : 'post',
-      queueEvent.target_id,
-      context?.domain || 'daily_life',
-      JSON.stringify(context?.patterns || []),
-      context?.ego_heat ?? 40,
-      parsed.reflection_summary || '',
-      parsed.grounding_prompt || '',
-      now
-    );
+    db.prepare(`UPDATE mcp_queue SET status = 'done', completed_at = ? WHERE id = ?`).run(now, queueEvent.id);
+    if (queueEvent.app !== 'chatarsis' && queueEvent.target_id && ['post_created', 'user_comment'].includes(queueEvent.event_type)) {
+      db.prepare(`UPDATE posts SET mcp_status = 'responded' WHERE id = ?`).run(queueEvent.target_id);
+    }
+    if (notifyChatThread) notifyFn?.({ type: 'chat_updated', thread_id: notifyChatThread });
+    if (notifyPostId) notifyFn?.({ type: 'post_updated', post_id: notifyPostId });
+    if (notifyRepostId) notifyFn?.({ type: 'reposts_updated', repost_id: notifyRepostId });
+    if (queueEvent.event_type === 'story_created') notifyFn?.({ type: 'stories_updated' });
+    notifyFn?.({ type: 'queue_updated', queueId: queueEvent.id });
+    return { skipped: false, count: insertedCount, model: usedModel };
+  } catch (err) {
+    db.prepare(`UPDATE mcp_queue SET status = 'pending' WHERE id = ? AND status = 'claimed'`).run(queueEvent.id);
+    throw err;
   }
-
-  db.prepare(`UPDATE mcp_queue SET status = 'done', completed_at = ? WHERE id = ?`).run(now, queueEvent.id);
-  if (queueEvent.app !== 'chatarsis') {
-    db.prepare(`UPDATE posts SET mcp_status = 'responded' WHERE id = ?`).run(queueEvent.target_id);
-  }
-  notifyFn?.({ type: 'queue_updated', queueId: queueEvent.id });
-  return { skipped: false, count: reactions.length };
 }
