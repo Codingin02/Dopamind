@@ -193,6 +193,8 @@ export const App: React.FC = () => {
             notifications={notifications}
             onRefreshPosts={() => { refreshPosts(); refreshBootstrap(); }}
             onRefreshChats={() => { refreshChats(); refreshBootstrap(); }}
+            onRefreshStories={refreshStories}
+            stories={stories}
             onOpenUpload={(app) => { setUploadApp(app); setUploadOpen(true); }}
             onSharePost={(p) => setSharePost(p)}
             onSwitchApp={setActiveApp}

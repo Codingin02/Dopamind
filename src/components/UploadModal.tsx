@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
-import { X, Upload, Film, Image as ImageIcon, Type, Sparkles, Loader2, ShieldAlert } from 'lucide-react';
+import { X, Upload, Film, Image as ImageIcon, Type, Sparkles, Loader2, ShieldAlert, Music } from 'lucide-react';
 import { api, uploadMediaFile } from '../lib/api';
+import { MUSIC_LIBRARY } from '../lib/music';
 import type { Post } from '../lib/types';
 
 interface UploadModalProps {
@@ -59,6 +60,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onCl
   const [title, setTitle] = useState('');
   const [caption, setCaption] = useState('');
   const [musicTitle, setMusicTitle] = useState('');
+  const [musicUrl, setMusicUrl] = useState<string | null>(null);
   const [domain, setDomain] = useState('auto');
   const [bgGradient, setBgGradient] = useState(GRADIENTS[0].cls);
   const [mediaUrls, setMediaUrls] = useState<string[]>([]);
@@ -128,6 +130,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onCl
           caption: caption.trim(),
           domain,
           music_title: musicTitle.trim() || undefined,
+          music_url: musicUrl || undefined,
           media_type: finalType,
           media_urls: mode === 'text' ? [] : mediaUrls,
           aspect_ratio: aspectRatio,
@@ -138,6 +141,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onCl
       setTitle('');
       setCaption('');
       setMusicTitle('');
+      setMusicUrl(null);
       setMediaUrls([]);
       setMediaType('text');
       setAspectRatio('auto');
@@ -416,19 +420,37 @@ export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onCl
             />
           </div>
 
-          {app === 'tiktoxin' && (
-            <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-400">Label audio / suasana (opsional)</label>
-              <input
-                value={musicTitle}
-                onChange={(e) => setMusicTitle(e.target.value)}
-                placeholder="Suara asli — ruang refleksi"
-                className={`w-full rounded-xl border px-3 py-2 text-sm outline-none focus:border-cyan-400 ${
-                  isDark ? 'border-white/12 bg-black/40 text-white' : 'border-zinc-300 bg-zinc-50 text-zinc-900'
+          <div className="space-y-2">
+            <label className="flex items-center gap-1.5 text-xs font-medium text-zinc-400">
+              <Music className="h-3.5 w-3.5 text-[#25f4ee]" /> Pilih Lagu / Suasana (opsional)
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => { setMusicTitle(''); setMusicUrl(null); }}
+                className={`rounded-full border px-3 py-1 text-[11px] font-semibold ${
+                  !musicUrl ? 'border-[#21c063] bg-[#21c063]/15 text-[#21c063]' : 'border-white/12 text-zinc-400'
                 }`}
-              />
+              >
+                Tanpa lagu
+              </button>
+              {MUSIC_LIBRARY.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => {
+                    setMusicTitle(`${t.title} — ${t.artist}`);
+                    setMusicUrl(t.url);
+                  }}
+                  className={`rounded-full border px-3 py-1 text-[11px] font-semibold ${
+                    musicUrl === t.url ? 'border-[#25f4ee] bg-[#25f4ee]/15 text-[#25f4ee]' : isDark ? 'border-white/12 text-zinc-300 hover:bg-white/10' : 'border-zinc-300 text-zinc-700'
+                  }`}
+                >
+                  ♪ {t.title}
+                </button>
+              ))}
             </div>
-          )}
+          </div>
 
           <p className="text-[11px] text-zinc-500">
             Tersimpan secara lokal dan privat di perangkat ini.

@@ -344,6 +344,14 @@ function seedIfEmpty(db) {
   if (!hasAspect) {
     db.exec(`ALTER TABLE posts ADD COLUMN aspect_ratio TEXT NOT NULL DEFAULT 'auto';`);
   }
+  const hasPostMusicUrl = db.prepare(`PRAGMA table_info(posts)`).all().some((col) => col.name === 'music_url');
+  if (!hasPostMusicUrl) {
+    db.exec(`ALTER TABLE posts ADD COLUMN music_url TEXT;`);
+  }
+  const storyCols = db.prepare(`PRAGMA table_info(stories)`).all().map((c) => c.name);
+  if (!storyCols.includes('caption')) db.exec(`ALTER TABLE stories ADD COLUMN caption TEXT NOT NULL DEFAULT '';`);
+  if (!storyCols.includes('music_title')) db.exec(`ALTER TABLE stories ADD COLUMN music_title TEXT NOT NULL DEFAULT '';`);
+  if (!storyCols.includes('music_url')) db.exec(`ALTER TABLE stories ADD COLUMN music_url TEXT;`);
 
   // Seed initial world on a fresh database BEFORE running v1->v2 thread migration
   const postCount = db.prepare('SELECT COUNT(*) as c FROM posts').get().c;
@@ -420,6 +428,110 @@ function seedIfEmpty(db) {
   if (getSetting(db, 'seed_version', 1) < 7) {
     db.prepare(`UPDATE chat_threads SET avatar_gradient = 'from-cyan-700 via-slate-800 to-zinc-950', initials = 'TM' WHERE id = 'thread_antigravity'`).run();
     setSetting(db, 'seed_version', 7);
+  }
+  if (getSetting(db, 'seed_version', 1) < 8) {
+    upgradeSeedStoriesAndMusic(db, now, min, hr);
+    setSetting(db, 'seed_version', 8);
+  }
+  if (getSetting(db, 'seed_version', 1) < 9) {
+    seedAuthenticSocialPosts(db, now, min, hr);
+    setSetting(db, 'seed_version', 9);
+  }
+}
+
+export function seedAuthenticSocialPosts(db, now = Date.now(), min = 60_000, hr = 3_600_000) {
+  const insPost = db.prepare(`
+    INSERT OR IGNORE INTO posts (
+      id, app, author_type, author_persona_id, media_type, media_urls_json, aspect_ratio, bg_gradient,
+      title, caption, hashtags_json, music_title, music_url, domain, psych_patterns_json, ego_heat,
+      likes_count, user_liked, saved, reposts_count, user_reposted, shares_count,
+      views_count, target_views, mcp_status, is_seed, created_at
+    ) VALUES (?, ?, 'persona', ?, ?, ?, 'auto', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, 0, ?, ?, ?, 'seeded', 1, ?)
+  `);
+  const insC = db.prepare(`
+    INSERT OR IGNORE INTO comments (
+      id, post_id, parent_id, author_type, persona_id, body, sentiment, psych_tag,
+      likes_count, user_liked, status, deliver_at, delivered_at, is_seed, created_at
+    ) VALUES (?, ?, ?, 'persona', ?, ?, ?, '', ?, 0, 'delivered', ?, ?, 1, ?)
+  `);
+
+  // Non-generic Indonesian TikTok POV format + real local video + soundtrack
+  insPost.run(
+    'seed_tt_pov_kos', 'tiktoxin', 'chill_comedian', 'video', JSON.stringify(['/seed/story-rain-mood.mp4']),
+    'from-slate-950 via-zinc-950 to-black',
+    'POV: jam 23:40 di kamar kos habis gajian',
+    'pov: niat awalnya mau nabung kalem, eh baru dapet notifikasi gajian langsung buka wishlist 7 tab terus bilang "besok aja mulai disiplinnya" 😭🙏\n\n#kostlife #adayinmylife #gayahidup',
+    JSON.stringify(['kostlife', 'adayinmylife', 'gayahidup']),
+    'Hujan Pelan — Ambient Ruang', '/seed/audio/rain-calm.mp3',
+    'lifestyle_spending', JSON.stringify(['self_justification', 'fomo_chasing']), 56,
+    31, 4, 5, 290, 340, now - 16 * min
+  );
+  insC.run('seed_tt_pov_c1', 'seed_tt_pov_kos', null, 'realist', 'yang paling bahaya tuh bukan belinya, tapi kalimat "nanti juga balik modal sendiri" wkwk', 'grounded', 18, now - 13 * min, now - 13 * min, now - 13 * min);
+  insC.run('seed_tt_pov_c2', 'seed_tt_pov_kos', null, 'trend_chaser', 'tungguin aja bentar lagi keluar alasan self-reward ygy', 'sarcastic', 22, now - 9 * min, now - 9 * min, now - 9 * min);
+  insC.run('seed_tt_pov_c3', 'seed_tt_pov_kos', null, 'neutral', 'valid bray', 'neutral', 4, now - 6 * min, now - 6 * min, now - 6 * min);
+
+  // Non-generic Indonesian Miragram photo-dump bilingual style + real local image + soundtrack
+  insPost.run(
+    'seed_ig_dump_messy', 'miragram', 'idealist_thinker', 'image', JSON.stringify(['/seed/story-coffee.svg']),
+    'from-stone-950 via-zinc-950 to-black',
+    'messy days, quiet coffee',
+    'walaupun minggu ini berantakan banget dan gak semua target kecapai, there are still quiet mornings worth keeping. gak perlu selalu keliatan menang biar tetep jalan.\n\n#slowliving #adayinmylife',
+    JSON.stringify(['slowliving', 'adayinmylife']),
+    'Kopi & Pagi — Akustik Lokal', '/seed/audio/morning-acoustic.mp3',
+    'life_meaning', JSON.stringify(['genuine_reflection']), 22,
+    46, 7, 3, 212, 260, now - 38 * min
+  );
+  insC.run('seed_ig_dm_c1', 'seed_ig_dump_messy', null, 'empath', 'beneran adem bacanya. minggu ini aku juga lagi capek banget ngejar semuanya sekaligus 🥹', 'melancholic', 14, now - 31 * min, now - 31 * min, now - 31 * min);
+  insC.run('seed_ig_dm_c2', 'seed_ig_dump_messy', null, 'quiet_reader', 'tenang itu bukan berarti berhenti', 'wise', 19, now - 24 * min, now - 24 * min, now - 24 * min);
+}
+
+export function upgradeSeedStoriesAndMusic(db, now = Date.now(), min = 60_000, hr = 3_600_000) {
+  const storyMedia = [
+    ['seed_st_user', 'image', '/seed/story-coffee.svg', 'malam ini tutup chart jam 9, seduh kopi aja.', 'Hujan Pelan — Ambient Ruang', '/seed/audio/rain-calm.mp3', 1],
+    ['seed_st_stoic', 'video', '/seed/story-city-night.mp4', 'pas lagi menang beruntun tuh justru paling berisik di kepala. diem bentar.', 'Lampu Kota 23:00 — Midnight Synth', '/seed/audio/city-synth.mp3', 0],
+    ['seed_st_skeptic', 'image', '/seed/story-books.svg', 'sebelum pencet post: ini beneran cerita, atau cuma mau diliat?', 'Lo-fi Malam — Dopamind Sessions', '/seed/audio/lofi-malam.mp3', 0],
+    ['seed_st_empath', 'video', '/seed/story-rain-mood.mp4', 'hujan lagi. gak apa-apa kok kalau hari ini cuma pengen rebahan.', 'Hujan Pelan — Ambient Ruang', '/seed/audio/rain-calm.mp3', 0],
+    ['seed_st_advisor', 'image', '/seed/story-market.svg', 'market hijau gak bikin kita otomatis kebal salah. catat risiko dulu baru tidur.', 'Catatan Tenang — Study Tape', '/seed/audio/focus-beat.mp3', 0],
+    ['seed_st_maya', 'image', '/seed/story-plants.svg', 'gak semua undangan wajib diiyakan, gak semua tren wajib dikejar.', 'Kopi & Pagi — Akustik Lokal', '/seed/audio/morning-acoustic.mp3', 0],
+    ['seed_st_beno', 'image', '/seed/story-tech.svg', 'setup udah rapi banget, tinggal niatnya aja nih yang masih loading', 'Lampu Kota 23:00 — Midnight Synth', '/seed/audio/city-synth.mp3', 0],
+  ];
+  for (const [id, mtype, murl, cap, mt, mu, seen] of storyMedia) {
+    db.prepare(`
+      UPDATE stories
+      SET media_type = ?, media_url = ?, text = ?, caption = ?, music_title = ?, music_url = ?, expires_at = ?, seen_by_user = ?
+      WHERE id = ?
+    `).run(mtype, murl, cap, cap, mt, mu, now + 24 * hr, seen, id);
+  }
+  db.prepare(`
+    INSERT OR IGNORE INTO stories (
+      id, author_type, author_persona_id, media_type, media_url, text, caption, music_title, music_url,
+      bg_gradient, views_count, seen_by_user, expires_at, created_at
+    ) VALUES ('seed_st_fajar', 'persona', 'gymbro', 'image', '/seed/story-run.svg', ?, ?, ?, ?, 'from-orange-950 via-zinc-950 to-black', 48, 0, ?, ?)
+  `).run(
+    'easy run 5K pagi sebelum macet. gak usah ngejar pace orang.',
+    'easy run 5K pagi sebelum macet. gak usah ngejar pace orang.',
+    'Tempo 124 (Drive) — Run Club Loop',
+    '/seed/audio/gym-drive.mp3',
+    now + 23 * hr,
+    now - 25 * min
+  );
+  // Refresh any user stories created before this migration so they don't vanish
+  db.prepare(`UPDATE stories SET caption = text WHERE caption = '' AND text != ''`).run();
+
+  // Attach real local loopable soundtrack URLs to starter posts
+  const postMusic = [
+    ['seed_tt_1', 'Lampu Kota 23:00 — Midnight Synth', '/seed/audio/city-synth.mp3'],
+    ['seed_tt_2', 'Hujan Pelan — Ambient Ruang', '/seed/audio/rain-calm.mp3'],
+    ['seed_tt_3', 'Tempo 124 (Drive) — Run Club Loop', '/seed/audio/gym-drive.mp3'],
+    ['seed_tt_lazy', 'Lo-fi Malam — Dopamind Sessions', '/seed/audio/lofi-malam.mp3'],
+    ['seed_tt_fomo', 'Lampu Kota 23:00 — Midnight Synth', '/seed/audio/city-synth.mp3'],
+    ['seed_tt_tech', 'Lampu Kota 23:00 — Midnight Synth', '/seed/audio/city-synth.mp3'],
+    ['seed_tt_learning', 'Catatan Tenang — Study Tape', '/seed/audio/focus-beat.mp3'],
+    ['seed_tt_health', 'Tempo 124 (Drive) — Run Club Loop', '/seed/audio/gym-drive.mp3'],
+    ['seed_tt_hobby', 'Kopi & Pagi — Akustik Lokal', '/seed/audio/morning-acoustic.mp3'],
+  ];
+  for (const [pid, mt, mu] of postMusic) {
+    db.prepare(`UPDATE posts SET music_title = ?, music_url = ? WHERE id = ?`).run(mt, mu, pid);
   }
 }
 

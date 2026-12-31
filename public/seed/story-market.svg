@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1920">
+  <defs>
+    <linearGradient id="mbg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#041512"/><stop offset="55%" stop-color="#0a1618"/><stop offset="100%" stop-color="#050709"/>
+    </linearGradient>
+    <radialGradient id="mglow" cx="62%" cy="44%" r="45%">
+      <stop offset="0%" stop-color="#10b981" stop-opacity="0.28"/><stop offset="100%" stop-color="#10b981" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1080" height="1920" fill="url(#mbg)"/>
+  <rect width="1080" height="1920" fill="url(#mglow)"/>
+  <g stroke="#ffffff" stroke-opacity="0.06" stroke-width="2">
+    <line x1="90" y1="540" x2="990" y2="540"/><line x1="90" y1="740" x2="990" y2="740"/>
+    <line x1="90" y1="940" x2="990" y2="940"/><line x1="90" y1="1140" x2="990" y2="1140"/>
+    <line x1="90" y1="1340" x2="990" y2="1340"/>
+  </g>
+  <!-- Candlesticks -->
+  <g>
+    <line x1="180" y1="1100" x2="180" y2="1280" stroke="#34d399" stroke-width="5"/><rect x="158" y="1140" width="44" height="100" rx="8" fill="#10b981"/>
+    <line x1="280" y1="1040" x2="280" y2="1220" stroke="#f43f5e" stroke-width="5"/><rect x="258" y="1090" width="44" height="80" rx="8" fill="#f43f5e"/>
+    <line x1="380" y1="940" x2="380" y2="1160" stroke="#34d399" stroke-width="5"/><rect x="358" y="990" width="44" height="130" rx="8" fill="#10b981"/>
+    <line x1="480" y1="860" x2="480" y2="1080" stroke="#34d399" stroke-width="5"/><rect x="458" y="890" width="44" height="120" rx="8" fill="#34d399"/>
+    <line x1="580" y1="810" x2="580" y2="1020" stroke="#f43f5e" stroke-width="5"/><rect x="558" y="850" width="44" height="110" rx="8" fill="#f43f5e"/>
+    <line x1="680" y1="680" x2="680" y2="960" stroke="#34d399" stroke-width="5"/><rect x="658" y="720" width="44" height="180" rx="8" fill="#10b981"/>
+    <line x1="780" y1="590" x2="780" y2="850" stroke="#34d399" stroke-width="5"/><rect x="758" y="620" width="44" height="160" rx="8" fill="#34d399"/>
+    <line x1="880" y1="640" x2="880" y2="890" stroke="#f43f5e" stroke-width="5"/><rect x="858" y="670" width="44" height="150" rx="8" fill="#f43f5e"/>
+  </g>
+</svg>

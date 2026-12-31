@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1920">
+  <defs>
+    <linearGradient id="dawn" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0b132b"/><stop offset="42%" stop-color="#3a2c4f"/><stop offset="66%" stop-color="#f97316"/><stop offset="76%" stop-color="#1f2937"/><stop offset="100%" stop-color="#090d16"/>
+    </linearGradient>
+    <radialGradient id="sun" cx="50%" cy="62%" r="28%">
+      <stop offset="0%" stop-color="#fde047" stop-opacity="0.92"/><stop offset="45%" stop-color="#fb923c" stop-opacity="0.45"/><stop offset="100%" stop-color="#fb923c" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1080" height="1920" fill="url(#dawn)"/>
+  <circle cx="540" cy="1120" r="240" fill="url(#sun)"/>
+  <circle cx="540" cy="1130" r="108" fill="#fef08a" opacity="0.92"/>
+  <!-- Running track horizon lines -->
+  <path d="M0 1320 L1080 1320 L1080 1920 L0 1920 Z" fill="#181214"/>
+  <g stroke="#fb923c" stroke-opacity="0.38" stroke-width="6">
+    <line x1="540" y1="1240" x2="60" y2="1920"/><line x1="540" y1="1240" x2="290" y2="1920"/>
+    <line x1="540" y1="1240" x2="540" y2="1920"/><line x1="540" y1="1240" x2="790" y2="1920"/>
+    <line x1="540" y1="1240" x2="1020" y2="1920"/>
+  </g>
+  <!-- Distant skyline silhouette -->
+  <path d="M0 1240h90v-80h70v80h60v-130h90v130h120v-60h60v60h110v-110h80v110h90v-145h80v145h230v85H0Z" fill="#0d0b12"/>
+  <!-- Subtle minimal stats badge top-left (not centered!) -->
+  <g transform="translate(80,260)" font-family="Inter, Segoe UI, sans-serif">
+    <rect width="260" height="92" rx="22" fill="#000000" fill-opacity="0.38" stroke="#ffffff" stroke-opacity="0.18" stroke-width="2"/>
+    <text x="26" y="40" fill="#fde68a" font-size="22" font-weight="700" letter-spacing="2">05:42 WIB</text>
+    <text x="26" y="72" fill="#ffffff" font-size="28" font-weight="800">5.02 km · Easy</text>
+  </g>
+</svg>

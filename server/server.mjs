@@ -4,7 +4,7 @@ import multer from 'multer';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getDb, getSetting, setSetting, seedSampleWorld, seedAutonomousDebates, seedMultiDomainWorld, UPLOADS_DIR, PROJECT_ROOT, uid } from './db.mjs';
+import { getDb, getSetting, setSetting, seedSampleWorld, seedAutonomousDebates, seedMultiDomainWorld, upgradeSeedStoriesAndMusic, seedAuthenticSocialPosts, UPLOADS_DIR, PROJECT_ROOT, uid } from './db.mjs';
 import { analyzePsychology, computeStaggeredDelaySeconds, computeUserEvaluation, domainLabel, patternLabel } from './psych.mjs';
 import { isBridgeEnabled, runOptionalBridge, testBridgeConnection, transcribeViaBridge } from './llm_bridge.mjs';
 import { DEFAULT_PERSONAS, DEFAULT_USER_PROFILE } from './personas.mjs';
@@ -135,6 +135,14 @@ app.get('/media/:filename', (req, res) => {
   const clean = path.basename(req.params.filename);
   const full = path.join(UPLOADS_DIR, clean);
   if (!full.startsWith(UPLOADS_DIR)) return res.status(403).end();
+  streamFileWithRange(req, res, full);
+});
+
+app.get('/seed/audio/:filename', (req, res) => {
+  const clean = path.basename(req.params.filename);
+  const audioDir = path.join(PUBLIC_SEED_DIR, 'audio');
+  const full = path.join(audioDir, clean);
+  if (!full.startsWith(audioDir)) return res.status(403).end();
   streamFileWithRange(req, res, full);
 });
 
@@ -466,10 +474,10 @@ app.post('/api/posts', async (req, res) => {
   db.prepare(`
     INSERT INTO posts (
       id, app, author_type, author_persona_id, media_type, media_urls_json, aspect_ratio, bg_gradient,
-      title, caption, hashtags_json, music_title, domain, psych_patterns_json, ego_heat,
+      title, caption, hashtags_json, music_title, music_url, domain, psych_patterns_json, ego_heat,
       likes_count, user_liked, saved, reposts_count, user_reposted, shares_count,
       views_count, target_views, mcp_status, is_seed, created_at
-    ) VALUES (?, ?, 'user', NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, 0, 0, 1, ?, ?, 0, ?)
+    ) VALUES (?, ?, 'user', NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, 0, 0, 1, ?, ?, 0, ?)
   `).run(
     postId,
     targetApp,
@@ -481,6 +489,7 @@ app.post('/api/posts', async (req, res) => {
     caption,
     JSON.stringify(hashtags),
     body.music_title || (targetApp === 'tiktoxin' ? 'Suara asli — ruang refleksi' : ''),
+    body.music_url || null,
     analysis.domain,
     JSON.stringify(analysis.patterns),
     analysis.ego_heat,
@@ -690,28 +699,38 @@ app.get('/api/stories', (_req, res) => {
 
 app.post('/api/stories', (req, res) => {
   const db = getDb();
-  const text = String(req.body?.text || '').trim();
+  const text = String(req.body?.caption || req.body?.text || '').trim();
   const mediaUrl = req.body?.media_url || null;
+  const mediaType = ['video', 'image', 'text'].includes(req.body?.media_type)
+    ? req.body.media_type
+    : mediaUrl
+      ? inferMediaType(mediaUrl)
+      : 'text';
+  const musicTitle = String(req.body?.music_title || '').trim();
+  const musicUrl = req.body?.music_url || null;
   if (!text && !mediaUrl) return res.status(400).json({ error: 'Isi teks atau media story.' });
   const now = Date.now();
   const id = uid('st');
   db.prepare(`
     INSERT INTO stories (
-      id, author_type, author_persona_id, media_type, media_url, text, bg_gradient,
-      views_count, seen_by_user, expires_at, created_at
-    ) VALUES (?, 'user', NULL, ?, ?, ?, ?, 1, 1, ?, ?)
+      id, author_type, author_persona_id, media_type, media_url, text, caption, music_title, music_url,
+      bg_gradient, views_count, seen_by_user, expires_at, created_at
+    ) VALUES (?, 'user', NULL, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?)
   `).run(
     id,
-    mediaUrl ? inferMediaType(mediaUrl) : 'text',
+    mediaType,
     mediaUrl,
     text,
+    text,
+    musicTitle,
+    musicUrl,
     req.body?.bg_gradient || 'from-zinc-800 via-neutral-900 to-black',
     now + 24 * 3_600_000,
     now
   );
 
   // Also queue newly uploaded Story directly into mcp_queue so MCP immediately sees it!
-  const analysis = analyzePsychology(text, { app: 'miragram', mediaType: mediaUrl ? inferMediaType(mediaUrl) : 'text' });
+  const analysis = analyzePsychology(text, { app: 'miragram', mediaType });
   const queueId = uid('mcpq');
   db.prepare(`
     INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at)
@@ -721,8 +740,11 @@ app.post('/api/stories', (req, res) => {
     id,
     JSON.stringify({
       story_id: id,
+      media_type: mediaType,
       text,
+      caption: text,
       media_url: mediaUrl,
+      music_title: musicTitle,
       domain: analysis.domain,
       patterns: analysis.patterns,
       ego_heat: analysis.ego_heat,
@@ -737,7 +759,8 @@ app.post('/api/stories', (req, res) => {
 
 app.post('/api/stories/:id/seen', (req, res) => {
   const db = getDb();
-  db.prepare('UPDATE stories SET seen_by_user = 1 WHERE id = ?').run(req.params.id);
+  const info = db.prepare('UPDATE stories SET seen_by_user = 1 WHERE id = ? AND seen_by_user = 0').run(req.params.id);
+  if (info.changes > 0) broadcast({ type: 'stories_updated' });
   res.json({ ok: true });
 });
 
@@ -1138,6 +1161,8 @@ app.post('/api/reset-seed', (_req, res) => {
   seedSampleWorld(db);
   seedAutonomousDebates(db);
   seedMultiDomainWorld(db);
+  upgradeSeedStoriesAndMusic(db);
+  seedAuthenticSocialPosts(db);
   broadcast({ type: 'full_refresh' });
   res.json({ ok: true });
 });

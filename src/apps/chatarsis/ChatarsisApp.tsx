@@ -10,6 +10,8 @@ import { Avatar, PersonaTag } from '../../components/Avatar';
 import { MediaPicker, StickerBubble } from '../../components/MediaPickers';
 import { DopamindLogo } from '../../components/DopamindLogo';
 import { VoiceNoteBubble, VoiceRecorderBar, type VoiceNotePayload } from '../../components/VoiceRecorder';
+import { StoryViewerModal } from '../../components/StoryViewerModal';
+import { StoryCreatorModal } from '../../components/StoryCreatorModal';
 
 interface ChatarsisAppProps {
   threads: ChatThread[];
@@ -61,7 +63,9 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
   const [groupTitle, setGroupTitle] = useState('');
   const [groupMembers, setGroupMembers] = useState<string[]>(['stoic', 'skeptic', 'realist']);
   const [statusDraft, setStatusDraft] = useState('');
-  const [selectedStory, setSelectedStory] = useState<Story | null>(null);
+  const [selectedStoryId, setSelectedStoryId] = useState<string | null>(null);
+  const [showStoryCreator, setShowStoryCreator] = useState(false);
+  const [showSeenStories, setShowSeenStories] = useState(false);
   const [reactMsgId, setReactMsgId] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -461,48 +465,131 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
           </>
         ) : (
           <div className="flex flex-1 flex-col overflow-hidden">
-            <div className="px-4 pt-4 pb-3">
-              <h2 className="text-lg font-bold">Status Refleksi</h2>
-              <p className="text-[11px] text-zinc-500">Catatan singkat yang menguap dalam 24 jam</p>
-            </div>
-            <form onSubmit={postStatus} className="px-4 pb-4 space-y-2 border-b border-white/10">
-              <textarea
-                rows={2}
-                value={statusDraft}
-                onChange={(e) => setStatusDraft(e.target.value)}
-                placeholder="Tulis status jujur hari ini..."
-                className={`w-full resize-none rounded-xl border p-2.5 text-xs outline-none ${
-                  isDark ? 'border-white/10 bg-[#242626] text-white' : 'border-zinc-200 bg-zinc-50'
-                }`}
-              />
+            <div className="flex items-center justify-between px-4 pt-4 pb-3">
+              <div>
+                <h2 className="text-lg font-bold">Status</h2>
+                <p className="text-[11px] text-zinc-500">Foto, video & lagu (hilang dari Terbaru setelah dibaca)</p>
+              </div>
               <button
-                type="submit"
-                className="w-full rounded-xl bg-[#21c063] py-2 text-xs font-bold text-black hover:brightness-110"
+                onClick={() => setShowStoryCreator(true)}
+                className="anim-btn-press flex h-9 w-9 items-center justify-center rounded-full bg-[#21c063] text-black hover:brightness-110"
+                title="Buat status foto/video/lagu"
               >
-                Bagikan Status
+                <Plus className="h-4 w-4 stroke-[2.5]" />
               </button>
-            </form>
-            <div className="flex-1 overflow-y-auto p-3 space-y-1">
-              {stories.map((s) => (
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-3 pb-4 space-y-4">
+              {/* My Status shortcut */}
+              <div className="space-y-1.5">
                 <button
-                  key={s.id}
-                  onClick={() => setSelectedStory(s)}
-                  className={`flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left ${isDark ? 'hover:bg-[#242626]' : 'hover:bg-zinc-100'}`}
+                  onClick={() => setShowStoryCreator(true)}
+                  className={`flex w-full items-center gap-3 rounded-xl px-2.5 py-2.5 text-left transition ${isDark ? 'hover:bg-[#242626]' : 'hover:bg-zinc-100'}`}
                 >
-                  <Avatar
-                    initials={s.persona?.initials || state.user_profile.avatar_initials}
-                    gradient={s.persona?.avatar_gradient || state.user_profile.avatar_color}
-                    size="sm"
-                    ring={!s.seen_by_user}
-                  />
+                  <div className="relative">
+                    <Avatar initials={state.user_profile.avatar_initials} gradient={state.user_profile.avatar_color} size="sm" className="!h-11 !w-11" />
+                    <span className="absolute -right-0.5 -bottom-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-[#21c063] text-[10px] font-bold text-black ring-2 ring-[#161717]">+</span>
+                  </div>
                   <div className="min-w-0">
-                    <p className="truncate text-xs font-semibold">
-                      {s.author_type === 'user' ? 'Status Saya' : s.persona?.display_name}
-                    </p>
-                    <p className="truncate text-[11px] text-zinc-500">{timeAgo(s.created_at)} • {s.views_count} dilihat</p>
+                    <p className="text-xs font-bold">Status saya</p>
+                    <p className="text-[11px] text-zinc-400">Tambah foto, video, caption & lagu</p>
                   </div>
                 </button>
-              ))}
+                {stories.filter((s) => s.author_type === 'user').map((s) => (
+                  <button
+                    key={s.id}
+                    onClick={() => setSelectedStoryId(s.id)}
+                    className={`flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition ${isDark ? 'hover:bg-[#242626]' : 'hover:bg-zinc-100'}`}
+                  >
+                    <div className="h-10 w-10 shrink-0 overflow-hidden rounded-full ring-2 ring-[#21c063]/60 bg-black">
+                      {s.media_type === 'video' && s.media_url ? (
+                        <video src={`${s.media_url}#t=0.4`} preload="metadata" muted className="h-full w-full object-cover" />
+                      ) : s.media_type === 'image' && s.media_url ? (
+                        <img src={s.media_url} alt="" className="h-full w-full object-cover" />
+                      ) : (
+                        <Avatar initials={state.user_profile.avatar_initials} gradient={s.bg_gradient} size="sm" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-semibold">Statusku · {s.media_type === 'video' ? 'Video' : s.media_type === 'image' ? 'Foto' : 'Teks'}</p>
+                      <p className="truncate text-[11px] text-zinc-400">{s.caption || s.text}</p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+
+              {/* Unread ("Terbaru") */}
+              {(() => {
+                const unread = stories.filter((s) => s.author_type === 'persona' && !s.seen_by_user);
+                const viewed = stories.filter((s) => s.author_type === 'persona' && s.seen_by_user);
+                return (
+                  <>
+                    <div className="space-y-1">
+                      <p className="px-2 text-[11px] font-bold uppercase tracking-wider text-[#21c063]">
+                        Terbaru ({unread.length})
+                      </p>
+                      {unread.length === 0 ? (
+                        <p className="px-2 py-3 text-xs text-zinc-500">Semua status terbaru sudah kamu lihat.</p>
+                      ) : unread.map((s) => (
+                        <button
+                          key={s.id}
+                          onClick={() => setSelectedStoryId(s.id)}
+                          className={`flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition ${isDark ? 'hover:bg-[#242626]' : 'hover:bg-zinc-100'}`}
+                        >
+                          <div className="h-11 w-11 shrink-0 overflow-hidden rounded-full p-[2px] ring-2 ring-[#21c063] bg-black">
+                            {s.media_type === 'video' && s.media_url ? (
+                              <video src={`${s.media_url}#t=0.4`} preload="metadata" muted className="h-full w-full rounded-full object-cover" />
+                            ) : s.media_type === 'image' && s.media_url ? (
+                              <img src={s.media_url} alt="" className="h-full w-full rounded-full object-cover" />
+                            ) : (
+                              <Avatar initials={s.persona?.initials || 'DM'} gradient={s.persona?.avatar_gradient} size="sm" className="!h-full !w-full" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-xs font-bold">{s.persona?.display_name}</p>
+                            <p className="truncate text-[11px] text-zinc-400">
+                              {s.media_type === 'video' ? 'Video' : s.media_type === 'image' ? 'Foto' : 'Teks'} · {timeAgo(s.created_at)}{s.music_title ? ' · ♪' : ''}
+                            </p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+
+                    {viewed.length > 0 && (
+                      <div className="space-y-1 pt-2 border-t border-white/10">
+                        <button
+                          onClick={() => setShowSeenStories((v) => !v)}
+                          className="flex w-full items-center justify-between px-2 py-1 text-[11px] font-bold uppercase tracking-wider text-zinc-500 hover:text-zinc-300"
+                        >
+                          <span>Sudah dilihat ({viewed.length})</span>
+                          <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showSeenStories ? 'rotate-180' : ''}`} />
+                        </button>
+                        {showSeenStories && viewed.map((s) => (
+                          <button
+                            key={s.id}
+                            onClick={() => setSelectedStoryId(s.id)}
+                            className={`flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left opacity-65 transition hover:opacity-100 ${isDark ? 'hover:bg-[#242626]' : 'hover:bg-zinc-100'}`}
+                          >
+                            <div className="h-10 w-10 shrink-0 overflow-hidden rounded-full ring-2 ring-zinc-500/60 bg-black">
+                              {s.media_type === 'video' && s.media_url ? (
+                                <video src={`${s.media_url}#t=0.4`} preload="metadata" muted className="h-full w-full object-cover" />
+                              ) : s.media_type === 'image' && s.media_url ? (
+                                <img src={s.media_url} alt="" className="h-full w-full object-cover" />
+                              ) : (
+                                <Avatar initials={s.persona?.initials || 'DM'} gradient={s.persona?.avatar_gradient} size="sm" className="!h-full !w-full" />
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-xs font-semibold">{s.persona?.display_name}</p>
+                              <p className="truncate text-[11px] text-zinc-500">Sudah dibaca · {timeAgo(s.created_at)}</p>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
             </div>
           </div>
         )}
@@ -981,30 +1068,38 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
         </div>
       )}
 
-      {/* Story Viewer Modal */}
-      {selectedStory && (
-        <div
-          onClick={() => setSelectedStory(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-6"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className={`relative flex aspect-[9/16] max-h-[82vh] flex-col items-center justify-center rounded-2xl border border-white/15 bg-gradient-to-br p-8 text-center shadow-2xl ${selectedStory.bg_gradient}`}
-          >
-            <button
-              onClick={() => setSelectedStory(null)}
-              className="absolute top-3 right-3 rounded-full bg-black/40 p-1.5 text-white"
-            >
-              <X className="h-4 w-4" />
-            </button>
-            <p className="mb-4 text-xs font-bold text-emerald-300">
-              {selectedStory.author_type === 'user' ? 'Status Saya' : selectedStory.persona?.display_name}
-            </p>
-            <p className="whitespace-pre-line text-xl font-bold leading-snug text-white">{selectedStory.text}</p>
-            <p className="mt-6 text-[11px] text-zinc-400">{selectedStory.views_count} dilihat</p>
-          </div>
-        </div>
+      {/* Unified Photo / Video / Music Story Viewer with Swipe-Up Reply */}
+      {selectedStoryId && (
+        <StoryViewerModal
+          stories={stories}
+          initialStoryId={selectedStoryId}
+          userProfile={state.user_profile}
+          onClose={() => setSelectedStoryId(null)}
+          onSeen={async (sid) => {
+            await api(`/api/stories/${sid}/seen`, { method: 'POST' }).catch(() => {});
+            onRefreshStories();
+          }}
+          onReply={async (sid, body) => {
+            const res = await api<{ thread_id: string }>(`/api/stories/${sid}/reply`, {
+              method: 'POST',
+              body: JSON.stringify({ body }),
+            });
+            setSelectedStoryId(null);
+            setPaneTab('chats');
+            if (res.thread_id) onSelectThread(res.thread_id);
+            onRefreshChats();
+            onNotify?.('Komentar status terkirim.');
+          }}
+        />
       )}
+
+      <StoryCreatorModal
+        open={showStoryCreator}
+        title="Buat Status WhatsApp (Foto / Video / Lagu)"
+        isDark={isDark}
+        onClose={() => setShowStoryCreator(false)}
+        onCreated={onRefreshStories}
+      />
     </div>
   );
 };

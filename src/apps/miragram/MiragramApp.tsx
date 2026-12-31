@@ -11,6 +11,8 @@ import { Avatar, PersonaTag } from '../../components/Avatar';
 import { MediaPicker, StickerBubble } from '../../components/MediaPickers';
 import { DopamindLogo } from '../../components/DopamindLogo';
 import { VoiceNoteBubble, VoiceRecorderBar, type VoiceNotePayload } from '../../components/VoiceRecorder';
+import { StoryViewerModal } from '../../components/StoryViewerModal';
+import { StoryCreatorModal } from '../../components/StoryCreatorModal';
 
 interface MiragramAppProps {
   posts: Post[];
@@ -61,8 +63,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
   const [moreOpen, setMoreOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [detailPostId, setDetailPostId] = useState<string | null>(null);
-  const [activeStory, setActiveStory] = useState<Story | null>(null);
-  const [storyReply, setStoryReply] = useState('');
+  const [activeStoryId, setActiveStoryId] = useState<string | null>(null);
   const [modalComment, setModalComment] = useState('');
   const [popHeartId, setPopHeartId] = useState<string | null>(null);
   const [expandedCaps, setExpandedCaps] = useState<Record<string, boolean>>({});
@@ -140,13 +141,13 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       if (detailPostId) setDetailPostId(null);
-      else if (activeStory) setActiveStory(null);
+      else if (activeStoryId) setActiveStoryId(null);
       else if (showAllPeople) setShowAllPeople(false);
       else if (showAddStory) setShowAddStory(false);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [detailPostId, activeStory, showAllPeople, showAddStory]);
+  }, [detailPostId, activeStoryId, showAllPeople, showAddStory]);
 
   async function sendDm(e: React.FormEvent) {
     e.preventDefault();
@@ -212,23 +213,8 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
     onRefreshPosts();
   }
 
-  async function openStory(s: Story) {
-    setActiveStory(s);
-    setStoryReply('');
-    await api(`/api/stories/${s.id}/seen`, { method: 'POST' }).catch(() => {});
-    onRefreshStories();
-  }
-
-  async function sendStoryReply(e: React.FormEvent) {
-    e.preventDefault();
-    if (!activeStory || !storyReply.trim()) return;
-    await api(`/api/stories/${activeStory.id}/reply`, {
-      method: 'POST',
-      body: JSON.stringify({ body: storyReply.trim() }),
-    });
-    setStoryReply('');
-    setActiveStory(null);
-    onSwitchApp('chatarsis');
+  function openStory(s: Story) {
+    setActiveStoryId(s.id);
   }
 
   async function createStory(e: React.FormEvent) {
@@ -542,24 +528,32 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                       Your story
                     </span>
                   </button>
-                  {stories.map((s) => (
-                    <button
-                      key={s.id}
-                      onClick={() => openStory(s)}
-                      className="flex shrink-0 flex-col items-center gap-1"
-                    >
-                      <Avatar
-                        initials={s.persona?.initials || state.user_profile.avatar_initials}
-                        gradient={s.persona?.avatar_gradient || state.user_profile.avatar_color}
-                        size="lg"
-                        ring={!s.seen_by_user}
-                        className="!h-[56px] !w-[56px]"
-                      />
-                      <span className="w-16 truncate text-center text-[11px]" style={{ color: 'var(--ig-primary-text)' }}>
-                        {s.author_type === 'user' ? 'kamu' : s.persona?.display_name}
-                      </span>
-                    </button>
-                  ))}
+                  {[...stories]
+                    .sort((a, b) => Number(Boolean(a.seen_by_user)) - Number(Boolean(b.seen_by_user)))
+                    .map((s) => {
+                      const isSeen = Boolean(s.seen_by_user) && s.author_type === 'persona';
+                      return (
+                        <button
+                          key={s.id}
+                          onClick={() => openStory(s)}
+                          className={`anim-btn-press flex shrink-0 flex-col items-center gap-1 transition ${isSeen ? 'opacity-55 hover:opacity-90' : ''}`}
+                          title={isSeen ? 'Sudah dilihat' : 'Belum dilihat'}
+                        >
+                          <div className={isSeen ? 'rounded-full p-[2px] ring-2 ring-zinc-500/60' : ''}>
+                            <Avatar
+                              initials={s.persona?.initials || state.user_profile.avatar_initials}
+                              gradient={s.persona?.avatar_gradient || state.user_profile.avatar_color}
+                              size="lg"
+                              ring={!isSeen && !s.seen_by_user}
+                              className="!h-[56px] !w-[56px]"
+                            />
+                          </div>
+                          <span className="w-16 truncate text-center text-[11px]" style={{ color: isSeen ? 'var(--ig-secondary-text)' : 'var(--ig-primary-text)' }}>
+                            {s.author_type === 'user' ? 'kamu' : s.persona?.display_name}
+                          </span>
+                        </button>
+                      );
+                    })}
                 </div>
               )}
 
@@ -1512,51 +1506,28 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
         </div>
       )}
 
-      {/* Story Viewer */}
-      {activeStory && (
-        <div
-          onClick={() => setActiveStory(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center p-6"
-          style={{ backgroundColor: 'rgba(12,16,20,0.92)' }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className={`relative flex aspect-[9/16] max-h-[85vh] w-[360px] flex-col justify-between overflow-hidden rounded-2xl border border-white/15 bg-gradient-to-br p-5 ${activeStory.bg_gradient}`}
-          >
-            <div>
-              <div className="h-0.5 w-full overflow-hidden rounded-full bg-white/25">
-                <div className="h-full w-2/3 bg-white" />
-              </div>
-              <div className="mt-3 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Avatar
-                    initials={activeStory.persona?.initials || state.user_profile.avatar_initials}
-                    gradient={activeStory.persona?.avatar_gradient}
-                    size="xs"
-                  />
-                  <span className="text-xs font-semibold text-white">
-                    {activeStory.author_type === 'user' ? 'kamu' : activeStory.persona?.handle}
-                  </span>
-                </div>
-                <button onClick={() => setActiveStory(null)} className="text-white">
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-            <p className="whitespace-pre-line text-center text-xl font-bold leading-snug text-white">{activeStory.text}</p>
-            <form onSubmit={sendStoryReply} className="flex items-center gap-2">
-              <input
-                value={storyReply}
-                onChange={(e) => setStoryReply(e.target.value)}
-                placeholder="Reply to Chatarsis..."
-                className="flex-1 rounded-full border border-white/25 bg-black/35 px-4 py-2 text-xs text-white outline-none"
-              />
-              <button type="submit" className="rounded-full bg-white/20 p-2 text-white">
-                <Send className="h-3.5 w-3.5" />
-              </button>
-            </form>
-          </div>
-        </div>
+      {/* Unified Photo / Video / Music Story Viewer with Swipe-Up Commenting */}
+      {activeStoryId && (
+        <StoryViewerModal
+          stories={[...stories].sort((a, b) => Number(Boolean(a.seen_by_user)) - Number(Boolean(b.seen_by_user)))}
+          initialStoryId={activeStoryId}
+          userProfile={state.user_profile}
+          onClose={() => setActiveStoryId(null)}
+          onSeen={async (sid) => {
+            await api(`/api/stories/${sid}/seen`, { method: 'POST' }).catch(() => {});
+            onRefreshStories();
+          }}
+          onReply={async (sid, body) => {
+            const res = await api<{ thread_id: string }>(`/api/stories/${sid}/reply`, {
+              method: 'POST',
+              body: JSON.stringify({ body }),
+            });
+            setActiveStoryId(null);
+            if (res.thread_id) setDmThreadId(res.thread_id);
+            setSection('messages');
+            onRefreshChats();
+          }}
+        />
       )}
 
       {/* See All People Modal (all 25 varied human accounts) */}
@@ -1603,39 +1574,13 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
         </div>
       )}
 
-      {/* Create Story / Note Modal */}
-      {showAddStory && (
-        <div className="anim-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4" onClick={() => setShowAddStory(false)}>
-          <form
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={createStory}
-            className="anim-scale-in w-full max-w-sm rounded-2xl border p-5 space-y-3"
-            style={{ backgroundColor: 'var(--ig-elevated-background)', borderColor: 'var(--ig-separator)' }}
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold">{composerKind === 'note' ? 'New Note (24 jam)' : 'New Story'}</h3>
-              <button type="button" onClick={() => { setShowAddStory(false); setComposerKind('story'); }}>
-                <X className="h-4 w-4 opacity-70" />
-              </button>
-            </div>
-            <textarea
-              rows={3}
-              value={newStoryText}
-              onChange={(e) => setNewStoryText(e.target.value)}
-              placeholder={composerKind === 'note' ? 'Catatan singkat di atas profilmu...' : 'Pikiran singkat 24 jam...'}
-              className="w-full resize-none rounded-xl border p-3 text-xs outline-none"
-              style={{ backgroundColor: 'var(--ig-primary-background)', borderColor: 'var(--ig-separator)' }}
-            />
-            <button
-              type="submit"
-              className="anim-btn-press w-full rounded-xl py-2 text-xs font-bold text-white"
-              style={{ backgroundColor: 'var(--ig-primary-button)' }}
-            >
-              {composerKind === 'note' ? 'Bagikan Note' : 'Share Story'}
-            </button>
-          </form>
-        </div>
-      )}
+      <StoryCreatorModal
+        open={showAddStory}
+        title={composerKind === 'note' ? 'Buat Note / Story Baru' : 'Buat Story Miragram (Foto / Video / Lagu)'}
+        isDark={isDark}
+        onClose={() => { setShowAddStory(false); setComposerKind('story'); }}
+        onCreated={onRefreshStories}
+      />
     </div>
   );
 };

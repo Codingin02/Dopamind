@@ -4,23 +4,27 @@ import {
   MoreHorizontal, Search, Heart, MessageCircle, Bookmark, Share2,
   Repeat2, Play, Pause, Volume2, VolumeX, ChevronUp, ChevronDown,
   PanelLeftClose, PanelLeftOpen, X, Trash2, Eye, AtSign, Smile,
-  Cpu, Camera, Sun, Moon, Subtitles, SlidersHorizontal, Image as ImageIcon, Mic, LayoutGrid,
+  Cpu, Camera, Sun, Moon, Subtitles, SlidersHorizontal, Image as ImageIcon, Mic, LayoutGrid, Music,
 } from 'lucide-react';
 import { api, countdownLabel, formatClock, formatCount, heatColor, heatLabel, timeAgo, uploadMediaFile } from '../../lib/api';
-import type { AppKey, AppStateOverview, ChatMessage, ChatThread, NotificationItem, Persona, Post, PostComment } from '../../lib/types';
+import type { AppKey, AppStateOverview, ChatMessage, ChatThread, NotificationItem, Persona, Post, PostComment, Story } from '../../lib/types';
 import { Avatar, PersonaTag } from '../../components/Avatar';
 import { MediaPicker, StickerBubble } from '../../components/MediaPickers';
 import { DopamindLogo } from '../../components/DopamindLogo';
 import { VoiceNoteBubble, VoiceRecorderBar, type VoiceNotePayload } from '../../components/VoiceRecorder';
+import { StoryViewerModal } from '../../components/StoryViewerModal';
+import { StoryCreatorModal } from '../../components/StoryCreatorModal';
 
 interface TikToxinAppProps {
   posts: Post[];
+  stories: Story[];
   state: AppStateOverview;
   personas: Persona[];
   threads: ChatThread[];
   notifications: NotificationItem[];
   onRefreshPosts: () => void;
   onRefreshChats: () => void;
+  onRefreshStories: () => void;
   onOpenUpload: (app: 'tiktoxin' | 'miragram') => void;
   onSharePost: (post: Post) => void;
   onSwitchApp: (app: AppKey) => void;
@@ -57,12 +61,14 @@ const TakoIcon: React.FC<{ active?: boolean }> = ({ active }) => (
 
 export const TikToxinApp: React.FC<TikToxinAppProps> = ({
   posts,
+  stories,
   state,
   personas,
   threads,
   notifications,
   onRefreshPosts,
   onRefreshChats,
+  onRefreshStories,
   onOpenUpload,
   onSharePost,
   onSwitchApp,
@@ -101,8 +107,11 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
   const [dmPickerOpen, setDmPickerOpen] = useState(false);
   const [dmRecording, setDmRecording] = useState(false);
   const [commentPickerOpen, setCommentPickerOpen] = useState(false);
+  const [activeStoryId, setActiveStoryId] = useState<string | null>(null);
+  const [showStoryCreator, setShowStoryCreator] = useState(false);
   const dmFileRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const bgAudioRef = useRef<HTMLAudioElement>(null);
 
   const activeDmThread = useMemo(
     () => threads.find((t) => t.id === dmThreadId) || threads[0] || null,
@@ -215,6 +224,25 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
   useEffect(() => {
     if (videoRef.current) videoRef.current.playbackRate = speed;
   }, [speed, currentPost?.id]);
+
+  // Play real local soundtrack attached to TikToxin post (respects pause/mute & stops when leaving feed!)
+  useEffect(() => {
+    const a = bgAudioRef.current;
+    if (!a) return;
+    const onFeed = section === 'foryou' || section === 'following' || section === 'friends';
+    if (!onFeed || !currentPost?.music_url || activeStoryId) {
+      a.pause();
+      return;
+    }
+    if (a.getAttribute('data-src') !== currentPost.music_url) {
+      a.src = currentPost.music_url;
+      a.setAttribute('data-src', currentPost.music_url);
+    }
+    a.volume = 0.35;
+    a.muted = muted;
+    if (paused) a.pause();
+    else a.play().catch(() => {});
+  }, [section, currentPost?.id, currentPost?.music_url, muted, paused, activeStoryId]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -728,6 +756,44 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                         )}
                       </div>
                     )}
+
+                    {currentPost.music_title && (
+                      <button
+                        onClick={() => setMuted((m) => !m)}
+                        className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-black/45 px-2.5 py-1 text-[11px] font-medium text-white/90 backdrop-blur hover:bg-black/65"
+                      >
+                        <Music className="h-3 w-3 text-[#25f4ee]" />
+                        <span className="max-w-[210px] truncate">{currentPost.music_title}</span>
+                        {!muted && currentPost.music_url && !paused && (
+                          <span className="inline-flex items-end gap-[2px] h-2.5">
+                            <span className="w-[2px] h-2 bg-[#25f4ee] animate-pulse" />
+                            <span className="w-[2px] h-2.5 bg-[#25f4ee] animate-pulse" style={{ animationDelay: '0.15s' }} />
+                          </span>
+                        )}
+                      </button>
+                    )}
+
+                    <div className="flex items-center gap-2 pt-0.5">
+                      <button
+                        onClick={() => setShowStoryCreator(true)}
+                        className="rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur hover:bg-white/25"
+                      >
+                        + Story
+                      </button>
+                      {[...stories]
+                        .sort((a, b) => Number(Boolean(a.seen_by_user)) - Number(Boolean(b.seen_by_user)))
+                        .slice(0, 5)
+                        .map((s) => (
+                          <button
+                            key={s.id}
+                            onClick={() => setActiveStoryId(s.id)}
+                            className={`rounded-full p-[1.5px] transition ${s.seen_by_user && s.author_type === 'persona' ? 'opacity-50 ring-1 ring-zinc-500' : 'ring-2 ring-[#25f4ee]'}`}
+                            title={s.author_type === 'user' ? 'Story kamu' : s.persona?.display_name}
+                          >
+                            <Avatar initials={s.persona?.initials || state.user_profile.avatar_initials} gradient={s.persona?.avatar_gradient} size="xs" className="!h-6 !w-6 !text-[9px]" />
+                          </button>
+                        ))}
+                    </div>
                   </div>
                 </div>
 
@@ -1543,6 +1609,39 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
           </div>
         </main>
       )}
+
+      <audio ref={bgAudioRef} loop />
+
+      {activeStoryId && (
+        <StoryViewerModal
+          stories={[...stories].sort((a, b) => Number(Boolean(a.seen_by_user)) - Number(Boolean(b.seen_by_user)))}
+          initialStoryId={activeStoryId}
+          userProfile={state.user_profile}
+          onClose={() => setActiveStoryId(null)}
+          onSeen={async (sid) => {
+            await api(`/api/stories/${sid}/seen`, { method: 'POST' }).catch(() => {});
+            onRefreshStories();
+          }}
+          onReply={async (sid, body) => {
+            const res = await api<{ thread_id: string }>(`/api/stories/${sid}/reply`, {
+              method: 'POST',
+              body: JSON.stringify({ body }),
+            });
+            setActiveStoryId(null);
+            if (res.thread_id) setDmThreadId(res.thread_id);
+            setSection('messages');
+            onRefreshChats();
+          }}
+        />
+      )}
+
+      <StoryCreatorModal
+        open={showStoryCreator}
+        title="Buat Story TikToxin (Foto / Video / Lagu)"
+        isDark={true}
+        onClose={() => setShowStoryCreator(false)}
+        onCreated={onRefreshStories}
+      />
     </div>
   );
 };

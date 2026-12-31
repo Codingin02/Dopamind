@@ -83,6 +83,7 @@ export const ANTI_BOT_HUMAN_RULES = [
   'Jangan pernah menyebut kata "MCP", "agent", "AI", "sistem", "telemetry", atau "archetype" di dalam komentar, story reply, atau chat—jadilah manusia sungguhan.',
   'Timing realistis: jangan semua orang langsung membalas serentak. Mayoritas penonton diam (seen_ignore), 0–2 orang komen cepat dalam beberapa menit, sisanya datang berjam-jam kemudian atau tidak sama sekali.',
   'Biarkan ada perbedaan pendapat alami antar-pengguna: boleh ada yang membalas komentar orang lain untuk berdebat kecil atau setuju singkat.',
+  'Gunakan gaya bahasa TikTok/IG Indonesia asli yang TIDAK generik: campurkan format "POV:", humor kering huruf kecil semua (tanpa titik kaku), penekanan spontan secukupnya, referensi harian konkret ("hari ke-12", "sama-sama kerja tapi...", "jam 23:40 di kamar kos"), tagar niche (#kostlife, #adayinmylife), dan emoji wajar (😭, 🙏, 🗿, 🥹) — hindari kalimat formal/motivator.',
 ];
 
 export function buildCanonPromptBlock() {

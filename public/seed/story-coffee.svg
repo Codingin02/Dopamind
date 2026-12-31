@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1920">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1b1410"/><stop offset="48%" stop-color="#362218"/><stop offset="100%" stop-color="#0d0a08"/>
+    </linearGradient>
+    <radialGradient id="lamp" cx="65%" cy="32%" r="48%">
+      <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.42"/><stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1080" height="1920" fill="url(#sky)"/>
+  <rect width="1080" height="1920" fill="url(#lamp)"/>
+  <!-- Window rain streaks -->
+  <g stroke="#fde68a" stroke-opacity="0.09" stroke-width="3">
+    <line x1="140" y1="120" x2="140" y2="960"/><line x1="360" y1="80" x2="360" y2="980"/>
+    <line x1="580" y1="150" x2="580" y2="940"/><line x1="820" y1="100" x2="820" y2="960"/>
+    <rect x="90" y="130" width="900" height="820" rx="28" fill="none" stroke="#ffffff" stroke-opacity="0.14" stroke-width="5"/>
+  </g>
+  <!-- Distant warm bokeh city lights -->
+  <g>
+    <circle cx="260" cy="700" r="34" fill="#fbbf24" opacity="0.22"/><circle cx="340" cy="760" r="22" fill="#f97316" opacity="0.28"/>
+    <circle cx="520" cy="670" r="42" fill="#fde68a" opacity="0.18"/><circle cx="710" cy="720" r="28" fill="#fb7185" opacity="0.2"/>
+    <circle cx="800" cy="640" r="18" fill="#38bdf8" opacity="0.22"/>
+  </g>
+  <!-- Desk surface -->
+  <rect x="0" y="1140" width="1080" height="780" fill="#18120e"/>
+  <rect x="0" y="1140" width="1080" height="12" fill="#453022" opacity="0.6"/>
+  <!-- Coffee mug -->
+  <g transform="translate(360,1040)">
+    <path d="M200 60c58 0 62 96 0 100" fill="none" stroke="#e7e5e4" stroke-width="24" stroke-linecap="round"/>
+    <rect x="0" y="0" width="210" height="230" rx="34" fill="#d6d3d1"/>
+    <ellipse cx="105" cy="18" rx="95" ry="20" fill="#3f2414"/>
+    <path d="M62 -30c-18-45 20-70 2-115M112 -25c-18-45 20-70 2-120M158 -32c-16-40 16-64 2-104" fill="none" stroke="#ffffff" stroke-opacity="0.28" stroke-width="8" stroke-linecap="round"/>
+  </g>
+  <!-- Open notebook -->
+  <g transform="translate(150,1360) rotate(-3)">
+    <rect width="760" height="240" rx="20" fill="#f5f5f4" opacity="0.92"/>
+    <line x1="380" y1="0" x2="380" y2="240" stroke="#a8a29e" stroke-width="4"/>
+    <g stroke="#78716c" stroke-opacity="0.45" stroke-width="5">
+      <line x1="48" y1="62" x2="320" y2="62"/><line x1="48" y1="104" x2="290" y2="104"/><line x1="48" y1="146" x2="240" y2="146"/>
+      <line x1="428" y1="62" x2="700" y2="62"/><line x1="428" y1="104" x2="660" y2="104"/>
+    </g>
+  </g>
+</svg>

@@ -96,6 +96,7 @@ export interface Post {
   caption: string;
   hashtags: string[];
   music_title: string;
+  music_url?: string | null;
   domain: string;
   domain_label: string;
   psych_patterns: string[];
@@ -127,6 +128,9 @@ export interface Story {
   media_type: string;
   media_url: string | null;
   text: string;
+  caption?: string;
+  music_title?: string;
+  music_url?: string | null;
   bg_gradient: string;
   views_count: number;
   seen_by_user: number;
