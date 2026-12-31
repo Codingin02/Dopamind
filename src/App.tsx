@@ -20,6 +20,7 @@ import { DopamindLogo } from './components/DopamindLogo';
 import { LauncherHub } from './components/LauncherHub';
 import { OnboardingModal } from './components/OnboardingModal';
 import { RepostModal } from './components/RepostModal';
+import { PersonaProfileModal } from './components/PersonaProfileModal';
 
 export const App: React.FC = () => {
   const [activeApp, setActiveApp] = useState<AppKey>('hub');
@@ -41,6 +42,7 @@ export const App: React.FC = () => {
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [profileModalMode, setProfileModalMode] = useState<'onboarding' | 'edit'>('edit');
   const [repostTarget, setRepostTarget] = useState<{ type: 'post' | 'story'; id: string; app: 'tiktoxin' | 'miragram' | 'chatarsis'; preview: string } | null>(null);
+  const [profilePersonaId, setProfilePersonaId] = useState<string | null>(null);
   const [weekendRecapReady, setWeekendRecapReady] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [sessionSec, setSessionSec] = useState(0);
@@ -60,6 +62,22 @@ export const App: React.FC = () => {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  // Android native back button event handler
+  useEffect(() => {
+    const onBack = () => {
+      if (profilePersonaId) { setProfilePersonaId(null); return; }
+      if (commandOpen) { setCommandOpen(false); return; }
+      if (uploadOpen) { setUploadOpen(false); return; }
+      if (sharePost) { setSharePost(null); return; }
+      if (repostTarget) { setRepostTarget(null); return; }
+      if (wrappedOpen) { setWrappedOpen(false); return; }
+      if (profileModalOpen) { setProfileModalOpen(false); return; }
+      if (activeApp !== 'hub') { setActiveApp('hub'); }
+    };
+    window.addEventListener('dopamind:back', onBack);
+    return () => window.removeEventListener('dopamind:back', onBack);
+  }, [profilePersonaId, commandOpen, uploadOpen, sharePost, repostTarget, wrappedOpen, profileModalOpen, activeApp]);
 
   // Gentle anti-doomscroll awareness timer inside social apps
   useEffect(() => {
@@ -193,7 +211,20 @@ export const App: React.FC = () => {
 
   return (
     <>
-      <div key={activeApp} className="anim-page-enter h-screen w-screen overflow-hidden">
+      {!state.onboarding_done && !profileModalOpen && (
+        <div className="fixed top-0 left-0 right-0 z-[72] flex items-center justify-center gap-3 bg-amber-500/95 px-3 py-1.5 text-[11px] font-semibold text-black shadow">
+          <span>Belum masuk profil lokal (Mode Tamu)</span>
+          <button
+            type="button"
+            onClick={() => { setProfileModalMode('onboarding'); setProfileModalOpen(true); }}
+            className="rounded-full bg-black px-2.5 py-0.5 text-[10.5px] font-bold text-white hover:bg-zinc-800"
+          >
+            Masuk / Atur Profil
+          </button>
+        </div>
+      )}
+
+      <div key={activeApp} className={`anim-page-enter h-screen w-screen overflow-hidden ${!state.onboarding_done && !profileModalOpen ? 'pt-7' : ''}`}>
         {activeApp === 'hub' && (
           <LauncherHub
             state={state}
@@ -230,6 +261,7 @@ export const App: React.FC = () => {
             onSwitchApp={setActiveApp}
             onOpenCommand={(tab = 'mcp') => { setCommandTab(tab); setCommandOpen(true); }}
             onOpenProfileEdit={() => { setProfileModalMode('edit'); setProfileModalOpen(true); }}
+            onOpenPersonaProfile={(id) => setProfilePersonaId(id)}
             onReadAllNotifs={readAllNotifs}
           />
         )}
@@ -245,6 +277,7 @@ export const App: React.FC = () => {
             onRefreshChats={() => { refreshChats(); refreshBootstrap(); }}
             onRefreshStories={refreshStories}
             onOpenRepost={(t) => setRepostTarget(t)}
+            onOpenPersonaProfile={(id) => setProfilePersonaId(id)}
             onSwitchApp={setActiveApp}
             onOpenCommand={(tab = 'mcp') => { setCommandTab(tab); setCommandOpen(true); }}
             onToggleTheme={toggleTheme}
@@ -266,6 +299,7 @@ export const App: React.FC = () => {
             onOpenUpload={(app) => { setUploadApp(app); setUploadOpen(true); }}
             onSharePost={(p) => setSharePost(p)}
             onOpenRepost={(t) => setRepostTarget(t)}
+            onOpenPersonaProfile={(id) => setProfilePersonaId(id)}
             onSwitchApp={setActiveApp}
             onOpenCommand={(tab = 'mcp') => { setCommandTab(tab); setCommandOpen(true); }}
             onOpenProfileEdit={() => { setProfileModalMode('edit'); setProfileModalOpen(true); }}
@@ -319,6 +353,19 @@ export const App: React.FC = () => {
         isDark={state.theme === 'dark'}
         onClose={() => setRepostTarget(null)}
         onChanged={() => { refreshPosts(); refreshStories(); }}
+        onOpenPersonaProfile={(id) => setProfilePersonaId(id)}
+      />
+
+      <PersonaProfileModal
+        personaId={profilePersonaId}
+        currentApp={activeApp}
+        onClose={() => setProfilePersonaId(null)}
+        onFollowChanged={() => refreshBootstrap()}
+        onOpenChat={async (app, threadId) => {
+          await refreshChats();
+          setActiveThreadId(threadId);
+          setActiveApp(app);
+        }}
       />
 
       <CommandCenter
@@ -335,6 +382,7 @@ export const App: React.FC = () => {
         onRefreshAll={refreshAll}
         onOpenWrapped={() => setWrappedOpen(true)}
         onOpenProfileEdit={() => { setCommandOpen(false); setProfileModalMode('edit'); setProfileModalOpen(true); }}
+        onLoggedOut={() => showToast('Keluar sesi — Mode Tamu aktif.')}
       />
 
       <WeeklyWrapped

@@ -61,6 +61,12 @@ if /I "%OPT_FFMPEG%"=="Y" (
   winget install --id Gyan.FFmpeg -e --source winget
 )
 
+set /p "OPT_FW=Buka port TCP 3740 di Firewall Private (agar HP Android di Wi-Fi sama bisa tersambung)? (Y/N): "
+if /I "%OPT_FW%"=="Y" (
+  netsh advfirewall firewall add rule name="Dopamind LAN Server (3740)" dir=in action=allow protocol=TCP localport=3740 profile=private
+  echo   - Aturan Firewall ditambahkan (khusus jaringan Private).
+)
+
 echo.
 echo [4/4] Info OmniRoute ^& Fitur Suara (Opsional):
 echo   - Voice Note otomatis memakai Web Speech API Bahasa Indonesia (id-ID) di Edge/Chrome.

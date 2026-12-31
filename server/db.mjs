@@ -325,6 +325,7 @@ function seedIfEmpty(db) {
     spoiler_tags: false, // HIDDEN by default so feed feels 100% real human social media!
     sound_enabled: false,
     onboarding_done: false,
+    chat_theme: 'default',
     user_profile: DEFAULT_USER_PROFILE,
     llm_bridge: {
       enabled: false,
@@ -375,6 +376,20 @@ function seedIfEmpty(db) {
     people_pleaser: { chat_style: 'long_writer', chat_style_note: 'Panjang minta maaf & ragu-ragu supaya tidak menyinggung.' },
     trend_chaser: { chat_style: 'bubble_spammer', chat_style_note: 'Babble antusias 3–5 bubble pendek kalau bahas tren/gadget/AI, tapi beda obrolan di tiap app!' },
     idealist_thinker: { chat_style: 'long_writer', chat_style_note: 'Panjang reflektif tenang soal makna, batas diri, dan pilihan hidup.' },
+    elektro_senior: { chat_style: 'fast_typer', chat_style_note: 'Praktis, langsung nanya hasil ukur & skema.' },
+    swim_coach: { chat_style: 'fast_typer', chat_style_note: 'Ringkas teknis soal napas, ritme, & recovery bahu.' },
+    shitposter: { chat_style: 'bubble_spammer', chat_style_note: 'Celetukan receh absurd 2–3 bubble pendek.' },
+    deadpan_joker: { chat_style: 'moody_cryptic', chat_style_note: 'Datar tanpa emoji, bikin mikir dua detik.' },
+    debate_essay: { chat_style: 'long_writer', chat_style_note: 'Terstruktur panjang, suka urai asumsi dari dua sisi.' },
+    one_word_guy: { chat_style: 'moody_cryptic', chat_style_note: 'Cuma 1–3 kata singkat: "valid", "nah", "berat".' },
+    sarcastic_roaster: { chat_style: 'fast_typer', chat_style_note: 'Cepat nangkep alasan halus lalu nyentil singkat.' },
+    midnight_poet: { chat_style: 'slow_replier', chat_style_note: 'Muncul larut malam dengan kalimat puitis pendek huruf kecil.' },
+    contrarian_devil: { chat_style: 'fast_typer', chat_style_note: 'Refleks lempar sudut pandang kebalikan biar gak echo chamber.' },
+    wholesome_aunt: { chat_style: 'slow_replier', chat_style_note: 'Hangat kayak kakak dewasa, selalu ingetin makan dan tidur.' },
+    skeptic_data: { chat_style: 'moody_cryptic', chat_style_note: 'Dingin objektif, nanya bukti dan rata-rata data.' },
+    chaos_student: { chat_style: 'bubble_spammer', chat_style_note: 'Babble keluhan tugas/lab & kopi sachet.' },
+    quiet_clapper: { chat_style: 'slow_replier', chat_style_note: 'Jarang komen, sering cuma like diam-diam.' },
+    hype_realist: { chat_style: 'fast_typer', chat_style_note: 'Antusias tapi tetap kasih rem realistis.' },
     antigravity: { chat_style: 'long_writer', chat_style_note: 'Menyesuaikan ritme obrolan secara natural — kadang singkat, kadang dalam.' },
   };
   const upsertPersona = db.prepare(`
@@ -440,6 +455,7 @@ function seedIfEmpty(db) {
   const msgCols = db.prepare(`PRAGMA table_info(chat_messages)`).all().map((c) => c.name);
   if (!msgCols.includes('pinned')) db.exec(`ALTER TABLE chat_messages ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;`);
   if (!msgCols.includes('starred')) db.exec(`ALTER TABLE chat_messages ADD COLUMN starred INTEGER NOT NULL DEFAULT 0;`);
+  if (!msgCols.includes('edited')) db.exec(`ALTER TABLE chat_messages ADD COLUMN edited INTEGER NOT NULL DEFAULT 0;`);
 
   // Seed initial world on a fresh database BEFORE running v1->v2 thread migration
   const postCount = db.prepare('SELECT COUNT(*) as c FROM posts').get().c;
@@ -538,8 +554,133 @@ function seedIfEmpty(db) {
     seedStreaksAnd2026Parity(db);
     setSetting(db, 'seed_version', 12);
   }
+  if (getSetting(db, 'seed_version', 1) < 13) {
+    seedExpandedCommunity(db, now, min, hr);
+    setSetting(db, 'seed_version', 13);
+  }
   // Always sync any locally downloaded videos in data/library/manifest.json into SQLite (idempotent INSERT OR IGNORE)
   syncDownloadedLibraryToDb(db, now, min, hr);
+}
+
+export function seedExpandedCommunity(db, now = Date.now(), min = 60_000, hr = 3_600_000) {
+  // Note: Do NOT create direct DM threads for the 14 new personas so default direct DMs remain < 23/app (14).
+  const insPost = db.prepare(`
+    INSERT OR IGNORE INTO posts (
+      id, app, author_type, author_persona_id, media_type, media_urls_json, aspect_ratio, bg_gradient,
+      title, caption, hashtags_json, music_title, music_url, domain, psych_patterns_json, ego_heat,
+      likes_count, user_liked, saved, reposts_count, user_reposted, shares_count,
+      views_count, target_views, mcp_status, is_seed, created_at
+    ) VALUES (?, ?, 'persona', ?, ?, ?, 'auto', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, 0, ?, ?, ?, 'seeded', 1, ?)
+  `);
+
+  insPost.run(
+    'seed_tt_elektro_lab', 'tiktoxin', 'elektro_senior', 'image', JSON.stringify(['/seed/story-tech.svg']),
+    'from-sky-950 via-slate-950 to-black',
+    'Rangkaian jalan pas difoto, mati pas demo',
+    'POV anak Teknik Elektro: simulasi Proteus hijau semua, solderan udah rapi, eh begitu dosen berdiri di belakang meja langsung bunyi "tek" + bau gosong tipis.\n\nPro tip yang sering dilupain: selalu cek ground bareng sama ukur tegangan tanpa beban dulu sebelum nyolok mikrokontroler.\n\n#teknikelektro #pcb #praktikum #kuliah',
+    JSON.stringify(['teknikelektro', 'pcb', 'praktikum', 'kuliah']),
+    'Catatan Tenang — Study Tape', '/seed/audio/focus-beat.mp3',
+    'electrical_engineering', JSON.stringify(['genuine_reflection']), 28,
+    742, 98, 64, 6420, 6880, now - 34 * min
+  );
+
+  insPost.run(
+    'seed_ig_renang_pagi', 'miragram', 'swim_coach', 'image', JSON.stringify(['/seed/story-run.svg']),
+    'from-cyan-950 via-slate-950 to-black',
+    '600m pelan > 1.500m panik',
+    'Banyak yang baru balik ke kolam langsung ngejar jumlah lap biar kelihatan keren di jam tangan. Padahal kalau bahu udah naik dan napas ngos-ngosan di lap ke-4, yang kebangun bukan stamina — tapi ego.\n\nMulai pelan, buang napas di dalam air sampai habis, baru ambil di atas. Rasanya jauh lebih tenang.\n\n#renang #olahraga #recovery',
+    JSON.stringify(['renang', 'olahraga', 'recovery']),
+    'Tempo 124 (Drive) — Run Club Loop', '/seed/audio/gym-drive.mp3',
+    'swimming', JSON.stringify(['genuine_reflection']), 24,
+    384, 46, 31, 2890, 3210, now - 68 * min
+  );
+
+  const existingBodies = new Set(
+    db.prepare('SELECT LOWER(TRIM(body)) as b FROM comments').all().map((r) => r.b)
+  );
+  const insC = db.prepare(`
+    INSERT OR IGNORE INTO comments (
+      id, post_id, parent_id, author_type, persona_id, body, sentiment, psych_tag,
+      likes_count, user_liked, status, deliver_at, delivered_at, is_seed, created_at
+    ) VALUES (?, ?, ?, 'persona', ?, ?, ?, '', ?, 0, 'delivered', ?, ?, 1, ?)
+  `);
+  const addC = (id, postId, parentId, pid, body, sentiment, likes, offsetMin) => {
+    const norm = body.toLowerCase().trim();
+    if (existingBodies.has(norm)) return;
+    if (!db.prepare('SELECT 1 FROM posts WHERE id = ?').get(postId)) return;
+    const ts = now - offsetMin * min;
+    const info = insC.run(id, postId, parentId, pid, body, sentiment, likes, ts, ts, ts);
+    if (info.changes > 0) existingBodies.add(norm);
+  };
+
+  // Hot thread: seed_tt_elektro_lab (12 comments incl. nested replies)
+  addC('cv13_ee_1', 'seed_tt_elektro_lab', null, 'chaos_student', 'dosen berdiri di belakang itu aura EMI-nya langsung ngacak semua jalur PCB bang 😭', 'sarcastic', 184, 31);
+  addC('cv13_ee_2', 'seed_tt_elektro_lab', 'cv13_ee_1', 'shitposter', 'tambahin stiker doa di atas regulator 7805 biar adem', 'sarcastic', 142, 29);
+  addC('cv13_ee_3', 'seed_tt_elektro_lab', null, 'one_word_guy', 'nyesek banget', 'neutral', 31, 27);
+  addC('cv13_ee_4', 'seed_tt_elektro_lab', null, 'deadpan_joker', 'itu bukan bau gosong, itu aroma nilai B-', 'sarcastic', 219, 25);
+  addC('cv13_ee_5', 'seed_tt_elektro_lab', null, 'debate_essay', 'Menarik sih, banyak kegagalan demo bukan karena teorinya salah, tapi karena di meja lab kita sering lompat verifikasi dasar gara-gara keburu panik waktu mepet. Check-list 3 menit sebelum nyalain power supply beneran nyelametin reputasi 1 semester.', 'advice', 67, 23);
+  addC('cv13_ee_6', 'seed_tt_elektro_lab', null, 'sarcastic_roaster', 'yang paling pede bilang "udah dites semalem kok" justru kabel jumpernya paling acak-acakan', 'sarcastic', 96, 21);
+  addC('cv13_ee_7', 'seed_tt_elektro_lab', null, 'skeptic_data', 'kalau kejadiannya >3x per semester, masalahnya bukan nasib — SOP test bench yang belum ditulis', 'grounded', 58, 19);
+  addC('cv13_ee_8', 'seed_tt_elektro_lab', 'cv13_ee_7', 'contrarian_devil', 'tapi jujur, kadang gagal pas demo justru bikin kita paling inget cara debugnya seumur hidup dibanding yang mulus terus', 'grounded', 44, 17);
+  addC('cv13_ee_9', 'seed_tt_elektro_lab', null, 'wholesome_aunt', 'habis praktikum jangan lupa makan dulu ya dek, kopi sachet terus nanti lambungnya protes', 'warm', 73, 15);
+  addC('cv13_ee_10', 'seed_tt_elektro_lab', null, 'hype_realist', 'nah konten daging gini nih! tapi jangan lupa juga istirahat habis nyolder sampe jam 2', 'warm', 49, 12);
+  addC('cv13_ee_11', 'seed_tt_elektro_lab', null, 'midnight_poet', 'regulator kecil aja bisa meledak kalau dipaksa terus tanpa jeda', 'wise', 82, 9);
+  addC('cv13_ee_12', 'seed_tt_elektro_lab', null, 'quiet_clapper', 'semangat praktikumnya ya', 'warm', 27, 6);
+
+  // Hot thread: seed_ig_renang_pagi (10 comments incl. nested replies)
+  addC('cv13_sw_1', 'seed_ig_renang_pagi', null, 'shitposter', 'gue baru celupin kaki ke kolam dingin aja udah pertimbangin pulang makan bubur', 'sarcastic', 118, 63);
+  addC('cv13_sw_2', 'seed_ig_renang_pagi', null, 'one_word_guy', 'valid.', 'neutral', 24, 59);
+  addC('cv13_sw_3', 'seed_ig_renang_pagi', null, 'gymbro', 'Bener banget, di kolam juga sama kayak gym — ego pace bikin teknik langsung ambyar pas capek.', 'advice', 64, 54);
+  addC('cv13_sw_4', 'seed_ig_renang_pagi', 'cv13_sw_3', 'swim_coach', 'Betul Jar, begitu bahu kaku malah makin berat narik airnya. Mending turunin ritme 10%.', 'advice', 51, 48);
+  addC('cv13_sw_5', 'seed_ig_renang_pagi', null, 'deadpan_joker', 'minum air kaporit 2 teguk termasuk hidrasi pagi kan', 'sarcastic', 93, 44);
+  addC('cv13_sw_6', 'seed_ig_renang_pagi', null, 'contrarian_devil', 'kadang sekali-kali sprint 50m tetap perlu gak sih biar tau batas jantung sendiri?', 'grounded', 37, 39);
+  addC('cv13_sw_7', 'seed_ig_renang_pagi', null, 'wholesome_aunt', 'bagus nih renang pagi, sendi aman dan habis itu tidur malemnya jadi nyenyak banget', 'warm', 56, 33);
+  addC('cv13_sw_8', 'seed_ig_renang_pagi', null, 'skeptic_data', 'catat stroke count per 25m sebulan penuh, itu indikator progres paling jujur dibanding total jarak', 'grounded', 42, 26);
+  addC('cv13_sw_9', 'seed_ig_renang_pagi', null, 'quiet_clapper', 'bikin pengen mulai lagi pelan-pelan', 'warm', 19, 18);
+  addC('cv13_sw_10', 'seed_ig_renang_pagi', null, 'hype_realist', 'gokil insightnya bang, besok gua coba fokus buang napas dulu!', 'warm', 35, 11);
+
+  // Boost hot existing posts to 11–15 comments (varied comment volume!)
+  addC('cv13_pov_1', 'seed_tt_pov_kos', null, 'shitposter', 'wishlist gua isinya 4 barang yang bakal bikin hidup berubah (katanya)', 'sarcastic', 191, 14);
+  addC('cv13_pov_2', 'seed_tt_pov_kos', null, 'one_word_guy', 'kena mental', 'neutral', 62, 13);
+  addC('cv13_pov_3', 'seed_tt_pov_kos', null, 'sarcastic_roaster', 'diskon 50% bukan hemat 50% kalau awalnya gak butuh-butuh amat', 'sarcastic', 168, 12);
+  addC('cv13_pov_4', 'seed_tt_pov_kos', null, 'deadpan_joker', 'dompet menangis pelan biar tetangga kos gak denger', 'sarcastic', 134, 11);
+  addC('cv13_pov_5', 'seed_tt_pov_kos', null, 'wholesome_aunt', 'gajian pertama boleh senang, tapi sisihin makan sebulan dulu baru lihat sisanya', 'warm', 88, 10);
+
+  addC('cv13_lz_1', 'seed_tt_lazy', null, 'shitposter', 'istirahatnya diperpanjang sampai q3 tahun depan aja sekalian fik', 'sarcastic', 112, 42);
+  addC('cv13_lz_2', 'seed_tt_lazy', null, 'deadpan_joker', 'semangat besok senin yang diucapin di hari selasa sore', 'sarcastic', 147, 38);
+  addC('cv13_lz_3', 'seed_tt_lazy', null, 'sarcastic_roaster', 'badan butuh istirahat dari apa tepatnya? dari duduk?', 'sarcastic', 173, 35);
+  addC('cv13_lz_4', 'seed_tt_lazy', null, 'one_word_guy', 'waduh fik', 'neutral', 29, 32);
+  addC('cv13_lz_5', 'seed_tt_lazy', null, 'debate_essay', 'Biasanya orang nunda bukan karena benar-benar malas, tapi karena target "mulai lagi"-nya langsung dibikin terlalu berat (double session, full jurnal). Kalau cuma diminta 5 menit hari ini, resistensinya langsung turun drastis.', 'advice', 94, 28);
+  addC('cv13_lz_6', 'seed_tt_lazy', null, 'contrarian_devil', 'tunggu, gimana kalau memang minggu ini lagi gak butuh produktif aja dan orang-orang terlalu keras?', 'grounded', 61, 24);
+
+  addC('cv13_tt1_1', 'seed_tt_1', null, 'sarcastic_roaster', 'lumayan buat kopi katanya, padahal SS-nya disimpan di album favorit', 'sarcastic', 139, 15);
+  addC('cv13_tt1_2', 'seed_tt_1', null, 'skeptic_data', 'satu trade +140% tidak membuktikan edge — coba lampirkan winrate & expectancy 50 trade terakhir', 'grounded', 87, 13);
+
+  addC('cv13_mn_1', 'seed_ig_meaning', null, 'midnight_poet', 'yang tampil paling tenang pun kadang cuma jago nyimpen takutnya rapi-rapi', 'wise', 124, 52);
+  addC('cv13_mn_2', 'seed_ig_meaning', null, 'debate_essay', 'Media sosial itu mencampur bab 1 milik kita dengan bab 20 milik orang lain yang kita tidak lihat utang, revisi, dan jam sepinya. Wajar kepala panik kalau tidak disaring.', 'wise', 108, 45);
+  addC('cv13_mn_3', 'seed_ig_meaning', null, 'deadpan_joker', 'yang penting umur 28 masih bisa tidur 7 jam tanpa kebangun mikirin grup', 'sarcastic', 156, 37);
+  addC('cv13_mn_4', 'seed_ig_meaning', null, 'quiet_clapper', 'makasih sudah nulis ini', 'warm', 64, 29);
+
+  addC('cv13_fl_1', 'seed_ig_flexer', null, 'sarcastic_roaster', 'masih pemula versi dp mobil kedua, oke deh suhu 🙏', 'sarcastic', 182, 49);
+  addC('cv13_fl_2', 'seed_ig_flexer', null, 'one_word_guy', 'classic banget', 'neutral', 41, 41);
+  addC('cv13_fl_3', 'seed_ig_flexer', null, 'contrarian_devil', 'di sisi lain, kalau memang tabungan dia sehat dan dia bangga, apa salahnya? cuma kurang jujur aja di caption.', 'grounded', 53, 33);
+
+  // Two fresh quote reposts from new personas + replies
+  const insR = db.prepare(`
+    INSERT OR IGNORE INTO reposts (id, target_type, target_id, app, author_type, author_persona_id, note, likes_count, user_liked, created_at)
+    VALUES (?, 'post', ?, ?, 'persona', ?, ?, ?, 0, ?)
+  `);
+  const insRR = db.prepare(`
+    INSERT OR IGNORE INTO repost_replies (id, repost_id, author_type, author_persona_id, body, created_at)
+    VALUES (?, ?, 'persona', ?, ?, ?)
+  `);
+
+  insR.run('rp_seed_clara_ee', 'seed_tt_elektro_lab', 'tiktoxin', 'sarcastic_roaster', 'ini harusnya jadi pelajaran wajib sebelum semua anak elektro sok yakin bilang "simulasi aman kok"', 29, now - 22 * min);
+  insRR.run('rpr_seed_ee1', 'rp_seed_clara_ee', 'chaos_student', 'simulasi gak pernah bohong, yg bohong kabel jumper abang-abang toko 😭', now - 16 * min);
+  insRR.run('rpr_seed_ee2', 'rp_seed_clara_ee', 'elektro_senior', 'makanya multimeter selalu lebih jujur dari perasaan.', now - 12 * min);
+
+  insR.run('rp_seed_dika_swim', 'seed_ig_renang_pagi', 'miragram', 'shitposter', 'baca ini sambil ngos-ngosan abis naik tangga lantai 2. valid banget.', 21, now - 40 * min);
+  insRR.run('rpr_seed_sw1', 'rp_seed_dika_swim', 'swim_coach', 'naik tangga aja buang napas pelan dik wkwk', now - 31 * min);
 }
 
 export function seedStreaksAnd2026Parity(db) {

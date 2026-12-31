@@ -3,6 +3,7 @@ import { X, Upload, Music, Loader2, Film, Image as ImageIcon, Type, Link2 } from
 import { api, uploadMediaFile } from '../lib/api';
 import { MUSIC_LIBRARY, fetchAllMusicTracks, type MusicTrack } from '../lib/music';
 import { parseSocialEmbed } from '../lib/embed';
+import { isAndroidClient, openAndroidServerSettings, readClipboardSafe } from '../lib/platform';
 import { EmbedPlayer } from './EmbedPlayer';
 
 interface StoryCreatorModalProps {
@@ -31,6 +32,7 @@ export const StoryCreatorModal: React.FC<StoryCreatorModalProps> = ({
   onClose,
   onCreated,
 }) => {
+  const androidMode = isAndroidClient();
   const [mode, setMode] = useState<'link' | 'media' | 'text'>('link');
   const [linkInput, setLinkInput] = useState('');
   const [resolving, setResolving] = useState(false);
@@ -51,8 +53,9 @@ export const StoryCreatorModal: React.FC<StoryCreatorModalProps> = ({
   useEffect(() => {
     if (!open) return;
     setError('');
+    if (androidMode && mode === 'media') setMode('link');
     fetchAllMusicTracks().then(setTracks).catch(() => {});
-  }, [open]);
+  }, [open, androidMode]);
 
   useEffect(() => {
     if (!open) return;
@@ -182,15 +185,17 @@ export const StoryCreatorModal: React.FC<StoryCreatorModalProps> = ({
             >
               <Link2 className="h-3.5 w-3.5" /> Link TikTok/IG
             </button>
-            <button
-              type="button"
-              onClick={() => setMode('media')}
-              className={`anim-btn-press flex flex-1 items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-semibold ${
-                mode === 'media' ? 'border-[#21c063] bg-[#21c063]/15 text-[#21c063]' : isDark ? 'border-white/10 text-zinc-400' : 'border-zinc-300 text-zinc-600'
-              }`}
-            >
-              <Film className="h-3.5 w-3.5" /> <ImageIcon className="h-3.5 w-3.5" /> Lokal
-            </button>
+            {!androidMode && (
+              <button
+                type="button"
+                onClick={() => setMode('media')}
+                className={`anim-btn-press flex flex-1 items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-semibold ${
+                  mode === 'media' ? 'border-[#21c063] bg-[#21c063]/15 text-[#21c063]' : isDark ? 'border-white/10 text-zinc-400' : 'border-zinc-300 text-zinc-600'
+                }`}
+              >
+                <Film className="h-3.5 w-3.5" /> <ImageIcon className="h-3.5 w-3.5" /> Lokal
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setMode('text')}
@@ -223,6 +228,16 @@ export const StoryCreatorModal: React.FC<StoryCreatorModalProps> = ({
                 />
                 <button
                   type="button"
+                  onClick={async () => {
+                    const clip = await readClipboardSafe();
+                    if (clip?.trim()) { setLinkInput(clip.trim()); resolveLink(clip.trim()); }
+                  }}
+                  className="rounded-xl border border-white/15 px-2.5 py-2 text-[11px] font-semibold text-zinc-300 hover:bg-white/10"
+                >
+                  Tempel
+                </button>
+                <button
+                  type="button"
                   onClick={() => resolveLink()}
                   disabled={resolving || !linkInput.trim()}
                   className="rounded-xl bg-[#25f4ee] px-3.5 py-2 text-xs font-bold text-black disabled:opacity-40"
@@ -230,6 +245,12 @@ export const StoryCreatorModal: React.FC<StoryCreatorModalProps> = ({
                   {resolving ? '...' : 'Muat'}
                 </button>
               </div>
+              {androidMode && (
+                <div className="flex items-center justify-between rounded-xl border border-cyan-500/25 bg-cyan-500/10 px-3 py-1.5 text-[11px] text-cyan-200">
+                  <span>Opsi B aktif · Terhubung ke Server Laptop</span>
+                  <button type="button" onClick={() => openAndroidServerSettings()} className="font-bold underline">Ganti Server</button>
+                </div>
+              )}
               {(() => {
                 const em = parseSocialEmbed(mediaUrl);
                 return em ? (
@@ -310,13 +331,15 @@ export const StoryCreatorModal: React.FC<StoryCreatorModalProps> = ({
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-400">
                 <Music className="h-3.5 w-3.5 text-[#25f4ee]" /> Pilih Lagu / Suasana
               </span>
-              <button
-                type="button"
-                onClick={() => fileRef.current?.click()}
-                className="text-[11px] font-semibold text-[#25f4ee] hover:underline"
-              >
-                + MP3 sendiri
-              </button>
+              {!androidMode && (
+                <button
+                  type="button"
+                  onClick={() => fileRef.current?.click()}
+                  className="text-[11px] font-semibold text-[#25f4ee] hover:underline"
+                >
+                  + MP3 sendiri
+                </button>
+              )}
             </div>
             <div className="flex flex-wrap gap-1.5">
               <button

@@ -4,9 +4,10 @@ import {
   MoreHorizontal, Search, Heart, MessageCircle, Bookmark, Share2,
   Repeat2, Play, Pause, Volume2, VolumeX, ChevronUp, ChevronDown,
   PanelLeftClose, PanelLeftOpen, X, Trash2, Eye, AtSign, Smile,
-  Cpu, Camera, Sun, Moon, Subtitles, SlidersHorizontal, Image as ImageIcon, Mic, LayoutGrid, Music,
+  Cpu, Camera, Sun, Moon, Subtitles, SlidersHorizontal, Image as ImageIcon, Mic, LayoutGrid, Music, ArrowLeft,
 } from 'lucide-react';
 import { api, countdownLabel, formatClock, formatCount, heatColor, heatLabel, timeAgo, uploadMediaFile } from '../../lib/api';
+import { useIsMobile } from '../../lib/platform';
 import type { AppKey, AppStateOverview, ChatMessage, ChatThread, NotificationItem, Persona, Post, PostComment, Story } from '../../lib/types';
 import { Avatar, PersonaTag, StreakBadge } from '../../components/Avatar';
 import { MediaPicker, StickerBubble } from '../../components/MediaPickers';
@@ -30,6 +31,7 @@ interface TikToxinAppProps {
   onOpenUpload: (app: 'tiktoxin' | 'miragram') => void;
   onSharePost: (post: Post) => void;
   onOpenRepost?: (t: { type: 'post' | 'story'; id: string; app: 'tiktoxin' | 'miragram' | 'chatarsis'; preview: string }) => void;
+  onOpenPersonaProfile?: (personaId: string) => void;
   onSwitchApp: (app: AppKey) => void;
   onOpenCommand: (tab?: 'mcp' | 'telemetry' | 'personas' | 'settings') => void;
   onOpenProfileEdit: () => void;
@@ -75,11 +77,16 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
   onOpenUpload,
   onSharePost,
   onOpenRepost,
+  onOpenPersonaProfile,
   onSwitchApp,
   onOpenCommand,
   onOpenProfileEdit,
   onReadAllNotifs,
 }) => {
+  const isMobile = useIsMobile();
+  const [mobileDmRoom, setMobileDmRoom] = useState(false);
+  const touchStartYRef = useRef<number | null>(null);
+  const clearedDmRef = useRef<Record<string, number>>({});
   const [section, setSection] = useState<Section>('foryou');
   const [collapsed, setCollapsed] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -125,10 +132,20 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
 
   useEffect(() => {
     if (section !== 'messages' || !activeDmThread?.id) return;
-    api<{ messages: ChatMessage[] }>(`/api/chats/${activeDmThread.id}/messages`)
-      .then((res) => setDmMessages(res.messages))
+    if (isMobile && !mobileDmRoom) return;
+    const tid = activeDmThread.id;
+    const hadUnread = (activeDmThread.unread_count || 0) > 0;
+    const msgStamp = activeDmThread.last_message?.created_at || 0;
+    api<{ messages: ChatMessage[] }>(`/api/chats/${tid}/messages`)
+      .then((res) => {
+        setDmMessages(res.messages);
+        if (hadUnread && clearedDmRef.current[tid] !== msgStamp) {
+          clearedDmRef.current[tid] = msgStamp || Date.now();
+          onRefreshChats();
+        }
+      })
       .catch(() => {});
-  }, [section, activeDmThread?.id, threads]);
+  }, [section, activeDmThread?.id, activeDmThread?.last_message?.id, isMobile, mobileDmRoom]);
 
   async function sendTikTokDm(e?: React.FormEvent) {
     e?.preventDefault();
@@ -386,7 +403,8 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-black text-white">
-      {/* Left Sidebar — 240px pure black (auto-collapses to 72px icon rail with 1px border on Messages just like real TikTok!) */}
+      {/* Left Sidebar — Desktop only (hidden on Android/mobile for native bottom 5-tab bar) */}
+      {!isMobile && (
       <aside
         className={`relative flex shrink-0 flex-col bg-black transition-[width] duration-200 ${
           isCollapsed ? 'w-[72px] border-r border-white/[0.12] px-2' : 'w-[240px] px-4'
@@ -546,7 +564,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                 {(showAllAccounts ? personas : personas.slice(0, 5)).map((p) => (
                   <button
                     key={p.id}
-                    onClick={() => onSwitchApp('chatarsis')}
+                    onClick={() => (onOpenPersonaProfile ? onOpenPersonaProfile(p.id) : onSwitchApp('chatarsis'))}
                     className="flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition hover:bg-white/[0.06]"
                   >
                     <Avatar
@@ -597,16 +615,48 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
           </>
         )}
       </aside>
+      )}
 
-      {/* Main Content — Full-width 16px-inset immersive rounded-2xl theater card (exact 2026 TikTok!) */}
+      {/* Main Content — Full-width theater card (full-bleed mobile / 16px-inset rounded-2xl desktop) */}
       {(section === 'foryou' || section === 'following' || section === 'friends') && (
-        <main className="flex min-w-0 flex-1 overflow-hidden p-4 gap-4">
+        <main className={`flex min-w-0 flex-1 overflow-hidden ${isMobile ? 'p-0 pb-[56px] gap-0' : 'p-4 gap-4'}`}>
           {currentPost ? (
             <div
               key={currentPost.id}
               onDoubleClick={() => interact(currentPost, 'like')}
-              className="anim-fade-in relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl bg-[#161413]"
+              onTouchStart={(e) => { touchStartYRef.current = e.touches[0]?.clientY ?? null; }}
+              onTouchEnd={(e) => {
+                if (!isMobile || touchStartYRef.current === null) return;
+                const dy = (e.changedTouches[0]?.clientY ?? touchStartYRef.current) - touchStartYRef.current;
+                touchStartYRef.current = null;
+                if (dy < -55) setActiveIndex((i) => Math.min(filteredPosts.length - 1, i + 1));
+                else if (dy > 55) setActiveIndex((i) => Math.max(0, i - 1));
+              }}
+              className={`anim-fade-in relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[#161413] ${isMobile ? 'rounded-none' : 'rounded-2xl'}`}
             >
+              {/* Mobile floating top tabs (Following | For You | Explore + Search) */}
+              {isMobile && (
+                <div className="pointer-events-auto absolute top-3 inset-x-0 z-20 flex items-center justify-center gap-5 px-4 text-[15px] font-bold drop-shadow">
+                  <button
+                    onClick={() => setSection('following')}
+                    className={section === 'following' ? 'text-white border-b-2 border-white pb-0.5' : 'text-white/65'}
+                  >
+                    Following
+                  </button>
+                  <button
+                    onClick={() => setSection('foryou')}
+                    className={section === 'foryou' ? 'text-white border-b-2 border-white pb-0.5' : 'text-white/65'}
+                  >
+                    For You
+                  </button>
+                  <button
+                    onClick={() => setSection('explore')}
+                    className="text-white/65"
+                  >
+                    Explore
+                  </button>
+                </div>
+              )}
               {/* Soft blurred ambient backdrop across left/right wings just like real TikTok theater */}
               <div className="pointer-events-none absolute inset-0 overflow-hidden">
                 {currentPost.media_type === 'image' && currentPost.media_urls[0] ? (
@@ -704,25 +754,31 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                 <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/35 to-transparent px-5 pt-16 pb-4">
                   <div className="pointer-events-auto max-w-[60%] space-y-1.5">
                     <div className="flex items-center gap-2.5">
-                      <Avatar
-                        initials={
-                          currentPost.author_type === 'persona'
-                            ? currentPost.author_persona?.initials || 'AG'
-                            : state.user_profile.avatar_initials
-                        }
-                        gradient={
-                          currentPost.author_type === 'persona'
-                            ? currentPost.author_persona?.avatar_gradient
-                            : state.user_profile.avatar_color
-                        }
-                        size="xs"
-                        className="!h-6 !w-6 !text-[9px]"
-                      />
-                      <span className="text-[14px] font-bold text-white drop-shadow">
-                        {currentPost.author_type === 'persona'
-                          ? currentPost.author_persona?.handle
-                          : state.user_profile.handle}
-                      </span>
+                      <button
+                        type="button"
+                        onClick={() => currentPost.author_type === 'persona' && currentPost.author_persona_id && onOpenPersonaProfile?.(currentPost.author_persona_id)}
+                        className="flex items-center gap-2 text-left hover:opacity-85"
+                      >
+                        <Avatar
+                          initials={
+                            currentPost.author_type === 'persona'
+                              ? currentPost.author_persona?.initials || 'AG'
+                              : state.user_profile.avatar_initials
+                          }
+                          gradient={
+                            currentPost.author_type === 'persona'
+                              ? currentPost.author_persona?.avatar_gradient
+                              : state.user_profile.avatar_color
+                          }
+                          size="xs"
+                          className="!h-6 !w-6 !text-[9px]"
+                        />
+                        <span className="text-[14px] font-bold text-white drop-shadow">
+                          {currentPost.author_type === 'persona'
+                            ? currentPost.author_persona?.handle
+                            : state.user_profile.handle}
+                        </span>
+                      </button>
                       {currentPost.author_type === 'persona' && (
                         <button
                           onClick={() =>
@@ -823,8 +879,8 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                   </div>
                 </div>
 
-                {/* Right Floating Action Icons — TikTok Tako + pure white icons (no gray circles!) */}
-                <div className="absolute right-5 bottom-4 z-10 flex flex-col items-center gap-2.5">
+                {/* Right Floating Action Icons — TikTok Tako + pure white icons */}
+                <div className={`absolute ${isMobile ? 'right-3 bottom-4' : 'right-5 bottom-4'} z-10 flex flex-col items-center gap-2.5`}>
                   <button
                     onClick={() => {
                       setTakoOpen((v) => !v);
@@ -906,7 +962,8 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                   </button>
                 </div>
 
-                {/* Right Vertical Up / Down Circular Chevrons positioned cleanly above Tako */}
+                {/* Right Vertical Up / Down Circular Chevrons (desktop only) */}
+                {!isMobile && (
                 <div className="absolute top-[22%] right-4 z-10 flex flex-col gap-3">
                   <button
                     onClick={() => setActiveIndex((i) => Math.max(0, i - 1))}
@@ -925,9 +982,31 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                     <ChevronDown className="h-5 w-5" />
                   </button>
                 </div>
+                )}
               </div>
 
-              {/* Exact 2026 Full-Width Bottom Scrubber + Playback Toolbar (52px tall!) */}
+              {/* Clean 1-line embed footer for official embeds (no redundant <video> scrubber) OR full scrubber for local video */}
+              {parseSocialEmbed(currentPost.media_urls[0]) ? (
+                <div className="relative flex h-[40px] shrink-0 items-center justify-between bg-black/75 px-4 text-[11px] text-white/70">
+                  <span>Embed resmi · Gunakan kontrol di dalam pemutar</span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => setActiveIndex((i) => Math.max(0, i - 1))}
+                      disabled={activeIndex === 0}
+                      className="rounded-full bg-white/10 px-2 py-0.5 disabled:opacity-30"
+                    >
+                      ↑ Prev
+                    </button>
+                    <button
+                      onClick={() => setActiveIndex((i) => Math.min(filteredPosts.length - 1, i + 1))}
+                      disabled={activeIndex >= filteredPosts.length - 1}
+                      className="rounded-full bg-white/10 px-2 py-0.5 disabled:opacity-30"
+                    >
+                      Next ↓
+                    </button>
+                  </div>
+                </div>
+              ) : (
               <div className="relative shrink-0 bg-black/55 backdrop-blur-sm">
                 {/* Red scrubbing line */}
                 <div
@@ -1005,6 +1084,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                   </div>
                 </div>
               </div>
+              )}
             </div>
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center rounded-2xl bg-[#121212] text-center space-y-3">
@@ -1018,9 +1098,9 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
             </div>
           )}
 
-          {/* Open Right Split Comment Drawer — Exact 368px inset dark card! */}
+          {/* Open Right Split Comment Drawer (Bottom Sheet on mobile!) */}
           {commentOpen && currentPost && (
-            <aside className="anim-slide-right flex w-[368px] shrink-0 flex-col overflow-hidden rounded-2xl border border-white/[0.12] bg-[#121212]">
+            <aside className={`${isMobile ? 'fixed inset-x-0 bottom-0 top-[24%] z-50 rounded-t-3xl border-t border-white/15 bg-[#121212] anim-slide-up' : 'anim-slide-right w-[368px] shrink-0 rounded-2xl border border-white/[0.12] bg-[#121212]'} flex flex-col overflow-hidden`}>
               {/* Header */}
               <div className="flex items-center justify-between px-4 py-3.5">
                 <div className="flex items-baseline gap-2">
@@ -1104,6 +1184,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                           userInitials={state.user_profile.avatar_initials}
                           onLike={() => likeComment(c.id)}
                           onReply={() => setReplyTo(c)}
+                          onOpenPersonaProfile={onOpenPersonaProfile}
                         />
                         {replies.length > 0 && (
                           <div className="ml-10 space-y-3">
@@ -1116,6 +1197,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                                 userInitials={state.user_profile.avatar_initials}
                                 onLike={() => likeComment(r.id)}
                                 onReply={() => setReplyTo(c)}
+                                onOpenPersonaProfile={onOpenPersonaProfile}
                                 compact
                               />
                             ))}
@@ -1181,9 +1263,9 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
             </aside>
           )}
 
-          {/* TikTok Tako Contextual Assistant Drawer */}
+          {/* TikTok Tako Contextual Assistant Drawer (Bottom Sheet on mobile!) */}
           {takoOpen && currentPost && (
-            <aside className="anim-slide-right flex w-[368px] shrink-0 flex-col overflow-hidden rounded-2xl border border-white/[0.12] bg-[#121212]">
+            <aside className={`${isMobile ? 'fixed inset-x-0 bottom-0 top-[26%] z-50 rounded-t-3xl border-t border-white/15 bg-[#121212] anim-slide-up' : 'anim-slide-right w-[368px] shrink-0 rounded-2xl border border-white/[0.12] bg-[#121212]'} flex flex-col overflow-hidden`}>
               <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3.5">
                 <div className="flex items-center gap-2">
                   <TakoIcon active />
@@ -1348,11 +1430,12 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
         </main>
       )}
 
-      {/* Native 2026 TikTok Messages View — Exact 1:1 clone of step_80_shot_1.png (72px rail | 319px list | #000000 chat | #14A2F9 bubbles!) */}
+      {/* Native 2026 TikTok Messages View */}
       {section === 'messages' && (
-        <main className="flex min-w-0 flex-1 overflow-hidden bg-black">
-          {/* 319px Thread List Column */}
-          <aside className="flex w-[319px] shrink-0 flex-col border-r border-white/[0.12] bg-black px-2 pt-4">
+        <main className={`flex min-w-0 flex-1 overflow-hidden bg-black ${isMobile && !mobileDmRoom ? 'pb-[56px]' : ''}`}>
+          {/* Thread List Column */}
+          {(!isMobile || !mobileDmRoom) && (
+          <aside className={`flex ${isMobile ? 'w-full' : 'w-[319px] border-r border-white/[0.12]'} shrink-0 flex-col bg-black px-2 pt-4`}>
             <h2 className="mb-3 px-3 text-[20px] font-bold">Messages</h2>
             <div className="flex-1 overflow-y-auto space-y-1">
               {threads.map((t) => {
@@ -1360,7 +1443,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                 return (
                   <button
                     key={t.id}
-                    onClick={() => setDmThreadId(t.id)}
+                    onClick={() => { setDmThreadId(t.id); if (isMobile) setMobileDmRoom(true); }}
                     className={`flex h-[64px] w-full items-center gap-3 rounded-xl px-3 text-left transition ${
                       active ? 'bg-white/[0.09]' : 'hover:bg-white/[0.05]'
                     }`}
@@ -1381,17 +1464,32 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
               })}
             </div>
           </aside>
+          )}
 
           {/* Right Full-Bleed Chat Pane */}
+          {(!isMobile || mobileDmRoom) && (
           <div className="flex min-w-0 flex-1 flex-col bg-black">
             {activeDmThread ? (
               <>
-                <header className="flex h-[80px] shrink-0 items-center justify-between border-b border-white/[0.12] px-4">
-                  <div className="flex items-center gap-3">
-                    <Avatar initials={activeDmThread.initials} gradient={activeDmThread.avatar_gradient} size="md" online={Boolean(activeDmThread.is_online)} className="!h-[48px] !w-[48px]" />
+                <header className="flex h-[68px] sm:h-[80px] shrink-0 items-center justify-between border-b border-white/[0.12] px-3 sm:px-4">
+                  <div className="flex items-center gap-2.5">
+                    {isMobile && (
+                      <button
+                        onClick={() => setMobileDmRoom(false)}
+                        className="rounded-full p-1.5 text-white/80 hover:bg-white/10"
+                      >
+                        <ArrowLeft className="h-5 w-5" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => activeDmThread.persona_id && onOpenPersonaProfile?.(activeDmThread.persona_id)}
+                      className="flex items-center gap-3 text-left"
+                    >
+                    <Avatar initials={activeDmThread.initials} gradient={activeDmThread.avatar_gradient} size="md" online={Boolean(activeDmThread.is_online)} className="!h-[42px] !w-[42px] sm:!h-[48px] sm:!w-[48px]" />
                     <div className="leading-tight">
-                      <p className="text-[16px] font-bold text-white">{activeDmThread.title}</p>
-                      <p className="text-[13px] text-[#8a8b91]">
+                      <p className="text-[15px] sm:text-[16px] font-bold text-white">{activeDmThread.title}</p>
+                      <p className="text-[12px] sm:text-[13px] text-[#8a8b91]">
                         {activeDmThread.typing_persona ? (
                           <span className="text-[#25f4ee]">Sedang mengetik...</span>
                         ) : activeDmThread.is_online ? (
@@ -1401,6 +1499,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                         )}
                       </p>
                     </div>
+                    </button>
                   </div>
                   <StreakBadge count={activeDmThread.streak_count} />
                 </header>
@@ -1563,6 +1662,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
               </>
             ) : null}
           </div>
+          )}
         </main>
       )}
 
@@ -1750,6 +1850,52 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
         onClose={() => setShowStoryCreator(false)}
         onCreated={onRefreshStories}
       />
+
+      {/* Mobile TikTok Bottom 5-Tab Bar */}
+      {isMobile && !(section === 'messages' && mobileDmRoom) && (
+        <nav className="fixed bottom-0 left-0 right-0 z-40 flex h-[56px] items-center justify-around border-t border-white/10 bg-black text-white/60">
+          <button
+            onClick={() => setSection('foryou')}
+            className={`flex flex-col items-center gap-0.5 text-[10px] font-semibold ${section === 'foryou' || section === 'explore' ? 'text-white' : ''}`}
+          >
+            <Home className="h-5 w-5" />
+            <span>Home</span>
+          </button>
+          <button
+            onClick={() => setSection('friends')}
+            className={`flex flex-col items-center gap-0.5 text-[10px] font-semibold ${section === 'friends' || section === 'following' ? 'text-white' : ''}`}
+          >
+            <Users className="h-5 w-5" />
+            <span>Friends</span>
+          </button>
+          <button
+            onClick={() => onOpenUpload('tiktoxin')}
+            className="flex h-8 w-11 items-center justify-center rounded-lg bg-white text-black font-black shadow border-l-2 border-[#25f4ee] border-r-2 border-r-[#fe2c55]"
+            aria-label="Upload"
+          >
+            <PlusSquare className="h-5 w-5" />
+          </button>
+          <button
+            onClick={() => { setSection('messages'); setMobileDmRoom(false); }}
+            className={`relative flex flex-col items-center gap-0.5 text-[10px] font-semibold ${section === 'messages' || section === 'activity' ? 'text-white' : ''}`}
+          >
+            <MessageSquare className="h-5 w-5" />
+            <span>Inbox</span>
+            {(state.counts.unread_by_app?.tiktoxin ?? 0) > 0 && (
+              <span className="absolute -top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#fe2c55] px-1 text-[9px] font-bold text-white">
+                {state.counts.unread_by_app?.tiktoxin}
+              </span>
+            )}
+          </button>
+          <button
+            onClick={() => setSection('profile')}
+            className={`flex flex-col items-center gap-0.5 text-[10px] font-semibold ${section === 'profile' ? 'text-white' : ''}`}
+          >
+            <Avatar initials={state.user_profile.avatar_initials} gradient={state.user_profile.avatar_color} size="xs" className="!h-5 !w-5 !text-[8px]" />
+            <span>Profile</span>
+          </button>
+        </nav>
+      )}
     </div>
   );
 };
@@ -1761,22 +1907,33 @@ const TikTokCommentRow: React.FC<{
   userInitials: string;
   onLike: () => void;
   onReply: () => void;
+  onOpenPersonaProfile?: (personaId: string) => void;
   compact?: boolean;
-}> = ({ comment, showSpoiler, userHandle, userInitials, onLike, onReply, compact }) => {
+}> = ({ comment, showSpoiler, userHandle, userInitials, onLike, onReply, onOpenPersonaProfile, compact }) => {
   const isPersona = comment.author_type === 'persona' && comment.persona;
   return (
     <div className="flex items-start gap-2.5">
-      <Avatar
-        initials={isPersona ? comment.persona!.initials : userInitials}
-        gradient={isPersona ? comment.persona!.avatar_gradient : 'from-zinc-700 to-black'}
-        size="xs"
-        className={compact ? '!h-6 !w-6 !text-[9px]' : '!h-8 !w-8 !text-[10px]'}
-      />
+      <button
+        type="button"
+        onClick={() => isPersona && onOpenPersonaProfile?.(comment.persona!.id)}
+        className="shrink-0"
+      >
+        <Avatar
+          initials={isPersona ? comment.persona!.initials : userInitials}
+          gradient={isPersona ? comment.persona!.avatar_gradient : 'from-zinc-700 to-black'}
+          size="xs"
+          className={compact ? '!h-6 !w-6 !text-[9px]' : '!h-8 !w-8 !text-[10px]'}
+        />
+      </button>
       <div className="min-w-0 flex-1 space-y-0.5">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[13px] font-semibold text-white/70">
+          <button
+            type="button"
+            onClick={() => isPersona && onOpenPersonaProfile?.(comment.persona!.id)}
+            className={`text-[13px] font-semibold text-white/70 ${isPersona && onOpenPersonaProfile ? 'hover:underline' : ''}`}
+          >
             {isPersona ? comment.persona!.display_name : userHandle}
-          </span>
+          </button>
           <PersonaTag persona={comment.persona} psychTag={comment.psych_tag} showSpoiler={showSpoiler} />
         </div>
         <p className={`${compact ? 'text-[13px]' : 'text-[14px]'} leading-snug text-[#f1f1f2]`}>{comment.body}</p>

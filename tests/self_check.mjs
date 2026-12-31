@@ -91,7 +91,11 @@ const minViews = db.prepare(`SELECT MIN(views_count) as mv FROM posts`).get().mv
 assert.ok(minViews > 230, `Expected all posts views > 230, got ${minViews}`);
 const dupComments = db.prepare(`SELECT LOWER(TRIM(body)) as b, COUNT(*) as c FROM comments GROUP BY b HAVING c > 1`).all();
 assert.equal(dupComments.length, 0, `Found duplicate comments: ${JSON.stringify(dupComments)}`);
-assert.ok(personas.length >= 28, `Expected >=28 human personas, got ${personas.length}`);
+assert.ok(personas.length >= 42, `Expected >=42 human personas, got ${personas.length}`);
+assert.ok(db.prepare(`SELECT 1 FROM posts WHERE id = 'seed_tt_elektro_lab'`).get(), 'Missing elektro lab post');
+assert.ok(db.prepare(`SELECT 1 FROM posts WHERE id = 'seed_ig_renang_pagi'`).get(), 'Missing renang pagi post');
+assert.ok(db.prepare(`SELECT 1 FROM reposts WHERE id = 'rp_seed_clara_ee'`).get(), 'Missing clara EE repost');
+assert.ok(msgCols.includes('edited'), 'chat_messages missing edited column');
 assert.ok(db.prepare(`SELECT 1 FROM posts WHERE id = 'seed_tt_lazy'`).get(), 'Missing lazy persona debate post');
 assert.ok(db.prepare(`SELECT 1 FROM posts WHERE id = 'seed_ig_lazygenius'`).get(), 'Missing lazy-genius debate post');
 assert.ok(db.prepare(`SELECT 1 FROM posts WHERE id = 'seed_tt_tech'`).get(), 'Missing tech_ai debate post');
@@ -221,6 +225,10 @@ assert.ok(tokRow.c >= 2 && tokRow.t > 0, `Expected MCP token usage logged, got $
 // Verify evaluation & word/sentence stats computation
 const { computeUserEvaluation } = await import('../server/psych.mjs');
 const ev = computeUserEvaluation(db);
+assert.ok(ev.clarity_score >= 0 && ev.clarity_score <= 100, `Invalid clarity_score: ${ev.clarity_score}`);
+assert.equal(ev.dimensions.length, 5, 'Expected 5 radar dimensions');
+assert.ok(ev.action_tips.length >= 3, 'Expected 3 action tips');
+assert.ok(ev.community_mirror && ev.community_mirror.active_personas_count >= 42, 'Expected community_mirror active personas >= 42');
 assert.ok(ev.word_stats.total_words > 0, 'Expected word stats > 0');
 assert.ok(ev.word_stats.total_sentences > 0, 'Expected sentence stats > 0');
 assert.ok(ev.ego_trend.length > 0, 'Expected ego trend points');

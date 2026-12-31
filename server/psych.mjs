@@ -562,17 +562,116 @@ export function computeUserEvaluation(db) {
     }
   }
 
+  const wrongReasons = Object.entries(wrongMap)
+    .map(([k, count]) => ({ pattern: k, label: patternLabel(k), count }))
+    .sort((a, b) => b.count - a.count);
+  const rightReasons = Object.entries(rightMap)
+    .map(([k, count]) => ({ pattern: k, label: patternLabel(k), count }))
+    .sort((a, b) => b.count - a.count);
+
+  const avgHeat = telRows.length
+    ? telRows.reduce((s, t) => s + (t.ego_heat || 0), 0) / telRows.length
+    : 35;
+
+  const lateCount = allEntries.filter((e) => {
+    const h = new Date(e.created_at).getHours();
+    return h >= 23 || h < 5;
+  }).length;
+  const fomoCount = (wrongMap.fomo_chasing || 0) + (wrongMap.comparison_envy || 0) + (wrongMap.dopamine_bait || 0);
+  const boundaryIssues = wrongMap.people_pleasing || 0;
+  const egoBiasCount =
+    (wrongMap.hubris_overconfidence || 0) + (wrongMap.humblebrag || 0) + (wrongMap.self_justification || 0);
+  const genuineTotal = (rightMap.genuine_reflection || 0) + (rightMap.vulnerability || 0);
+  const totalWordsSafe = Math.max(1, egoWords + reflectionWords);
+  const reflRatio = reflectionWords / totalWordsSafe;
+
+  const clamp = (n) => Math.max(18, Math.min(98, Math.round(n)));
+  const selfControl = clamp(100 - avgHeat * 0.55 - egoBiasCount * 4 + genuineTotal * 3);
+  const honesty = clamp(45 + reflRatio * 48 + genuineTotal * 5 - (wrongMap.humblebrag || 0) * 8);
+  const fomoResistance = clamp(92 - fomoCount * 13 - (wrongMap.numeric_flex || 0) * 4);
+  const socialBoundary = clamp(84 - boundaryIssues * 14 - (wrongMap.sadfishing || 0) * 10 + (rightMap.genuine_reflection || 0) * 3);
+  const rhythmDiscipline = clamp(
+    90 - (allEntries.length ? (lateCount / allEntries.length) * 45 : 0) - (wrongMap.late_night_impulse || 0) * 8
+  );
+
+  const dimensions = [
+    { key: 'self_control', label: 'Kendali Ego', score: selfControl },
+    { key: 'honesty', label: 'Kejujuran Diri', score: honesty },
+    { key: 'fomo_resistance', label: 'Tahan FOMO', score: fomoResistance },
+    { key: 'social_boundary', label: 'Batas Sosial', score: socialBoundary },
+    { key: 'rhythm_discipline', label: 'Ritme & Jam', score: rhythmDiscipline },
+  ];
+  const clarity_score = Math.round(
+    dimensions.reduce((sum, d) => sum + d.score, 0) / dimensions.length
+  );
+
+  const peakHourEntry = [...hourHistogram].sort((a, b) => b.count - a.count)[0];
+  const action_tips = [];
+  if (fomoResistance < 70 || fomoCount > 0) {
+    action_tips.push('Terapkan jeda 24 jam sebelum ikut tren, beli barang non-kebutuhan, atau naikkan risiko di pasar.');
+  }
+  if (selfControl < 70 || egoBiasCount > 0) {
+    action_tips.push('Pisahkan hasil hoki dari kemampuan: tulis 1 skenario terburuk setiap kali merasa paling yakin.');
+  }
+  if (rhythmDiscipline < 75 || lateCount > 0) {
+    action_tips.push(`Kurangi posting impulsif larut malam${peakHourEntry?.count ? ` (jam paling aktifmu sekitar ${String(peakHourEntry.hour).padStart(2, '0')}:00)` : ''}.`);
+  }
+  if (honesty < 68) {
+    action_tips.push('Buang kalimat pembungkus "cuma iseng/receh" — kalau bangga, akui jujur tanpa merendah untuk dipuji.');
+  }
+  if (socialBoundary < 72) {
+    action_tips.push('Latih menolak 1 ajakan atau permintaan kecil minggu ini dengan kalimat sopan tanpa alasan panjang.');
+  }
+  const fallbackTips = [
+    'Pertahankan check-in singkat 10 detik setiap pagi sebelum membuka feed atau grafik.',
+    'Balas 1 komentar paling kritis dengan pertanyaan balik yang tenang, bukan pembelaan.',
+    'Catat minimal 1 progres tanpa membandingkan garis start dengan orang lain.',
+  ];
+  for (const ft of fallbackTips) {
+    if (action_tips.length >= 3) break;
+    if (!action_tips.includes(ft)) action_tips.push(ft);
+  }
+
+  // Community mirror stats (how the 42-person community mirrors the user)
+  const challengeAgg = db
+    .prepare(`
+      SELECT p.id, p.display_name, p.handle, p.accent_color, COUNT(*) as c
+      FROM comments c
+      JOIN personas p ON p.id = c.persona_id
+      WHERE c.status = 'delivered' AND c.sentiment IN ('critical', 'sarcastic')
+      GROUP BY p.id ORDER BY c DESC LIMIT 1
+    `)
+    .get();
+  const supportAgg = db
+    .prepare(`
+      SELECT p.id, p.display_name, p.handle, p.accent_color, COUNT(*) as c
+      FROM comments c
+      JOIN personas p ON p.id = c.persona_id
+      WHERE c.status = 'delivered' AND c.sentiment IN ('warm', 'wise', 'advice', 'grounded')
+      GROUP BY p.id ORDER BY c DESC LIMIT 1
+    `)
+    .get();
+  const totalCommentsReceived = db
+    .prepare(`SELECT COUNT(*) as c FROM comments c JOIN posts po ON po.id = c.post_id WHERE po.author_type = 'user' AND c.author_type = 'persona' AND c.status = 'delivered'`)
+    .get().c;
+  const activePersonasCount = db.prepare(`SELECT COUNT(*) as c FROM personas WHERE active = 1`).get().c;
+
   return {
+    clarity_score,
+    dimensions,
+    action_tips: action_tips.slice(0, 3),
+    community_mirror: {
+      total_comments_received: totalCommentsReceived,
+      top_challenger: challengeAgg || null,
+      top_supporter: supportAgg || null,
+      active_personas_count: activePersonasCount,
+    },
     ego_trend: egoTrend,
     balance: {
       wrong_count: wrongExamples.length,
       right_count: rightExamples.length,
-      wrong_reasons: Object.entries(wrongMap)
-        .map(([k, count]) => ({ pattern: k, label: patternLabel(k), count }))
-        .sort((a, b) => b.count - a.count),
-      right_reasons: Object.entries(rightMap)
-        .map(([k, count]) => ({ pattern: k, label: patternLabel(k), count }))
-        .sort((a, b) => b.count - a.count),
+      wrong_reasons: wrongReasons,
+      right_reasons: rightReasons,
       wrong_examples: wrongExamples.slice(-4).reverse(),
       right_examples: rightExamples.slice(-4).reverse(),
     },

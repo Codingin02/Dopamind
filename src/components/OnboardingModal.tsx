@@ -176,9 +176,9 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
           />
           <button
             type="button"
-            onClick={() => (mode === 'onboarding' ? saveProfile(true) : onClose())}
+            onClick={onClose}
             className={`anim-btn-press rounded-full p-1.5 ${isDark ? 'text-zinc-400 hover:bg-white/10 hover:text-white' : 'text-zinc-500 hover:bg-zinc-100'}`}
-            title={mode === 'onboarding' ? 'Lewati dulu' : 'Tutup'}
+            title={mode === 'onboarding' ? 'Lewati dulu (Mode Tamu)' : 'Tutup'}
           >
             <X className="h-5 w-5" />
           </button>
@@ -377,7 +377,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
             ) : mode === 'onboarding' ? (
               <button
                 type="button"
-                onClick={() => saveProfile(true)}
+                onClick={onClose}
                 className="rounded-xl px-3 py-2 text-xs font-medium text-zinc-400 hover:text-zinc-200"
               >
                 Nanti saja

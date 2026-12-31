@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { X, Repeat2, Heart, Send, Loader2 } from 'lucide-react';
+import { X, Repeat2, Heart, Send, Loader2, Trash2 } from 'lucide-react';
 import { api, timeAgo } from '../lib/api';
 import type { RepostItem, UserProfile } from '../lib/types';
 import { Avatar } from './Avatar';
@@ -14,6 +14,7 @@ interface RepostModalProps {
   isDark?: boolean;
   onClose: () => void;
   onChanged?: () => void;
+  onOpenPersonaProfile?: (personaId: string) => void;
 }
 
 /**
@@ -30,6 +31,7 @@ export const RepostModal: React.FC<RepostModalProps> = ({
   isDark = true,
   onClose,
   onChanged,
+  onOpenPersonaProfile,
 }) => {
   const [note, setNote] = useState('');
   const [items, setItems] = useState<RepostItem[]>([]);
@@ -98,6 +100,12 @@ export const RepostModal: React.FC<RepostModalProps> = ({
   async function toggleLike(repostId: string) {
     await api(`/api/reposts/${repostId}/like`, { method: 'POST' });
     await load();
+  }
+
+  async function deleteRepost(repostId: string) {
+    await api(`/api/reposts/${repostId}`, { method: 'DELETE' });
+    await load();
+    onChanged?.();
   }
 
   return (
@@ -169,7 +177,11 @@ export const RepostModal: React.FC<RepostModalProps> = ({
                   className={`rounded-2xl border p-3.5 space-y-2.5 ${isDark ? 'border-white/10 bg-[#1e2126]' : 'border-zinc-200 bg-zinc-50'}`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => rp.author_persona_id && onOpenPersonaProfile?.(rp.author_persona_id)}
+                      className={`flex items-center gap-2.5 min-w-0 text-left ${rp.author_persona_id && onOpenPersonaProfile ? 'hover:opacity-85' : ''}`}
+                    >
                       <Avatar
                         initials={rp.author_type === 'user' ? userProfile.avatar_initials : rp.persona?.initials || 'DM'}
                         gradient={rp.author_type === 'user' ? userProfile.avatar_color : rp.persona?.avatar_gradient}
@@ -179,16 +191,27 @@ export const RepostModal: React.FC<RepostModalProps> = ({
                         <p className="truncate text-xs font-bold">{name} <span className="font-normal text-zinc-500">@{handle}</span></p>
                         <p className="text-[10px] text-zinc-500">{timeAgo(rp.created_at)} · {rp.app}</p>
                       </div>
-                    </div>
-                    <button
-                      onClick={() => toggleLike(rp.id)}
-                      className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-semibold ${
-                        rp.user_liked ? 'text-rose-400' : 'text-zinc-400 hover:text-white'
-                      }`}
-                    >
-                      <Heart className={`h-3.5 w-3.5 ${rp.user_liked ? 'fill-rose-400 text-rose-400' : ''}`} />
-                      {rp.likes_count || ''}
                     </button>
+                    <div className="flex items-center gap-1">
+                      {rp.author_type === 'user' && (
+                        <button
+                          onClick={() => deleteRepost(rp.id)}
+                          className="rounded-full p-1 text-zinc-500 hover:bg-rose-500/15 hover:text-rose-400"
+                          title="Hapus repost"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                      <button
+                        onClick={() => toggleLike(rp.id)}
+                        className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-semibold ${
+                          rp.user_liked ? 'text-rose-400' : 'text-zinc-400 hover:text-white'
+                        }`}
+                      >
+                        <Heart className={`h-3.5 w-3.5 ${rp.user_liked ? 'fill-rose-400 text-rose-400' : ''}`} />
+                        {rp.likes_count || ''}
+                      </button>
+                    </div>
                   </div>
 
                   <p className="text-xs leading-relaxed">

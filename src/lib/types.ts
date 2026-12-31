@@ -67,9 +67,11 @@ export interface UserProfile {
 export interface AppStateOverview {
   timing_mode: TimingMode;
   theme: 'dark' | 'light';
+  chat_theme?: 'default' | 'midnight' | 'forest' | 'slate' | 'warm';
   spoiler_tags: boolean;
   sound_enabled: boolean;
   onboarding_done: boolean;
+  followed_personas?: string[];
   user_profile: UserProfile;
   llm_bridge: {
     enabled: boolean;
@@ -239,6 +241,7 @@ export interface ChatMessage {
   psych_tag: string;
   pinned?: number;
   starred?: number;
+  edited?: number;
   tick_status: 'sent' | 'delivered' | 'read';
   created_at: number;
 }
@@ -274,6 +277,15 @@ export interface AnalyticsData {
   }[];
   posts_count: { app: string; c: number }[];
   evaluation?: {
+    clarity_score?: number;
+    dimensions?: { key: string; label: string; score: number }[];
+    action_tips?: string[];
+    community_mirror?: {
+      total_comments_received: number;
+      top_challenger: { id: string; display_name: string; handle: string; accent_color: string; c: number } | null;
+      top_supporter: { id: string; display_name: string; handle: string; accent_color: string; c: number } | null;
+      active_personas_count: number;
+    };
     ego_trend: {
       index: number;
       ego_heat: number;

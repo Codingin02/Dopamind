@@ -1,6 +1,14 @@
 node_modules/
 dist/
 data/
+android/app/build/
+android/.gradle/
+android/.kotlin/
+android/build/
+android/local.properties
+android/release/
+*.jks
+*.keystore
 *.log
 .env
 .env.*

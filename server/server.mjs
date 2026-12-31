@@ -2,9 +2,10 @@ import express from 'express';
 import cors from 'cors';
 import multer from 'multer';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getDb, getSetting, setSetting, seedSampleWorld, seedAutonomousDebates, seedMultiDomainWorld, upgradeSeedStoriesAndMusic, seedAuthenticSocialPosts, seedPerAppThreadsAndReposts, upgradeMetricsDiversityAndTrimDms, seedStreaksAnd2026Parity, syncDownloadedLibraryToDb, DATA_DIR, UPLOADS_DIR, PROJECT_ROOT, uid } from './db.mjs';
+import { getDb, getSetting, setSetting, seedSampleWorld, seedAutonomousDebates, seedMultiDomainWorld, upgradeSeedStoriesAndMusic, seedAuthenticSocialPosts, seedPerAppThreadsAndReposts, upgradeMetricsDiversityAndTrimDms, seedStreaksAnd2026Parity, seedExpandedCommunity, syncDownloadedLibraryToDb, DATA_DIR, UPLOADS_DIR, PROJECT_ROOT, uid } from './db.mjs';
 import { analyzePsychology, computeStaggeredDelaySeconds, computeUserEvaluation, domainLabel, patternLabel } from './psych.mjs';
 import { isBridgeEnabled, runOptionalBridge, testBridgeConnection, transcribeViaBridge } from './llm_bridge.mjs';
 import { DEFAULT_PERSONAS, DEFAULT_USER_PROFILE } from './personas.mjs';
@@ -13,7 +14,47 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.join(PROJECT_ROOT, 'dist');
 const PUBLIC_SEED_DIR = path.join(PROJECT_ROOT, 'public', 'seed');
 const PORT = Number(process.env.PORT || 3740);
-const HOST = process.env.HOST || '127.0.0.1';
+const HOST = process.env.HOST || '0.0.0.0';
+const ALLOWED_CHAT_THEMES = ['default', 'midnight', 'forest', 'slate', 'warm'];
+
+function getLanAddresses() {
+  const ifaces = os.networkInterfaces();
+  const candidates = [];
+  for (const [name, list] of Object.entries(ifaces)) {
+    for (const info of list || []) {
+      if (info.family !== 'IPv4' || info.internal) continue;
+      const ip = info.address;
+      if (ip.startsWith('169.254.') || ip.startsWith('192.168.56.')) continue; // skip link-local & VirtualBox host-only
+      if (/vethernet|wsl|docker|virtualbox|hyper-v/i.test(name)) continue;
+      candidates.push({ name, ip, url: `http://${ip}:${PORT}` });
+    }
+  }
+  candidates.sort((a, b) => {
+    const score = (x) => (x.ip.startsWith('192.168.') ? 3 : x.ip.startsWith('10.') ? 2 : 1);
+    return score(b) - score(a);
+  });
+  return candidates;
+}
+
+function bumpThreadActivityAndStreak(db, thread, now) {
+  const today = new Date().toISOString().slice(0, 10);
+  const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  let nextStreak = Number(thread.streak_count || 0);
+  if (thread.streak_last_day === today) {
+    if (nextStreak === 0) nextStreak = 1;
+  } else if (thread.streak_last_day === yesterday) {
+    nextStreak += 1;
+  } else {
+    nextStreak = 1;
+  }
+  db.prepare('UPDATE chat_threads SET last_message_at = ?, streak_count = ?, streak_last_day = ? WHERE id = ?').run(
+    now,
+    nextStreak,
+    today,
+    thread.id
+  );
+  return nextStreak;
+}
 
 const ALLOWED_MEDIA_EXTS = new Set([
   '.jpg', '.jpeg', '.png', '.webp', '.gif',
@@ -484,6 +525,22 @@ app.post('/api/reposts/:id/like', (req, res) => {
   res.json({ ok: true, user_liked: next, likes_count: count });
 });
 
+app.delete('/api/reposts/:id', (req, res) => {
+  const db = getDb();
+  const rp = db.prepare('SELECT * FROM reposts WHERE id = ?').get(req.params.id);
+  if (!rp) return res.status(404).json({ error: 'Repost tidak ditemukan' });
+  if (rp.author_type !== 'user') return res.status(403).json({ error: 'Hanya bisa menghapus repost milik sendiri.' });
+  db.prepare('DELETE FROM reposts WHERE id = ?').run(rp.id);
+  if (rp.target_type === 'post') {
+    db.prepare('UPDATE posts SET reposts_count = MAX(0, reposts_count - 1), user_reposted = 0 WHERE id = ?').run(rp.target_id);
+  } else {
+    db.prepare('UPDATE stories SET reposts_count = MAX(0, reposts_count - 1), user_reposted = 0 WHERE id = ?').run(rp.target_id);
+  }
+  broadcast({ type: 'reposts_updated', repost_id: rp.id });
+  broadcast({ type: rp.target_type === 'post' ? 'post_updated' : 'stories_updated', target_id: rp.target_id });
+  res.json({ ok: true });
+});
+
 // Helper serializers
 function getPersonaMap(db) {
   const rows = db.prepare('SELECT * FROM personas').all();
@@ -583,9 +640,11 @@ function getOverviewState(db) {
   return {
     timing_mode: getSetting(db, 'timing_mode', 'realistic'),
     theme: getSetting(db, 'theme', 'dark'),
+    chat_theme: getSetting(db, 'chat_theme', 'default'),
     spoiler_tags: getSetting(db, 'spoiler_tags', true),
     sound_enabled: getSetting(db, 'sound_enabled', false),
     onboarding_done: Boolean(getSetting(db, 'onboarding_done', false)),
+    followed_personas: getSetting(db, 'followed_personas', []),
     user_profile: getSetting(db, 'user_profile', DEFAULT_USER_PROFILE),
     llm_bridge: (() => {
       const cfg = getSetting(db, 'llm_bridge', { enabled: false, provider: 'gemini', endpoint: '', model: '', api_key: '' });
@@ -626,9 +685,21 @@ app.post('/api/internal/notify', (req, res) => {
   res.json({ ok: true });
 });
 
-// Health & bootstrap
+// Health, network info & bootstrap
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, app: 'dopamind', time: Date.now() });
+});
+
+app.get('/api/network-info', (_req, res) => {
+  const candidates = getLanAddresses();
+  res.json({
+    ok: true,
+    hostname: os.hostname(),
+    port: PORT,
+    lan_ip: candidates[0]?.ip || null,
+    lan_urls: candidates,
+    android_url: candidates[0] ? `${candidates[0].url}/?platform=android` : null,
+  });
 });
 
 app.get('/api/bootstrap', (_req, res) => {
@@ -649,6 +720,9 @@ app.patch('/api/settings', (req, res) => {
   }
   if (['dark', 'light'].includes(body.theme)) {
     setSetting(db, 'theme', body.theme);
+  }
+  if (ALLOWED_CHAT_THEMES.includes(body.chat_theme)) {
+    setSetting(db, 'chat_theme', body.chat_theme);
   }
   if (typeof body.spoiler_tags === 'boolean') {
     setSetting(db, 'spoiler_tags', body.spoiler_tags);
@@ -692,6 +766,74 @@ app.post('/api/llm-bridge/test', async (req, res) => {
 app.get('/api/personas', (_req, res) => {
   const db = getDb();
   res.json({ personas: db.prepare('SELECT * FROM personas ORDER BY category, display_name').all() });
+});
+
+app.get('/api/personas/:id/profile', (req, res) => {
+  const db = getDb();
+  const persona = db.prepare('SELECT * FROM personas WHERE id = ?').get(req.params.id);
+  if (!persona) return res.status(404).json({ error: 'Persona tidak ditemukan' });
+  const pMap = getPersonaMap(db);
+  const posts = db
+    .prepare(`SELECT * FROM posts WHERE author_persona_id = ? ORDER BY created_at DESC LIMIT 20`)
+    .all(persona.id)
+    .map((r) => enrichPost(db, r, pMap));
+  const recentComments = db
+    .prepare(`
+      SELECT c.id, c.post_id, c.body, c.sentiment, c.likes_count, c.created_at,
+             po.app as post_app, po.title as post_title, po.caption as post_caption
+      FROM comments c
+      JOIN posts po ON po.id = c.post_id
+      WHERE c.persona_id = ? AND c.status = 'delivered'
+      ORDER BY c.created_at DESC LIMIT 24
+    `)
+    .all(persona.id);
+  const reposts = db
+    .prepare(`SELECT * FROM reposts WHERE author_persona_id = ? ORDER BY created_at DESC LIMIT 12`)
+    .all(persona.id)
+    .map((r) => enrichRepost(db, r, pMap));
+  const followed = new Set(getSetting(db, 'followed_personas', []));
+  const directRows = db
+    .prepare(`SELECT id, app FROM chat_threads WHERE kind = 'direct' AND persona_id = ?`)
+    .all(persona.id);
+  const direct_thread_ids = Object.fromEntries(directRows.map((d) => [d.app, d.id]));
+  const totalComments = db
+    .prepare(`SELECT COUNT(*) as c FROM comments WHERE persona_id = ? AND status = 'delivered'`)
+    .get(persona.id).c;
+  const totalLikes = posts.reduce((s, p) => s + (p.likes_count || 0), 0) +
+    recentComments.reduce((s, c) => s + (c.likes_count || 0), 0);
+
+  res.json({
+    persona,
+    is_following: followed.has(persona.id),
+    posts,
+    recent_comments: recentComments,
+    reposts,
+    direct_thread_ids,
+    stats: {
+      posts_count: posts.length,
+      comments_count: totalComments,
+      reposts_count: reposts.length,
+      likes_received: totalLikes,
+    },
+  });
+});
+
+app.post('/api/personas/:id/follow', (req, res) => {
+  const db = getDb();
+  const persona = db.prepare('SELECT id FROM personas WHERE id = ?').get(req.params.id);
+  if (!persona) return res.status(404).json({ error: 'Persona tidak ditemukan' });
+  const list = new Set(getSetting(db, 'followed_personas', []));
+  let isFollowing;
+  if (list.has(persona.id)) {
+    list.delete(persona.id);
+    isFollowing = false;
+  } else {
+    list.add(persona.id);
+    isFollowing = true;
+  }
+  setSetting(db, 'followed_personas', [...list]);
+  broadcast({ type: 'state_updated', state: getOverviewState(db) });
+  res.json({ ok: true, is_following: isFollowing, followed_personas: [...list] });
 });
 
 app.patch('/api/personas/:id', (req, res) => {
@@ -961,18 +1103,7 @@ app.post('/api/posts/:id/interact', (req, res) => {
             tick_status, status, deliver_at, delivered_at, created_at
           ) VALUES (?, ?, 'user', NULL, ?, 'post_ref', ?, 'delivered', 'delivered', ?, ?, ?)
         `).run(msgId, thread.id, msgBody, post.id, now, now, now);
-        // Auto-increment daily DM Streak (TikTok / IG / WA 🔥 flame streak!)
-  const today = new Date().toISOString().slice(0, 10);
-  const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
-  let nextStreak = Number(thread.streak_count || 0);
-  if (thread.streak_last_day === today) {
-    if (nextStreak === 0) nextStreak = 1;
-  } else if (thread.streak_last_day === yesterday) {
-    nextStreak += 1;
-  } else {
-    nextStreak = 1;
-  }
-  db.prepare('UPDATE chat_threads SET last_message_at = ?, streak_count = ?, streak_last_day = ? WHERE id = ?').run(now, nextStreak, today, thread.id);
+        bumpThreadActivityAndStreak(db, thread, now);
         db.prepare(`
           INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at)
           VALUES (?, 'post_shared', 'chatarsis', ?, ?, ?, 'pending', ?)
@@ -1068,6 +1199,10 @@ app.get('/api/stories', (_req, res) => {
   const db = getDb();
   const pMap = getPersonaMap(db);
   const now = Date.now();
+  const activeCount = db.prepare('SELECT COUNT(*) as c FROM stories WHERE expires_at > ?').get(now).c;
+  if (activeCount < 4) {
+    db.prepare(`UPDATE stories SET expires_at = ? WHERE id LIKE 'seed_st_%'`).run(now + 24 * 3_600_000);
+  }
   const rows = db
     .prepare('SELECT * FROM stories WHERE expires_at > ? ORDER BY created_at DESC')
     .all(now)
@@ -1318,18 +1453,7 @@ app.post('/api/stories/:id/reply', (req, res) => {
       tick_status, status, deliver_at, delivered_at, created_at
     ) VALUES (?, ?, 'user', NULL, ?, 'text', 'delivered', 'delivered', ?, ?, ?)
   `).run(msgId, thread.id, `[Balas Story: "${story.text.slice(0, 50)}"] ${text}`, now, now, now);
-  // Auto-increment daily DM Streak (TikTok / IG / WA 🔥 flame streak!)
-  const today = new Date().toISOString().slice(0, 10);
-  const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
-  let nextStreak = Number(thread.streak_count || 0);
-  if (thread.streak_last_day === today) {
-    if (nextStreak === 0) nextStreak = 1;
-  } else if (thread.streak_last_day === yesterday) {
-    nextStreak += 1;
-  } else {
-    nextStreak = 1;
-  }
-  db.prepare('UPDATE chat_threads SET last_message_at = ?, streak_count = ?, streak_last_day = ? WHERE id = ?').run(now, nextStreak, today, thread.id);
+  bumpThreadActivityAndStreak(db, thread, now);
   db.prepare(`
     INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at)
     VALUES (?, 'story_reply', 'chatarsis', ?, ?, ?, 'pending', ?)
@@ -1405,6 +1529,41 @@ app.get('/api/chats', (req, res) => {
       };
     });
   res.json({ threads });
+});
+
+app.post('/api/chats/direct', (req, res) => {
+  const db = getDb();
+  const personaId = String(req.body?.persona_id || '').trim();
+  const targetApp = ['chatarsis', 'miragram', 'tiktoxin'].includes(req.body?.app) ? req.body.app : 'chatarsis';
+  const persona = db.prepare('SELECT * FROM personas WHERE id = ?').get(personaId);
+  if (!persona) return res.status(404).json({ error: 'Persona tidak ditemukan' });
+
+  const prefix = targetApp === 'miragram' ? 'ig_thread_' : targetApp === 'tiktoxin' ? 'tt_thread_' : 'thread_';
+  const threadId = `${prefix}${persona.id}`;
+  let thread = db.prepare('SELECT * FROM chat_threads WHERE id = ?').get(threadId);
+  if (!thread) {
+    const now = Date.now();
+    db.prepare(`
+      INSERT INTO chat_threads (
+        id, app, kind, title, description, persona_id, member_ids_json, avatar_gradient, initials,
+        pinned, archived, unread_count, last_message_at, created_at
+      ) VALUES (?, ?, 'direct', ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?)
+    `).run(
+      threadId,
+      targetApp,
+      persona.display_name,
+      persona.bio || '',
+      persona.id,
+      JSON.stringify([persona.id]),
+      persona.avatar_gradient,
+      persona.initials,
+      now,
+      now
+    );
+    thread = db.prepare('SELECT * FROM chat_threads WHERE id = ?').get(threadId);
+    broadcast({ type: 'chat_updated', thread_id: threadId });
+  }
+  res.json({ ok: true, thread_id: thread.id, thread: { ...thread, persona } });
 });
 
 app.post('/api/chats', (req, res) => {
@@ -1507,18 +1666,7 @@ app.post('/api/chats/:threadId/messages', async (req, res) => {
     ) VALUES (?, ?, 'user', NULL, ?, ?, ?, ?, '[]', '', 'sent', 'delivered', ?, ?, ?)
   `).run(msgId, thread.id, text, mediaType, mediaUrl, req.body?.reply_to_id || null, now, now, now);
 
-  // Auto-increment daily DM Streak (TikTok / IG / WA 🔥 flame streak!)
-  const today = new Date().toISOString().slice(0, 10);
-  const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
-  let nextStreak = Number(thread.streak_count || 0);
-  if (thread.streak_last_day === today) {
-    if (nextStreak === 0) nextStreak = 1;
-  } else if (thread.streak_last_day === yesterday) {
-    nextStreak += 1;
-  } else {
-    nextStreak = 1;
-  }
-  db.prepare('UPDATE chat_threads SET last_message_at = ?, streak_count = ?, streak_last_day = ? WHERE id = ?').run(now, nextStreak, today, thread.id);
+  bumpThreadActivityAndStreak(db, thread, now);
 
   const analysisText = isVoiceNote ? (transcript || '') : text;
   const analysis = analyzePsychology(analysisText, { app: 'chatarsis', mediaType });
@@ -1562,7 +1710,8 @@ app.post('/api/chats/:threadId/messages', async (req, res) => {
   }
 
   if (isBridgeEnabled(db)) {
-    runOptionalBridge(db, { id: queueId, event_type: 'chat_message', app: 'chatarsis', target_id: msgId, thread_id: thread.id }, payload, broadcast).catch((err) => {
+    const appName = thread.app || 'chatarsis';
+    runOptionalBridge(db, { id: queueId, event_type: 'chat_message', app: appName, target_id: msgId, thread_id: thread.id }, { ...payload, app: appName }, broadcast).catch((err) => {
       console.error('[llm_bridge] chat failed:', err.message);
     });
   }
@@ -1573,6 +1722,29 @@ app.post('/api/chats/:threadId/messages', async (req, res) => {
     analysis,
     queue_id: queueId,
   });
+});
+
+app.patch('/api/messages/:id', (req, res) => {
+  const db = getDb();
+  const m = db.prepare('SELECT * FROM chat_messages WHERE id = ?').get(req.params.id);
+  if (!m) return res.status(404).json({ error: 'Pesan tidak ditemukan' });
+  if (m.sender_type !== 'user') return res.status(403).json({ error: 'Hanya bisa mengedit pesan sendiri.' });
+  const body = String(req.body?.body || '').trim();
+  if (!body) return res.status(400).json({ error: 'Isi pesan tidak boleh kosong.' });
+  db.prepare('UPDATE chat_messages SET body = ?, edited = 1 WHERE id = ?').run(body, m.id);
+  broadcast({ type: 'chat_updated', thread_id: m.thread_id });
+  res.json({ ok: true, message: db.prepare('SELECT * FROM chat_messages WHERE id = ?').get(m.id) });
+});
+
+app.delete('/api/messages/:id', (req, res) => {
+  const db = getDb();
+  const m = db.prepare('SELECT * FROM chat_messages WHERE id = ?').get(req.params.id);
+  if (!m) return res.status(404).json({ error: 'Pesan tidak ditemukan' });
+  if (m.sender_type !== 'user') return res.status(403).json({ error: 'Hanya bisa menghapus pesan sendiri.' });
+  db.prepare('DELETE FROM chat_messages WHERE id = ?').run(m.id);
+  db.prepare(`DELETE FROM mcp_queue WHERE target_id = ?`).run(m.id);
+  broadcast({ type: 'chat_updated', thread_id: m.thread_id });
+  res.json({ ok: true, deleted_id: m.id, thread_id: m.thread_id });
 });
 
 app.post('/api/messages/:id/react', (req, res) => {
@@ -1670,18 +1842,7 @@ app.post('/api/messages/:id/forward', (req, res) => {
       reactions_json, psych_tag, tick_status, status, deliver_at, delivered_at, created_at
     ) VALUES (?, ?, 'user', NULL, ?, ?, ?, ?, '[]', '', 'delivered', 'delivered', ?, ?, ?)
   `).run(newMsgId, thread.id, text, m.media_type, m.media_url, m.ref_post_id, now, now, now);
-  // Auto-increment daily DM Streak (TikTok / IG / WA 🔥 flame streak!)
-  const today = new Date().toISOString().slice(0, 10);
-  const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
-  let nextStreak = Number(thread.streak_count || 0);
-  if (thread.streak_last_day === today) {
-    if (nextStreak === 0) nextStreak = 1;
-  } else if (thread.streak_last_day === yesterday) {
-    nextStreak += 1;
-  } else {
-    nextStreak = 1;
-  }
-  db.prepare('UPDATE chat_threads SET last_message_at = ?, streak_count = ?, streak_last_day = ? WHERE id = ?').run(now, nextStreak, today, thread.id);
+  bumpThreadActivityAndStreak(db, thread, now);
   broadcast({ type: 'chat_updated', thread_id: thread.id });
   res.status(201).json({ ok: true, message_id: newMsgId, thread_id: thread.id });
 });
@@ -1857,6 +2018,7 @@ app.post('/api/reset-seed', (_req, res) => {
   seedPerAppThreadsAndReposts(db);
   upgradeMetricsDiversityAndTrimDms(db);
   seedStreaksAnd2026Parity(db);
+  seedExpandedCommunity(db);
   syncDownloadedLibraryToDb(db);
   broadcast({ type: 'full_refresh' });
   res.json({ ok: true });
@@ -2117,6 +2279,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }, 2000);
 
   app.listen(PORT, HOST, () => {
-    console.log(`Dopamind server running at http://${HOST}:${PORT}`);
+    console.log(`Dopamind server running at http://127.0.0.1:${PORT}`);
+    const lans = getLanAddresses();
+    if (lans.length > 0) {
+      console.log(`LAN (Android client): ${lans.map((l) => l.url).join('  |  ')}`);
+    }
   });
 }

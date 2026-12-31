@@ -3,9 +3,10 @@ import {
   Home, Clapperboard, Send, Search, Heart, PlusSquare, Menu,
   MessageCircle, Bookmark, Repeat2, MoreHorizontal, Trash2,
   ChevronLeft, ChevronRight, ChevronDown, SquarePen, X, Eye, Smile, Grid, Cpu, Sun, Moon,
-  SlidersHorizontal, Info, Phone, Video, Mic, Image as ImageIcon, Sticker, LayoutGrid,
+  SlidersHorizontal, Info, Phone, Video, Mic, Image as ImageIcon, Sticker, LayoutGrid, ArrowLeft,
 } from 'lucide-react';
 import { api, countdownLabel, formatClock, formatCount, heatColor, heatLabel, timeAgo, uploadMediaFile } from '../../lib/api';
+import { useIsMobile } from '../../lib/platform';
 import type { AppKey, AppStateOverview, ChatMessage, ChatThread, NotificationItem, Persona, Post, Story } from '../../lib/types';
 import { Avatar, PersonaTag, StreakBadge } from '../../components/Avatar';
 import { MediaPicker, StickerBubble } from '../../components/MediaPickers';
@@ -29,6 +30,7 @@ interface MiragramAppProps {
   onOpenUpload: (app: 'tiktoxin' | 'miragram') => void;
   onSharePost: (post: Post) => void;
   onOpenRepost?: (t: { type: 'post' | 'story'; id: string; app: 'tiktoxin' | 'miragram' | 'chatarsis'; preview: string }) => void;
+  onOpenPersonaProfile?: (personaId: string) => void;
   onSwitchApp: (app: AppKey) => void;
   onOpenCommand: (tab?: 'mcp' | 'telemetry' | 'personas' | 'settings') => void;
   onOpenProfileEdit: () => void;
@@ -54,6 +56,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
   onOpenUpload,
   onSharePost,
   onOpenRepost,
+  onOpenPersonaProfile,
   onSwitchApp,
   onOpenCommand,
   onOpenProfileEdit,
@@ -61,6 +64,9 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
   onReadAllNotifs,
 }) => {
   const isDark = state.theme === 'dark';
+  const isMobile = useIsMobile();
+  const [mobileDmRoom, setMobileDmRoom] = useState(false);
+  const clearedDmRef = React.useRef<Record<string, number>>({});
   const [section, setSection] = useState<Section>('home');
   const [searchOpen, setSearchOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -136,10 +142,20 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
 
   React.useEffect(() => {
     if (section !== 'messages' || !activeDmThread?.id) return;
-    api<{ messages: ChatMessage[] }>(`/api/chats/${activeDmThread.id}/messages`)
-      .then((res) => setDmMessages(res.messages))
+    if (isMobile && !mobileDmRoom) return;
+    const tid = activeDmThread.id;
+    const hadUnread = (activeDmThread.unread_count || 0) > 0;
+    const msgStamp = activeDmThread.last_message?.created_at || 0;
+    api<{ messages: ChatMessage[] }>(`/api/chats/${tid}/messages`)
+      .then((res) => {
+        setDmMessages(res.messages);
+        if (hadUnread && clearedDmRef.current[tid] !== msgStamp) {
+          clearedDmRef.current[tid] = msgStamp || Date.now();
+          onRefreshChats();
+        }
+      })
       .catch(() => {});
-  }, [section, activeDmThread?.id, threads]);
+  }, [section, activeDmThread?.id, activeDmThread?.last_message?.id, isMobile, mobileDmRoom]);
 
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -248,7 +264,8 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
 
   return (
     <div className="relative flex h-screen w-screen overflow-hidden" style={bgStyle}>
-      {/* Exact 72px Narrow Icon-Only Left Nav Rail (zero vertical border line!) */}
+      {/* Exact 72px Narrow Icon-Only Left Nav Rail (Desktop only) */}
+      {!isMobile && (
       <aside className="relative z-20 flex w-[72px] shrink-0 flex-col items-center justify-between py-6">
         {/* Unified Dopamind Logo -> Launcher Hub */}
         <button
@@ -432,6 +449,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
           )}
         </div>
       </aside>
+      )}
 
       {/* Slide-over Search Drawer */}
       {searchOpen && (
@@ -501,12 +519,42 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
         </div>
       )}
 
-      {/* Home Feed — Exact 2026 Instagram Layout (#0C1014, 470px center, 300px right sidebar, ~140px gap) */}
+      {/* Home Feed — Exact 2026 Instagram Layout (responsive mobile top bar + full-width feed) */}
       {section === 'home' && (
-        <main className="flex flex-1 justify-center overflow-y-auto px-6 py-6">
-          <div className="flex w-full max-w-[1000px] justify-center gap-12 xl:gap-[128px]">
+        <main className={`flex flex-1 flex-col md:flex-row justify-center overflow-y-auto ${isMobile ? 'px-0 pb-[64px]' : 'px-6 py-6'}`}>
+          {isMobile && (
+            <header
+              className="sticky top-0 z-20 flex h-[52px] w-full shrink-0 items-center justify-between border-b px-4 backdrop-blur"
+              style={{ backgroundColor: 'rgba(12,16,20,0.92)', borderColor: 'var(--ig-separator)' }}
+            >
+              <button onClick={() => onSwitchApp('hub')} className="font-editorial text-2xl italic tracking-tight">
+                Miragram
+              </button>
+              <div className="flex items-center gap-4">
+                <button
+                  onClick={() => { setNotifOpen((v) => !v); setSearchOpen(false); if (igUnread > 0) onReadAllNotifs(); }}
+                  className="relative"
+                >
+                  <Heart className="h-[22px] w-[22px]" />
+                  {igUnread > 0 && <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full" style={{ backgroundColor: 'var(--ig-badge)' }} />}
+                </button>
+                <button
+                  onClick={() => { setSection('messages'); setMobileDmRoom(false); }}
+                  className="relative"
+                >
+                  <Send className="h-[21px] w-[21px]" />
+                  {(state.counts.unread_by_app?.miragram ?? 0) > 0 && (
+                    <span className="absolute -top-1.5 -right-2 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9px] font-bold text-white" style={{ backgroundColor: 'var(--ig-badge)' }}>
+                      {state.counts.unread_by_app?.miragram}
+                    </span>
+                  )}
+                </button>
+              </div>
+            </header>
+          )}
+          <div className={`flex w-full max-w-[1000px] justify-center gap-12 xl:gap-[128px] ${isMobile ? 'pt-3 px-0' : ''}`}>
             {/* 470px Center Column */}
-            <div className="w-[470px] shrink-0 pb-20 space-y-5">
+            <div className={`${isMobile ? 'w-full max-w-[470px] mx-auto px-2 pb-8' : 'w-[470px] shrink-0 pb-20'} space-y-5`}>
               {/* Compact Stories Strip (clean, borderless on #0C1014) */}
               {stories.length > 0 && (
                 <div className="flex items-center gap-3.5 overflow-x-auto pb-2 no-scrollbar">
@@ -577,7 +625,11 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                   >
                     {/* Header: 32px avatar, bold username • 4d, Follow pill (#25292E), ••• */}
                     <div className="mb-2.5 flex items-center justify-between px-1">
-                      <div className="flex items-center gap-3 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => post.author_type === 'persona' && post.author_persona_id && onOpenPersonaProfile?.(post.author_persona_id)}
+                        className="flex items-center gap-3 min-w-0 text-left hover:opacity-85"
+                      >
                         <Avatar
                           initials={
                             post.author_type === 'persona'
@@ -604,7 +656,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                             {post.domain_label}
                           </p>
                         </div>
-                      </div>
+                      </button>
 
                       <div className="relative flex items-center gap-2.5">
                         {post.author_type === 'persona' ? (
@@ -863,7 +915,11 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
               <div className="space-y-3">
                 {personas.slice(0, 5).map((p, idx) => (
                   <div key={p.id} className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-3 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => onOpenPersonaProfile?.(p.id)}
+                      className="flex items-center gap-3 min-w-0 text-left hover:opacity-85"
+                    >
                       <Avatar
                         initials={p.initials}
                         gradient={p.avatar_gradient}
@@ -876,13 +932,13 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                           {state.spoiler_tags ? p.short_label : idx % 2 === 0 ? 'Suggested for you' : 'Follows you'}
                         </p>
                       </div>
-                    </div>
+                    </button>
                     <button
-                      onClick={() => onSwitchApp('chatarsis')}
+                      onClick={() => onOpenPersonaProfile?.(p.id)}
                       className="text-[12px] font-semibold transition hover:opacity-80"
                       style={{ color: 'var(--ig-link)' }}
                     >
-                      Follow
+                      Lihat
                     </button>
                   </div>
                 ))}
@@ -897,11 +953,12 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
         </main>
       )}
 
-      {/* Native 2026 Instagram Direct Messages View (400px thread list + #4A5DF9 / #25292E bubbles!) */}
+      {/* Native 2026 Instagram Direct Messages View */}
       {section === 'messages' && (
-        <main className="flex min-w-0 flex-1 overflow-hidden">
+        <main className={`flex min-w-0 flex-1 overflow-hidden ${isMobile && !mobileDmRoom ? 'pb-[56px]' : ''}`}>
+          {(!isMobile || !mobileDmRoom) && (
           <aside
-            className="flex w-[400px] shrink-0 flex-col border-r"
+            className={`flex ${isMobile ? 'w-full' : 'w-[400px] border-r'} shrink-0 flex-col`}
             style={{ backgroundColor: 'var(--ig-primary-background)', borderColor: 'var(--ig-separator)' }}
           >
             <div className="flex items-center justify-between px-6 pt-7 pb-3">
@@ -995,7 +1052,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                   return (
                     <button
                       key={t.id}
-                      onClick={() => setDmThreadId(t.id)}
+                      onClick={() => { setDmThreadId(t.id); if (isMobile) setMobileDmRoom(true); }}
                       className={`flex w-full items-center gap-3 rounded-xl px-4 py-2.5 text-left transition ${
                         active ? 'bg-white/[0.08]' : 'hover:bg-white/[0.04]'
                       }`}
@@ -1026,17 +1083,32 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                 })}
             </div>
           </aside>
+          )}
 
           {/* Right DM Chat Pane */}
+          {(!isMobile || mobileDmRoom) && (
           <div className="flex min-w-0 flex-1 flex-col" style={{ backgroundColor: 'var(--ig-primary-background)' }}>
             {activeDmThread ? (
               <>
                 <header
-                  className="flex h-[77px] shrink-0 items-center justify-between border-b px-5"
+                  className="flex h-[64px] sm:h-[77px] shrink-0 items-center justify-between border-b px-3 sm:px-5"
                   style={{ borderColor: 'var(--ig-separator)' }}
                 >
-                  <div className="flex items-center gap-3">
-                    <Avatar initials={activeDmThread.initials} gradient={activeDmThread.avatar_gradient} size="sm" online={Boolean(activeDmThread.is_online)} className="!h-[44px] !w-[44px]" />
+                  <div className="flex items-center gap-2.5">
+                    {isMobile && (
+                      <button
+                        onClick={() => setMobileDmRoom(false)}
+                        className="rounded-full p-1.5 opacity-85 hover:bg-white/10"
+                      >
+                        <ArrowLeft className="h-5 w-5" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => activeDmThread.persona_id && onOpenPersonaProfile?.(activeDmThread.persona_id)}
+                      className="flex items-center gap-3 text-left"
+                    >
+                    <Avatar initials={activeDmThread.initials} gradient={activeDmThread.avatar_gradient} size="sm" online={Boolean(activeDmThread.is_online)} className="!h-[40px] !w-[40px] sm:!h-[44px] sm:!w-[44px]" />
                     <div className="leading-tight">
                       <div className="flex items-center gap-2">
                         <p className="text-[15px] font-semibold">{activeDmThread.title}</p>
@@ -1052,6 +1124,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                               : activeDmThread.persona?.handle || 'Offline'}
                       </p>
                     </div>
+                    </button>
                   </div>
                   <div className="flex items-center gap-4">
                     <button onClick={() => setDmRecording(true)} className="opacity-85 hover:opacity-100" title="Kirim Voice Note (id-ID)">
@@ -1291,6 +1364,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
               </div>
             )}
           </div>
+          )}
         </main>
       )}
 
@@ -1434,8 +1508,8 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
         </main>
       )}
 
-      {/* Floating Bottom-Right Messages Pill — hidden while already inside Messages view */}
-      {section !== 'messages' && (
+      {/* Floating Bottom-Right Messages Pill — Desktop only, hidden inside Messages view */}
+      {!isMobile && section !== 'messages' && (
         <button
           onClick={() => {
             setSection('messages');
@@ -1476,27 +1550,27 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
         </button>
       )}
 
-      {/* Split Post Detail Modal — Exact 2026 Instagram (#212328 elevated pane, #2B3036 dividers) */}
+      {/* Split Post Detail Modal — Stacked on mobile, side-by-side on desktop */}
       {detailPost && (
         <div
           onClick={() => setDetailPostId(null)}
-          className="anim-fade-in fixed inset-0 z-50 flex items-center justify-center p-10 backdrop-blur-[2px]"
+          className={`anim-fade-in fixed inset-0 z-50 flex items-center justify-center ${isMobile ? 'p-2' : 'p-10'} backdrop-blur-[2px]`}
           style={{ backgroundColor: 'var(--ig-overlay)' }}
         >
           <button
             onClick={() => setDetailPostId(null)}
-            className="fixed top-4 right-5 text-white/90 hover:text-white"
+            className="fixed top-4 right-5 z-10 text-white/90 hover:text-white"
           >
             <X className="h-7 w-7" />
           </button>
 
           <div
             onClick={(e) => e.stopPropagation()}
-            className="anim-scale-in flex h-[88vh] w-full max-w-[1160px] overflow-hidden rounded-2xl border shadow-2xl"
+            className={`anim-scale-in flex ${isMobile ? 'h-[92vh] flex-col' : 'h-[88vh] flex-row'} w-full max-w-[1160px] overflow-hidden rounded-2xl border shadow-2xl`}
             style={{ borderColor: 'var(--ig-separator)' }}
           >
-            {/* Left Media Pane */}
-            <div className={`flex flex-1 items-center justify-center bg-black`}>
+            {/* Left/Top Media Pane */}
+            <div className={`flex ${isMobile ? 'max-h-[42vh] shrink-0' : 'flex-1'} items-center justify-center bg-black`}>
               {(() => {
                 const em = parseSocialEmbed(detailPost.media_urls[0]);
                 if (em) return <EmbedPlayer embed={em} />;
@@ -1513,9 +1587,9 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
               })()}
             </div>
 
-            {/* Right Elevated Detail & Comment Pane (#212328) */}
+            {/* Right/Bottom Elevated Detail & Comment Pane (#212328) */}
             <div
-              className="flex w-[420px] shrink-0 flex-col border-l"
+              className={`flex ${isMobile ? 'w-full flex-1 min-h-0 border-t' : 'w-[420px] shrink-0 border-l'} flex-col`}
               style={{
                 backgroundColor: 'var(--ig-elevated-background)',
                 borderColor: 'var(--ig-separator)',
@@ -1523,7 +1597,11 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
             >
               {/* Header */}
               <div className="flex items-center justify-between border-b px-4 py-3" style={{ borderColor: 'var(--ig-separator)' }}>
-                <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => detailPost.author_type === 'persona' && detailPost.author_persona_id && onOpenPersonaProfile?.(detailPost.author_persona_id)}
+                  className="flex items-center gap-2.5 text-left"
+                >
                   <Avatar
                     initials={detailPost.author_persona?.initials || state.user_profile.avatar_initials}
                     gradient={detailPost.author_persona?.avatar_gradient || state.user_profile.avatar_color}
@@ -1538,7 +1616,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                       {detailPost.ego_heat}
                     </span>
                   )}
-                </div>
+                </button>
                 <button
                   onClick={() => interact(detailPost, 'repost')}
                   className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-semibold hover:bg-white/[0.08]"
@@ -1568,15 +1646,23 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
 
                 {detailPost.comments.map((c) => (
                   <div key={c.id} className="flex items-start gap-3 text-[13.5px]">
-                    <Avatar
-                      initials={c.persona?.initials || state.user_profile.avatar_initials}
-                      gradient={c.persona?.avatar_gradient}
-                      size="xs"
-                      className="!h-[32px] !w-[32px]"
-                    />
+                    <button type="button" onClick={() => c.persona_id && onOpenPersonaProfile?.(c.persona_id)}>
+                      <Avatar
+                        initials={c.persona?.initials || state.user_profile.avatar_initials}
+                        gradient={c.persona?.avatar_gradient}
+                        size="xs"
+                        className="!h-[32px] !w-[32px]"
+                      />
+                    </button>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <strong>{c.persona?.handle || state.user_profile.handle}</strong>
+                        <button
+                          type="button"
+                          onClick={() => c.persona_id && onOpenPersonaProfile?.(c.persona_id)}
+                          className="font-bold hover:underline"
+                        >
+                          {c.persona?.handle || state.user_profile.handle}
+                        </button>
                         <PersonaTag persona={c.persona} psychTag={c.psych_tag} showSpoiler={state.spoiler_tags} />
                       </div>
                       <p className="mt-0.5 leading-snug">{c.body}</p>
@@ -1714,18 +1800,28 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
             <div className="flex-1 overflow-y-auto p-3 space-y-2">
               {personas.map((p) => (
                 <div key={p.id} className="flex items-center justify-between gap-3 rounded-xl px-2.5 py-2 hover:bg-white/[0.05]">
-                  <div className="flex items-center gap-3 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => { setShowAllPeople(false); onOpenPersonaProfile?.(p.id); }}
+                    className="flex items-center gap-3 min-w-0 text-left hover:opacity-85"
+                  >
                     <Avatar initials={p.initials} gradient={p.avatar_gradient} size="sm" className="!h-[40px] !w-[40px]" />
                     <div className="min-w-0 leading-tight">
                       <p className="truncate text-[13.5px] font-semibold">{p.display_name}</p>
                       <p className="truncate text-[11.5px]" style={{ color: 'var(--ig-secondary-text)' }}>@{p.handle} · {p.bio}</p>
                     </div>
-                  </div>
+                  </button>
                   <button
-                    onClick={() => {
+                    onClick={async () => {
                       setShowAllPeople(false);
-                      setDmThreadId(`ig_thread_${p.id}`);
+                      const res = await api<{ thread_id: string }>('/api/chats/direct', {
+                        method: 'POST',
+                        body: JSON.stringify({ persona_id: p.id, app: 'miragram' }),
+                      });
+                      onRefreshChats();
+                      setDmThreadId(res.thread_id || `ig_thread_${p.id}`);
                       setSection('messages');
+                      if (isMobile) setMobileDmRoom(true);
                     }}
                     className="shrink-0 text-[12px] font-semibold"
                     style={{ color: 'var(--ig-link)' }}
@@ -1746,6 +1842,32 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
         onClose={() => { setShowAddStory(false); setComposerKind('story'); }}
         onCreated={onRefreshStories}
       />
+
+      {/* Mobile Instagram Bottom 5-Tab Bar */}
+      {isMobile && !(section === 'messages' && mobileDmRoom) && (
+        <nav
+          className="fixed bottom-0 left-0 right-0 z-40 flex h-[54px] items-center justify-around border-t"
+          style={{ backgroundColor: 'var(--ig-primary-background)', borderColor: 'var(--ig-separator)' }}
+        >
+          <button onClick={() => { setSection('home'); setSearchOpen(false); setNotifOpen(false); }} aria-label="Home">
+            <Home className={`h-[24px] w-[24px] ${section === 'home' && !searchOpen ? 'fill-current' : ''}`} />
+          </button>
+          <button onClick={() => { setSearchOpen((v) => !v); setNotifOpen(false); }} aria-label="Search">
+            <Search className="h-[24px] w-[24px]" strokeWidth={searchOpen ? 2.6 : 1.9} />
+          </button>
+          <button onClick={() => onOpenUpload('miragram')} aria-label="Create">
+            <PlusSquare className="h-[24px] w-[24px]" />
+          </button>
+          <button onClick={() => onSwitchApp('tiktoxin')} aria-label="Reels">
+            <Clapperboard className="h-[24px] w-[24px]" />
+          </button>
+          <button onClick={() => { setSection('profile'); setSearchOpen(false); setNotifOpen(false); }} aria-label="Profile">
+            <div className={`rounded-full p-[1.5px] ${section === 'profile' ? 'ring-2 ring-white' : ''}`}>
+              <Avatar initials={state.user_profile.avatar_initials} gradient={state.user_profile.avatar_color} size="xs" className="!h-[24px] !w-[24px] !text-[9px]" />
+            </div>
+          </button>
+        </nav>
+      )}
     </div>
   );
 };

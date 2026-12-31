@@ -3,8 +3,10 @@ import {
   MessageSquare, CircleDashed, Users, Search, Smile, Send, Check, CheckCheck,
   Pin, MoreVertical, X, Plus, Reply, Film, Camera, Settings, Sun, Moon,
   Clock, Radio, Video, Phone, Mic, Archive, Lock, ChevronDown, Repeat2, Forward, Star, BellOff,
+  ArrowLeft, Pencil, Trash2, Copy, Palette, Loader2,
 } from 'lucide-react';
 import { api, countdownLabel, formatClock, timeAgo, uploadMediaFile } from '../../lib/api';
+import { copyTextSafe, useIsMobile } from '../../lib/platform';
 import type { AppKey, AppStateOverview, ChatMessage, ChatThread, Persona, Story } from '../../lib/types';
 import { Avatar, PersonaTag, StreakBadge } from '../../components/Avatar';
 import { MediaPicker, StickerBubble } from '../../components/MediaPickers';
@@ -23,11 +25,20 @@ interface ChatarsisAppProps {
   onRefreshChats: () => void;
   onRefreshStories: () => void;
   onOpenRepost?: (t: { type: 'post' | 'story'; id: string; app: 'tiktoxin' | 'miragram' | 'chatarsis'; preview: string }) => void;
+  onOpenPersonaProfile?: (personaId: string) => void;
   onSwitchApp: (app: AppKey) => void;
   onOpenCommand: (tab?: 'mcp' | 'telemetry' | 'personas' | 'settings') => void;
   onToggleTheme: () => void;
   onNotify?: (msg: string) => void;
 }
+
+const CHAT_THEMES: { id: 'default' | 'midnight' | 'forest' | 'slate' | 'warm'; label: string; bg: string }[] = [
+  { id: 'default', label: 'Klasik', bg: '' },
+  { id: 'midnight', label: 'Midnight', bg: 'bg-[#0b1020]' },
+  { id: 'forest', label: 'Hutan', bg: 'bg-[#0c1a14]' },
+  { id: 'slate', label: 'Slate', bg: 'bg-[#161b22]' },
+  { id: 'warm', label: 'Senja', bg: 'bg-[#1d1612]' },
+];
 
 const QUICK_EMOJIS = ['😅', '🙏', '🔥', '💀', '🪞', '😔', '❤️', '👍', '🤝', '😮‍💨', '📉', '📈'];
 const REACTION_PICKS = ['🙏', '🪞', '❤️', '😂', '👍'];
@@ -42,21 +53,28 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
   onRefreshChats,
   onRefreshStories,
   onOpenRepost,
+  onOpenPersonaProfile,
   onSwitchApp,
   onOpenCommand,
   onToggleTheme,
   onNotify,
 }) => {
   const isDark = state.theme === 'dark';
+  const isMobile = useIsMobile();
+  const [mobileView, setMobileView] = useState<'list' | 'room'>('list');
+  const [chatTheme, setChatTheme] = useState<'default' | 'midnight' | 'forest' | 'slate' | 'warm'>(state.chat_theme || 'default');
   const [paneTab, setPaneTab] = useState<'chats' | 'status' | 'calls' | 'channels'>('chats');
   const [filter, setFilter] = useState<'all' | 'unread' | 'starred' | 'group' | 'direct' | 'archived'>('all');
   const [starredMsgs, setStarredMsgs] = useState<any[]>([]);
+  const [starredLoading, setStarredLoading] = useState(false);
   const [search, setSearch] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [scheduled, setScheduled] = useState<{ id: string; persona: Persona | null; deliver_at: number }[]>([]);
   const [pendingMcp, setPendingMcp] = useState(0);
   const [draft, setDraft] = useState('');
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
+  const [editingMsg, setEditingMsg] = useState<ChatMessage | null>(null);
+  const [editDraft, setEditDraft] = useState('');
   const [forwardMsg, setForwardMsg] = useState<ChatMessage | null>(null);
   const [voiceNotes, setVoiceNotes] = useState<any[]>([]);
   const [showInfo, setShowInfo] = useState(false);
@@ -73,6 +91,11 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
   const [reactMsgId, setReactMsgId] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const clearedUnreadRef = useRef<Record<string, number>>({});
+
+  useEffect(() => {
+    if (state.chat_theme) setChatTheme(state.chat_theme);
+  }, [state.chat_theme]);
 
   const selectedThread = useMemo(
     () => threads.find((t) => t.id === activeThreadId) || threads[0] || null,
@@ -91,10 +114,21 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
   };
 
   useEffect(() => {
-    if (selectedThread?.id) {
-      loadMessages(selectedThread.id).catch(() => {});
-    }
-  }, [selectedThread?.id, threads]);
+    const tid = selectedThread?.id;
+    if (!tid) return;
+    if (isMobile && mobileView === 'list') return;
+    const hadUnread = (selectedThread?.unread_count || 0) > 0;
+    const alreadyKey = clearedUnreadRef.current[tid] || 0;
+    const msgStamp = selectedThread?.last_message?.created_at || 0;
+    loadMessages(tid)
+      .then(() => {
+        if (hadUnread && alreadyKey !== msgStamp) {
+          clearedUnreadRef.current[tid] = msgStamp || Date.now();
+          onRefreshChats();
+        }
+      })
+      .catch(() => {});
+  }, [selectedThread?.id, selectedThread?.last_message?.id, selectedThread?.scheduled_count, isMobile, mobileView]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -107,7 +141,11 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
 
   useEffect(() => {
     if (filter !== 'starred') return;
-    api<{ messages: any[] }>('/api/starred-messages').then((d) => setStarredMsgs(d.messages || [])).catch(() => {});
+    setStarredLoading(true);
+    api<{ messages: any[] }>('/api/starred-messages')
+      .then((d) => setStarredMsgs(d.messages || []))
+      .catch(() => {})
+      .finally(() => setStarredLoading(false));
   }, [filter, messages.length]);
 
   const filteredThreads = useMemo(() => {
@@ -245,10 +283,44 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
   }
 
   const findMessage = (id: string | null) => (id ? messages.find((m) => m.id === id) : null);
+  const activeThemeMeta = CHAT_THEMES.find((t) => t.id === chatTheme) || CHAT_THEMES[0];
+  const wallpaperCls = chatTheme !== 'default' && isDark
+    ? activeThemeMeta.bg
+    : isDark
+      ? 'wa-wallpaper-dark'
+      : 'wa-wallpaper-light';
+
+  async function saveEditMessage(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingMsg || !editDraft.trim()) return;
+    await api(`/api/messages/${editingMsg.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ body: editDraft.trim() }),
+    });
+    setEditingMsg(null);
+    setEditDraft('');
+    if (selectedThread) await loadMessages(selectedThread.id);
+    onRefreshChats();
+    onNotify?.('Pesan diperbarui.');
+  }
+
+  async function deleteMessage(msgId: string) {
+    if (!window.confirm('Hapus pesan ini?')) return;
+    await api(`/api/messages/${msgId}`, { method: 'DELETE' });
+    if (selectedThread) await loadMessages(selectedThread.id);
+    onRefreshChats();
+    onNotify?.('Pesan dihapus.');
+  }
+
+  async function pickChatTheme(next: 'default' | 'midnight' | 'forest' | 'slate' | 'warm') {
+    setChatTheme(next);
+    await api('/api/settings', { method: 'PATCH', body: JSON.stringify({ chat_theme: next }) }).catch(() => {});
+  }
 
   return (
     <div className={`flex h-screen w-screen overflow-hidden ${isDark ? 'bg-[#161717] text-[#fafafa]' : 'bg-[#f7f5f3] text-[#0a0a0a]'}`}>
-      {/* 2026 WhatsApp Web Far-Left Icon Rail (64px, #1D1F1F dark / #F7F5F3 light) */}
+      {/* 2026 WhatsApp Web Far-Left Icon Rail (Desktop only) */}
+      {!isMobile && (
       <nav
         className={`flex w-[64px] shrink-0 flex-col items-center justify-between border-r py-3 ${
           isDark ? 'border-white/[0.08] bg-[#1d1f1f]' : 'border-zinc-200 bg-[#f7f5f3]'
@@ -357,10 +429,12 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
           <Avatar initials={state.user_profile.avatar_initials} gradient={state.user_profile.avatar_color} size="xs" className="!h-8 !w-8 !text-[10px]" />
         </div>
       </nav>
+      )}
 
-      {/* 2026 WhatsApp Web Chat List Pane (380px, #161717 neutral dark) */}
+      {/* 2026 WhatsApp Web Chat List Pane (Desktop 380px / Mobile full-width when mobileView === 'list') */}
+      {(!isMobile || mobileView === 'list') && (
       <aside
-        className={`flex w-[380px] shrink-0 flex-col border-r ${
+        className={`flex ${isMobile ? 'w-full pb-[60px]' : 'w-[380px] border-r'} shrink-0 flex-col ${
           isDark ? 'border-white/[0.08] bg-[#161717]' : 'border-zinc-200 bg-white'
         }`}
       >
@@ -448,13 +522,15 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
             {/* Thread List or Starred Messages list */}
             <div className="flex-1 overflow-y-auto px-2 pb-3 space-y-0.5">
               {filter === 'starred' ? (
-                starredMsgs.length === 0 ? (
+                starredLoading ? (
+                  <div className="flex justify-center py-12"><Loader2 className="h-5 w-5 animate-spin text-[#21c063]" /></div>
+                ) : starredMsgs.length === 0 ? (
                   <p className="py-12 text-center text-xs text-zinc-500">Belum ada pesan berbintang. Klik ikon ★ pada pesan untuk menyimpannya.</p>
                 ) : (
                   starredMsgs.map((sm) => (
                     <button
                       key={sm.id}
-                      onClick={() => { onSelectThread(sm.thread_id); setFilter('all'); }}
+                      onClick={() => { onSelectThread(sm.thread_id); setFilter('all'); if (isMobile) setMobileView('room'); }}
                       className={`w-full rounded-xl px-3 py-2.5 text-left space-y-1 transition ${isDark ? 'hover:bg-[#202222]' : 'hover:bg-zinc-100'}`}
                     >
                       <div className="flex items-center justify-between text-[11px]">
@@ -470,7 +546,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                 return (
                   <button
                     key={t.id}
-                    onClick={() => onSelectThread(t.id)}
+                    onClick={() => { onSelectThread(t.id); if (isMobile) setMobileView('room'); }}
                     className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition ${
                       active
                         ? isDark
@@ -738,18 +814,39 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
           </div>
         )}
       </aside>
+      )}
 
       {/* Main Active Chat Window */}
+      {(!isMobile || mobileView === 'room') && (
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {selectedThread ? (
           <>
             {/* Chat Header (64px, #161717 dark, Video/Phone/Search/Info like 2026 WA Web) */}
             <header
-              className={`flex h-[64px] shrink-0 items-center justify-between border-b px-5 ${
+              className={`flex h-[64px] shrink-0 items-center justify-between border-b px-3 sm:px-5 ${
                 isDark ? 'border-white/[0.08] bg-[#161717]' : 'border-zinc-200 bg-white'
               }`}
             >
-              <button onClick={() => setShowInfo((v) => !v)} className="flex min-w-0 items-center gap-3 text-left">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                {isMobile && (
+                  <button
+                    onClick={() => setMobileView('list')}
+                    className="rounded-full p-1.5 text-zinc-300 hover:bg-white/10"
+                    aria-label="Kembali ke daftar chat"
+                  >
+                    <ArrowLeft className="h-5 w-5" />
+                  </button>
+                )}
+                <button
+                  onClick={() => {
+                    if (selectedThread.kind === 'direct' && selectedThread.persona_id && onOpenPersonaProfile && !showInfo) {
+                      setShowInfo(true);
+                    } else {
+                      setShowInfo((v) => !v);
+                    }
+                  }}
+                  className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                >
                 <Avatar
                   initials={selectedThread.initials}
                   gradient={selectedThread.avatar_gradient}
@@ -786,6 +883,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                   </p>
                 </div>
               </button>
+              </div>
               <div className="flex items-center gap-1">
                 <button
                   onClick={() => setRecording(true)}
@@ -813,13 +911,23 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
             </header>
 
             {chatSearchOpen && (
-              <div className={`border-b px-4 py-2 ${isDark ? 'border-white/10 bg-[#1d1f1f]' : 'bg-white'}`}>
+              <div className={`flex items-center gap-2 border-b px-4 py-2 ${isDark ? 'border-white/10 bg-[#1d1f1f]' : 'bg-white'}`}>
                 <input
                   value={chatSearch}
                   onChange={(e) => setChatSearch(e.target.value)}
                   placeholder="Cari pesan di obrolan ini..."
-                  className="w-full rounded-full bg-[#242626] px-4 py-1.5 text-xs outline-none"
+                  className="flex-1 rounded-full bg-[#242626] px-4 py-1.5 text-xs outline-none"
                 />
+                {chatSearch.trim() && (
+                  <span className="shrink-0 text-[11px] font-semibold text-[#21c063]">
+                    {visibleMessages.length} hasil
+                  </span>
+                )}
+                {chatSearch && (
+                  <button onClick={() => setChatSearch('')} className="text-zinc-400 hover:text-white">
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
             )}
 
@@ -847,7 +955,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
             })()}
 
             {/* Chat Wallpaper Messages */}
-            <div className={`flex-1 overflow-y-auto px-6 py-5 space-y-2.5 ${isDark ? 'wa-wallpaper-dark' : 'wa-wallpaper-light'}`}>
+            <div className={`flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-2.5 ${wallpaperCls}`}>
               <div className={`mx-auto mb-1 w-fit rounded-xl px-3 py-1 text-[11px] font-medium shadow ${isDark ? 'bg-[#1d1f1f]/90 text-zinc-300' : 'border border-zinc-200 bg-white/95 text-zinc-700'}`}>
                 Today
               </div>
@@ -865,10 +973,12 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                     className={`anim-slide-up group flex items-end gap-1.5 ${isUser ? 'justify-end' : 'justify-start'}`}
                   >
                     {!isUser && selectedThread.kind === 'group' && m.persona && (
-                      <Avatar initials={m.persona.initials} gradient={m.persona.avatar_gradient} size="xs" />
+                      <button type="button" onClick={() => onOpenPersonaProfile?.(m.persona!.id)}>
+                        <Avatar initials={m.persona.initials} gradient={m.persona.avatar_gradient} size="xs" />
+                      </button>
                     )}
 
-                    <div className="relative max-w-[68%]">
+                    <div className="relative max-w-[82%] sm:max-w-[68%]">
                       <div
                         className={`rounded-2xl px-3.5 py-2 shadow-sm ${
                           isUser
@@ -882,9 +992,14 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                       >
                         {!isUser && m.persona && (selectedThread.kind === 'group' || state.spoiler_tags) && (
                           <div className="mb-1 flex items-center gap-1.5">
-                            <span className="text-[11px] font-bold" style={{ color: m.persona.accent_color }}>
+                            <button
+                              type="button"
+                              onClick={() => onOpenPersonaProfile?.(m.persona!.id)}
+                              className="text-[11px] font-bold hover:underline"
+                              style={{ color: m.persona.accent_color }}
+                            >
                               {m.persona.display_name}
-                            </span>
+                            </button>
                             <PersonaTag persona={m.persona} psychTag={m.psych_tag} showSpoiler={state.spoiler_tags} />
                           </div>
                         )}
@@ -932,6 +1047,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                         )}
 
                         <div className="mt-1 flex items-center justify-end gap-1 text-[10px] opacity-65">
+                          {m.edited ? <span className="italic mr-0.5">(diedit)</span> : null}
                           <span>{formatClock(m.created_at)}</span>
                           {isUser &&
                             (m.tick_status === 'sent' ? (
@@ -951,32 +1067,60 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                         </div>
                       )}
 
-                      {/* Hover actions: Reply, React, Star, Pin, Forward/Repost */}
+                      {/* Hover actions: Reply, React, Star, Pin, Copy, Edit/Delete own, Forward */}
                       <div
-                        className={`pointer-events-none absolute top-1 flex gap-1 opacity-0 transition group-hover:pointer-events-auto group-hover:opacity-100 ${
-                          isUser ? '-left-36' : '-right-36'
+                        className={`pointer-events-none absolute top-1 flex gap-0.5 opacity-0 transition group-hover:pointer-events-auto group-hover:opacity-100 ${
+                          isUser ? '-left-48' : '-right-40'
                         }`}
                       >
                         <button
                           onClick={() => setReplyTo(m)}
-                          className="rounded-full bg-black/60 p-1.5 text-zinc-300 hover:text-white"
+                          className="rounded-full bg-black/70 p-1.5 text-zinc-300 hover:text-white"
                           title="Balas"
                         >
                           <Reply className="h-3 w-3" />
                         </button>
                         <button
                           onClick={() => setReactMsgId(reactMsgId === m.id ? null : m.id)}
-                          className="rounded-full bg-black/60 p-1.5 text-zinc-300 hover:text-white"
+                          className="rounded-full bg-black/70 p-1.5 text-zinc-300 hover:text-white"
                           title="Reaksi"
                         >
                           <Smile className="h-3 w-3" />
                         </button>
                         <button
                           onClick={async () => {
+                            await copyTextSafe(m.body);
+                            onNotify?.('Teks disalin.');
+                          }}
+                          className="rounded-full bg-black/70 p-1.5 text-zinc-300 hover:text-white"
+                          title="Salin"
+                        >
+                          <Copy className="h-3 w-3" />
+                        </button>
+                        {isUser && m.media_type === 'text' && (
+                          <button
+                            onClick={() => { setEditingMsg(m); setEditDraft(m.body); }}
+                            className="rounded-full bg-black/70 p-1.5 text-zinc-300 hover:text-[#25f4ee]"
+                            title="Edit pesan"
+                          >
+                            <Pencil className="h-3 w-3" />
+                          </button>
+                        )}
+                        {isUser && (
+                          <button
+                            onClick={() => deleteMessage(m.id)}
+                            className="rounded-full bg-black/70 p-1.5 text-zinc-300 hover:text-rose-400"
+                            title="Hapus pesan"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        )}
+                        <button
+                          onClick={async () => {
                             await api(`/api/messages/${m.id}/star`, { method: 'POST' });
                             if (selectedThread) await loadMessages(selectedThread.id);
                           }}
-                          className={`rounded-full bg-black/60 p-1.5 hover:text-amber-300 ${m.starred ? 'text-amber-400' : 'text-zinc-300'}`}
+                          className={`rounded-full bg-black/70 p-1.5 hover:text-amber-300 ${m.starred ? 'text-amber-400' : 'text-zinc-300'}`}
                           title={m.starred ? 'Hapus bintang' : 'Bintangi pesan'}
                         >
                           <Star className={`h-3 w-3 ${m.starred ? 'fill-amber-400' : ''}`} />
@@ -986,14 +1130,14 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                             await api(`/api/messages/${m.id}/pin`, { method: 'POST' });
                             if (selectedThread) await loadMessages(selectedThread.id);
                           }}
-                          className={`rounded-full bg-black/60 p-1.5 hover:text-[#21c063] ${m.pinned ? 'text-[#21c063]' : 'text-zinc-300'}`}
+                          className={`rounded-full bg-black/70 p-1.5 hover:text-[#21c063] ${m.pinned ? 'text-[#21c063]' : 'text-zinc-300'}`}
                           title={m.pinned ? 'Lepas sematan' : 'Sematkan pesan'}
                         >
                           <Pin className="h-3 w-3" />
                         </button>
                         <button
                           onClick={() => setForwardMsg(m)}
-                          className="rounded-full bg-black/60 p-1.5 text-zinc-300 hover:text-[#21c063]"
+                          className="rounded-full bg-black/70 p-1.5 text-zinc-300 hover:text-[#21c063]"
                           title="Teruskan / Repost ke Status"
                         >
                           <Forward className="h-3 w-3" />
@@ -1093,10 +1237,25 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
               </div>
             )}
 
+            {/* Inline edit bar for own message */}
+            {editingMsg && (
+              <form onSubmit={saveEditMessage} className={`flex items-center gap-2 border-t border-l-4 border-l-[#25f4ee] px-4 py-2 text-xs ${isDark ? 'border-white/10 bg-[#1d1f1f]' : 'bg-zinc-100'}`}>
+                <input
+                  autoFocus
+                  value={editDraft}
+                  onChange={(e) => setEditDraft(e.target.value)}
+                  className="flex-1 rounded-full bg-black/40 px-3 py-1.5 text-xs outline-none text-white"
+                  placeholder="Edit pesan..."
+                />
+                <button type="submit" className="rounded-full bg-[#25f4ee] px-3 py-1 font-bold text-black">Simpan</button>
+                <button type="button" onClick={() => setEditingMsg(null)} className="text-zinc-400 hover:text-white"><X className="h-4 w-4" /></button>
+              </form>
+            )}
+
             {/* 2026 Floating Pill Composer with real Voice Note recording + id-ID live transcript */}
             <form
               onSubmit={sendMessage}
-              className={`px-4 py-3 ${isDark ? 'wa-wallpaper-dark' : 'wa-wallpaper-light'}`}
+              className={`px-3 sm:px-4 py-3 ${wallpaperCls}`}
             >
               {recording ? (
                 <VoiceRecorderBar
@@ -1163,10 +1322,11 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
           </>
         ) : null}
       </main>
+      )}
 
       {/* Right Contact / Group Info Drawer */}
       {showInfo && selectedThread && (
-        <aside className={`anim-slide-right flex w-[320px] shrink-0 flex-col border-l overflow-y-auto ${isDark ? 'border-white/10 bg-[#161717]' : 'border-zinc-200 bg-white'}`}>
+        <aside className={`anim-slide-right ${isMobile ? 'fixed inset-0 z-50 w-full' : 'w-[320px] shrink-0 border-l'} flex flex-col overflow-y-auto ${isDark ? 'border-white/10 bg-[#161717]' : 'border-zinc-200 bg-white'}`}>
           <div className="flex items-center gap-3 border-b border-white/10 px-4 py-4">
             <button onClick={() => setShowInfo(false)} className="text-zinc-400 hover:text-white">
               <X className="h-5 w-5" />
@@ -1177,6 +1337,14 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
             <Avatar initials={selectedThread.initials} gradient={selectedThread.avatar_gradient} size="xl" />
             <p className="mt-3 text-base font-bold">{selectedThread.title}</p>
             <p className="mt-1 text-xs text-zinc-400">{selectedThread.description}</p>
+            {selectedThread.kind === 'direct' && selectedThread.persona_id && onOpenPersonaProfile && (
+              <button
+                onClick={() => { setShowInfo(false); onOpenPersonaProfile(selectedThread.persona_id!); }}
+                className="mt-2.5 rounded-full bg-[#21c063]/20 border border-[#21c063]/40 px-3.5 py-1 text-[11px] font-bold text-[#21c063] hover:bg-[#21c063]/30"
+              >
+                Lihat Profil Lengkap
+              </button>
+            )}
             <div className="mt-3 flex flex-wrap justify-center gap-2">
               <button
                 onClick={async () => {
@@ -1205,6 +1373,27 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                 <Archive className="h-3 w-3" />
                 {selectedThread.archived ? 'Batal Arsip' : 'Arsipkan'}
               </button>
+            </div>
+            {/* Chat Themes */}
+            <div className="mt-4 w-full space-y-2 border-t border-white/10 pt-3">
+              <p className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                <Palette className="h-3 w-3" /> Tema Ruang Obrolan
+              </p>
+              <div className="flex flex-wrap justify-center gap-1.5">
+                {CHAT_THEMES.map((th) => (
+                  <button
+                    key={th.id}
+                    onClick={() => pickChatTheme(th.id)}
+                    className={`rounded-full border px-2.5 py-1 text-[10.5px] font-semibold ${
+                      chatTheme === th.id
+                        ? 'border-[#21c063] bg-[#21c063]/20 text-[#21c063]'
+                        : 'border-white/12 text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    {th.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
           {(() => {
@@ -1248,13 +1437,18 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                 const p = personas.find((x) => x.id === id);
                 if (!p) return null;
                 return (
-                  <div key={id} className="flex items-center gap-2.5 py-1">
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => { if (onOpenPersonaProfile) { setShowInfo(false); onOpenPersonaProfile(p.id); } }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-1.5 py-1 text-left hover:bg-white/[0.06]"
+                  >
                     <Avatar initials={p.initials} gradient={p.avatar_gradient} size="xs" />
                     <div className="min-w-0">
                       <p className="truncate text-xs font-semibold">{p.display_name}</p>
                       <p className="truncate text-[10px] text-zinc-500">{state.spoiler_tags ? p.archetype : p.bio}</p>
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>
@@ -1415,6 +1609,40 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* Mobile WhatsApp FAB + Bottom 4-Tab Bar */}
+      {isMobile && mobileView === 'list' && (
+        <>
+          <button
+            onClick={() => setShowNewGroup(true)}
+            className="fixed right-5 bottom-[74px] z-30 flex h-13 w-13 items-center justify-center rounded-2xl bg-[#21c063] text-black shadow-xl active:scale-95"
+            aria-label="Chat atau grup baru"
+          >
+            <Plus className="h-6 w-6 stroke-[2.5]" />
+          </button>
+          <nav className={`fixed bottom-0 left-0 right-0 z-40 flex items-center justify-around border-t py-2 ${isDark ? 'border-white/10 bg-[#161717] text-zinc-400' : 'border-zinc-200 bg-white text-zinc-500'}`}>
+            {[
+              { id: 'chats', label: 'Chats', icon: MessageSquare },
+              { id: 'status', label: 'Updates', icon: CircleDashed },
+              { id: 'channels', label: 'Channels', icon: Radio },
+              { id: 'calls', label: 'Calls', icon: Phone },
+            ].map((it) => {
+              const Icon = it.icon;
+              const active = paneTab === it.id;
+              return (
+                <button
+                  key={it.id}
+                  onClick={() => setPaneTab(it.id as any)}
+                  className={`flex flex-col items-center gap-0.5 px-3 py-0.5 text-[10.5px] font-semibold ${active ? 'text-[#21c063]' : ''}`}
+                >
+                  <Icon className="h-5 w-5" />
+                  <span>{it.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </>
       )}
     </div>
   );

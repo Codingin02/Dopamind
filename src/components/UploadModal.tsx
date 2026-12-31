@@ -3,6 +3,7 @@ import { X, Upload, Film, Image as ImageIcon, Type, Sparkles, Loader2, ShieldAle
 import { api, uploadMediaFile } from '../lib/api';
 import { MUSIC_LIBRARY, fetchAllMusicTracks, type MusicTrack } from '../lib/music';
 import { parseSocialEmbed } from '../lib/embed';
+import { isAndroidClient, openAndroidServerSettings, readClipboardSafe } from '../lib/platform';
 import { EmbedPlayer } from './EmbedPlayer';
 import type { Post } from '../lib/types';
 
@@ -58,6 +59,7 @@ const ASPECT_CSS: Record<string, string> = {
 };
 
 export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onClose, onCreated, theme }) => {
+  const androidMode = isAndroidClient();
   const [app, setApp] = useState<'tiktoxin' | 'miragram'>(defaultApp);
   const [mode, setMode] = useState<'link' | 'media' | 'text'>('link');
   const [linkInput, setLinkInput] = useState('');
@@ -83,9 +85,10 @@ export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onCl
     if (open) {
       setApp(defaultApp);
       setError('');
+      if (androidMode && mode === 'media') setMode('link');
       fetchAllMusicTracks().then(setTracks).catch(() => {});
     }
-  }, [open, defaultApp]);
+  }, [open, defaultApp, androidMode]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -259,23 +262,25 @@ export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onCl
               <Link2 className="h-4 w-4" />
               Link TikTok / IG
             </button>
-            <button
-              type="button"
-              onClick={() => setMode('media')}
-              className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl border py-2.5 text-xs font-semibold transition ${
-                mode === 'media'
-                  ? isDark
-                    ? 'border-emerald-400/60 bg-emerald-500/10 text-emerald-300'
-                    : 'border-zinc-900 bg-zinc-900 text-white'
-                  : isDark
-                    ? 'border-white/10 text-zinc-400 hover:bg-white/5'
-                    : 'border-zinc-200 text-zinc-600 hover:bg-zinc-50'
-              }`}
-            >
-              <Film className="h-3.5 w-3.5" />
-              <ImageIcon className="h-3.5 w-3.5" />
-              File Lokal
-            </button>
+            {!androidMode && (
+              <button
+                type="button"
+                onClick={() => setMode('media')}
+                className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl border py-2.5 text-xs font-semibold transition ${
+                  mode === 'media'
+                    ? isDark
+                      ? 'border-emerald-400/60 bg-emerald-500/10 text-emerald-300'
+                      : 'border-zinc-900 bg-zinc-900 text-white'
+                    : isDark
+                      ? 'border-white/10 text-zinc-400 hover:bg-white/5'
+                      : 'border-zinc-200 text-zinc-600 hover:bg-zinc-50'
+                }`}
+              >
+                <Film className="h-3.5 w-3.5" />
+                <ImageIcon className="h-3.5 w-3.5" />
+                File Lokal
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setMode('text')}
@@ -314,14 +319,12 @@ export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onCl
                 <button
                   type="button"
                   onClick={async () => {
-                    try {
-                      const clip = await navigator.clipboard.readText();
-                      if (clip?.trim()) {
-                        setLinkInput(clip.trim());
-                        resolveLink(clip.trim());
-                      }
-                    } catch {
-                      setError('Izinkan akses clipboard atau tekan Ctrl+V di kolom link.');
+                    const clip = await readClipboardSafe();
+                    if (clip?.trim()) {
+                      setLinkInput(clip.trim());
+                      resolveLink(clip.trim());
+                    } else {
+                      setError('Clipboard kosong atau belum diizinkan — tempel manual di kolom link.');
                     }
                   }}
                   className={`shrink-0 rounded-xl border px-3 py-2 text-xs font-semibold ${
@@ -354,8 +357,17 @@ export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onCl
                 </div>
               ) : (
                 <p className={`rounded-xl border border-dashed px-4 py-3 text-[11px] leading-relaxed ${isDark ? 'border-white/15 text-zinc-400' : 'border-zinc-300 text-zinc-600'}`}>
-                  <strong>Utama (Opsi B):</strong> Menampilkan video TikTok & IG asli via embed resmi (lengkap watermark, kreator asli & lagu viral asli, hemat disk).<br />
-                  <strong>Cadangan Offline (Opsi A):</strong> Pilih tab <strong>File Lokal</strong> atau taruh MP4/foto ke <code>data/library/{app}/</code> lalu klik <em>Impor File Lokal</em> di Koleksi.
+                  {androidMode ? (
+                    <span className="flex flex-wrap items-center justify-between gap-2">
+                      <span><strong>Opsi B aktif · Terhubung ke Server Laptop</strong> — hanya link TikTok/IG asli & teks.</span>
+                      <button type="button" onClick={() => openAndroidServerSettings()} className="font-bold text-[#25f4ee] underline">Ganti Server</button>
+                    </span>
+                  ) : (
+                    <>
+                      <strong>Utama (Opsi B):</strong> Menampilkan video TikTok & IG asli via embed resmi (lengkap watermark, kreator asli & lagu viral asli, hemat disk).<br />
+                      <strong>Cadangan Offline (Opsi A):</strong> Pilih tab <strong>File Lokal</strong> atau taruh MP4/foto ke <code>data/library/{app}/</code> lalu klik <em>Impor File Lokal</em> di Koleksi.
+                    </>
+                  )}
                 </p>
               )}
             </div>

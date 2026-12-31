@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Home, LayoutGrid, Activity, Sparkles, Cpu, Settings, Search,
-  Play, ShieldCheck, Mic, Film, MessageCircle, Camera, Sun, Moon, ArrowRight, UserPen, HardDrive,
+  Play, ShieldCheck, Mic, Film, MessageCircle, Camera, Sun, Moon, ArrowRight, UserPen, HardDrive, Wifi, Copy, Check,
 } from 'lucide-react';
 import type { AppKey, AppStateOverview, ChatThread, NotificationItem, Post } from '../lib/types';
 import { DopamindLogo } from './DopamindLogo';
 import { Avatar } from './Avatar';
 import { heatColor, heatLabel, timeAgo } from '../lib/api';
+import { copyTextSafe, isAndroidClient, openAndroidServerSettings, useIsMobile } from '../lib/platform';
 
 interface LauncherHubProps {
   state: AppStateOverview;
@@ -46,6 +47,10 @@ export const LauncherHub: React.FC<LauncherHubProps> = ({
   const [checkInNote, setCheckInNote] = useState('');
   const [checkInTama, setCheckInTama] = useState(false);
   const [checkInSaved, setCheckInSaved] = useState('');
+  const [lanInfo, setLanInfo] = useState<{ lan_ip: string | null; port: number } | null>(null);
+  const [copiedLan, setCopiedLan] = useState(false);
+  const androidMode = isAndroidClient();
+  const isMobile = useIsMobile();
   const [libStats, setLibStats] = useState<{
     cap_per_app_bytes: number;
     cap_total_bytes: number;
@@ -55,8 +60,11 @@ export const LauncherHub: React.FC<LauncherHubProps> = ({
   const isDark = state.theme === 'dark';
 
   useEffect(() => {
-    fetch('/api/library/stats').then((r) => r.json()).then(setLibStats).catch(() => {});
-  }, [view, tiktoxinPosts.length, miragramPosts.length]);
+    if (!androidMode) {
+      fetch('/api/library/stats').then((r) => r.json()).then(setLibStats).catch(() => {});
+      fetch('/api/network-info').then((r) => r.json()).then(setLanInfo).catch(() => {});
+    }
+  }, [view, tiktoxinPosts.length, miragramPosts.length, androidMode]);
 
   const ttUnread = notifications.filter((n) => n.app === 'tiktoxin' && !n.read).length;
   const igUnread = notifications.filter((n) => n.app === 'miragram' && !n.read).length;
@@ -149,7 +157,8 @@ export const LauncherHub: React.FC<LauncherHubProps> = ({
 
   return (
     <div className={`flex h-screen w-screen overflow-hidden transition-colors duration-300 ${isDark ? 'bg-[#0b0d10] text-white' : 'bg-[#f4f6f8] text-zinc-900'}`}>
-      {/* Left Vertical Rail */}
+      {/* Left Vertical Rail (Desktop) */}
+      {!isMobile && (
       <aside
         className={`flex w-[76px] shrink-0 flex-col items-center justify-between border-r py-5 transition-colors duration-300 ${
           isDark ? 'border-white/[0.07] bg-[#0f1216]' : 'border-zinc-200 bg-white'
@@ -220,9 +229,10 @@ export const LauncherHub: React.FC<LauncherHubProps> = ({
           </button>
         </div>
       </aside>
+      )}
 
       {/* Main Launcher Canvas */}
-      <main className="flex flex-1 flex-col overflow-y-auto px-8 py-6">
+      <main className={`flex flex-1 flex-col overflow-y-auto px-4 sm:px-8 py-4 sm:py-6 ${isMobile ? 'pb-24' : ''}`}>
         <div className="mx-auto w-full max-w-[1220px] space-y-7">
           {/* Top Bar */}
           <header className="anim-slide-up flex flex-wrap items-center justify-between gap-4">
@@ -293,7 +303,7 @@ export const LauncherHub: React.FC<LauncherHubProps> = ({
                         isDark ? 'bg-white/[0.08] text-[#25f4ee]' : 'bg-emerald-100 text-emerald-800'
                       }`}
                     >
-                      <Mic className="h-3.5 w-3.5" /> Voice Note id-ID · 28 Karakter · 13+ Topik
+                      <Mic className="h-3.5 w-3.5" /> Voice Note id-ID · 42 Karakter · 15+ Topik
                     </span>
                     <h1 className="text-3xl font-black tracking-tight sm:text-4xl">
                       Cermin Realitas Harianmu
@@ -352,7 +362,7 @@ export const LauncherHub: React.FC<LauncherHubProps> = ({
                     onClick={() => onOpenCommand('personas')}
                     className={`text-xs font-semibold transition ${isDark ? 'text-zinc-400 hover:text-white' : 'text-zinc-500 hover:text-zinc-900'}`}
                   >
-                    Lihat 28 karakter →
+                    Lihat 42 karakter →
                   </button>
                 </div>
                 <div className="grid gap-4 md:grid-cols-3">
@@ -471,6 +481,31 @@ export const LauncherHub: React.FC<LauncherHubProps> = ({
                     <ArrowRight className={`h-4 w-4 ${mutedText}`} />
                   </button>
 
+                  {!androidMode && lanInfo?.lan_ip && (
+                    <div className={`rounded-2xl border p-4 space-y-2 ${surfaceCls}`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#25f4ee]">
+                          <Wifi className="h-3.5 w-3.5" /> Koneksi HP Android (LAN)
+                        </span>
+                        <button
+                          onClick={async () => {
+                            await copyTextSafe(`http://${lanInfo.lan_ip}:${lanInfo.port}`);
+                            setCopiedLan(true);
+                            setTimeout(() => setCopiedLan(false), 1800);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#25f4ee] px-2.5 py-0.5 text-[10px] font-bold text-black"
+                        >
+                          {copiedLan ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                          {copiedLan ? 'Disalin' : 'Salin'}
+                        </button>
+                      </div>
+                      <p className={`text-[11px] leading-relaxed ${mutedText}`}>
+                        Server aktif di Wi-Fi lokal:<br />
+                        <code className="font-mono text-xs text-white">http://{lanInfo.lan_ip}:{lanInfo.port}</code>
+                      </p>
+                    </div>
+                  )}
+
                   {/* 10-second Private Check-in straight into Cermin Ego */}
                   <form
                     onSubmit={async (e) => {
@@ -568,7 +603,30 @@ export const LauncherHub: React.FC<LauncherHubProps> = ({
                 </div>
               </div>
 
-              {libStats && (
+              {androidMode ? (
+                <div className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 text-xs ${surfaceCls}`}>
+                  <div className="space-y-0.5">
+                    <p className="font-bold text-[#25f4ee]">Opsi B aktif · Terhubung ke Server Laptop</p>
+                    <p className={mutedText}>Mode Android hanya menampilkan embed resmi TikTok/IG dan teks langsung dari server laptop.</p>
+                  </div>
+                  <div className="flex gap-2">
+                    {onOpenUpload && (
+                      <button
+                        onClick={onOpenUpload}
+                        className="rounded-xl bg-[#25f4ee] px-3 py-1.5 text-[11px] font-bold text-black"
+                      >
+                        + Link TikTok/IG
+                      </button>
+                    )}
+                    <button
+                      onClick={() => openAndroidServerSettings()}
+                      className="rounded-xl border border-white/15 px-3 py-1.5 text-[11px] font-semibold"
+                    >
+                      Ganti Server
+                    </button>
+                  </div>
+                </div>
+              ) : libStats && (
                 <div className={`rounded-2xl border p-4 ${surfaceCls}`}>
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="inline-flex items-center gap-1.5 font-bold">
@@ -653,6 +711,36 @@ export const LauncherHub: React.FC<LauncherHubProps> = ({
           )}
         </div>
       </main>
+
+      {/* Mobile Bottom 4-Tab Bar */}
+      {isMobile && (
+        <nav
+          className={`fixed bottom-0 left-0 right-0 z-40 flex items-center justify-around border-t py-2 backdrop-blur ${
+            isDark ? 'border-white/10 bg-[#0f1216]/95 text-zinc-400' : 'border-zinc-200 bg-white/95 text-zinc-500'
+          }`}
+        >
+          {[
+            { id: 'home', label: 'Home', icon: Home, active: view === 'home', action: () => setView('home') },
+            { id: 'library', label: 'Koleksi', icon: LayoutGrid, active: view === 'library', action: () => setView('library') },
+            { id: 'ego', label: 'Cermin Ego', icon: Activity, active: false, action: () => onOpenCommand('telemetry') },
+            { id: 'settings', label: 'Pengaturan', icon: Settings, active: false, action: () => onOpenCommand('settings') },
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                onClick={item.action}
+                className={`flex flex-col items-center gap-0.5 px-3 py-1 text-[10px] font-semibold ${
+                  item.active ? 'text-[#21c063]' : ''
+                }`}
+              >
+                <Icon className="h-5 w-5" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      )}
     </div>
   );
 };

@@ -2,8 +2,10 @@ import React, { useEffect, useState } from 'react';
 import {
   X, Cpu, Activity, Users, Settings, Copy, Check, Zap, Clock,
   Download, RotateCcw, Sun, Moon, Eye, EyeOff, Volume2, VolumeX, RefreshCw,
+  Wifi, LogOut, Smartphone, Lightbulb,
 } from 'lucide-react';
 import { api, countdownLabel, heatColor, heatLabel, timeAgo } from '../lib/api';
+import { copyTextSafe, isAndroidClient, openAndroidServerSettings } from '../lib/platform';
 import type { AnalyticsData, AppStateOverview, Persona, TimingMode } from '../lib/types';
 import { Avatar } from './Avatar';
 import { DopamindLogo } from './DopamindLogo';
@@ -18,6 +20,7 @@ interface CommandCenterProps {
   onRefreshAll: () => void;
   onOpenWrapped: () => void;
   onOpenProfileEdit: () => void;
+  onLoggedOut?: () => void;
 }
 
 export const CommandCenter: React.FC<CommandCenterProps> = ({
@@ -30,7 +33,9 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
   onRefreshAll,
   onOpenWrapped,
   onOpenProfileEdit,
+  onLoggedOut,
 }) => {
+  const androidMode = isAndroidClient();
   const [tab, setTab] = useState<'mcp' | 'telemetry' | 'personas' | 'settings'>(initialTab);
   const [queueData, setQueueData] = useState<{ mcp_pending: any[]; scheduled_items: any[] }>({
     mcp_pending: [],
@@ -39,6 +44,9 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
   const [analytics, setAnalytics] = useState<AnalyticsData | null>(null);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [copiedConfig, setCopiedConfig] = useState(false);
+  const [copiedLan, setCopiedLan] = useState(false);
+  const [lanInfo, setLanInfo] = useState<{ lan_ip: string | null; port: number; android_url: string | null; lan_urls: { name: string; ip: string; url: string }[] } | null>(null);
+  const [selectedTrendIdx, setSelectedTrendIdx] = useState<number | null>(null);
   const [flushing, setFlushing] = useState(false);
   const [llmForm, setLlmForm] = useState(state.llm_bridge);
   const [savingLlm, setSavingLlm] = useState(false);
@@ -67,6 +75,8 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
     } else if (tab === 'telemetry') {
       const a = await api<AnalyticsData>('/api/analytics');
       setAnalytics(a);
+    } else if (tab === 'settings' && !androidMode) {
+      api('/api/network-info').then(setLanInfo).catch(() => {});
     }
   };
 
@@ -130,11 +140,11 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
   return (
     <div
       onClick={onClose}
-      className="anim-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      className="anim-fade-in fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 p-0 sm:p-4 backdrop-blur-sm"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`anim-scale-in flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border shadow-2xl ${
+        className={`anim-scale-in flex max-h-[92vh] sm:max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border shadow-2xl ${
           isDark ? 'border-white/12 bg-[#101114] text-white' : 'border-zinc-200 bg-white text-zinc-900'
         }`}
       >
@@ -169,7 +179,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
         </div>
 
         {/* Tabs */}
-        <div className={`flex gap-1 border-b px-4 py-2 ${isDark ? 'border-white/10 bg-black/25' : 'border-zinc-200 bg-zinc-50'}`}>
+        <div className={`flex gap-1 overflow-x-auto border-b px-3 sm:px-4 py-2 ${isDark ? 'border-white/10 bg-black/25' : 'border-zinc-200 bg-zinc-50'}`}>
           {[
             { id: 'mcp', label: `Antrian MCP (${state.counts.pending_mcp})`, icon: Cpu },
             { id: 'telemetry', label: 'Cermin Ego', icon: Activity },
@@ -182,7 +192,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
               <button
                 key={item.id}
                 onClick={() => setTab(item.id as any)}
-                className={`flex items-center gap-2 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                className={`flex shrink-0 items-center gap-1.5 sm:gap-2 rounded-xl px-2.5 sm:px-3 py-1.5 text-xs font-semibold transition ${
                   active
                     ? isDark
                       ? 'bg-white/12 text-cyan-300'
@@ -383,8 +393,139 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
 
           {tab === 'telemetry' && analytics && (
             <div className="space-y-5">
+              {/* Clarity Score Donut Gauge + 5-Axis Radar Chart + Community Mirror */}
+              {analytics.evaluation && (
+                <div className="grid gap-4 lg:grid-cols-3">
+                  {/* Donut Clarity Score */}
+                  {(() => {
+                    const score = analytics.evaluation?.clarity_score ?? Math.max(10, 100 - analytics.overview.avg_ego_heat);
+                    const r = 46;
+                    const circ = 2 * Math.PI * r;
+                    const offset = circ * (1 - score / 100);
+                    const tone = score >= 72 ? '#34d399' : score >= 52 ? '#fbbf24' : '#f43f5e';
+                    return (
+                      <div className={`rounded-2xl border p-4 flex flex-col items-center justify-center text-center ${isDark ? 'border-white/10 bg-gradient-to-br from-white/[0.04] to-transparent' : 'border-zinc-200 bg-zinc-50'}`}>
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">Skor Kejernihan</p>
+                        <div className="relative mt-3 h-28 w-28">
+                          <svg viewBox="0 0 120 120" className="h-full w-full -rotate-90">
+                            <circle cx="60" cy="60" r={r} fill="none" stroke={isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)'} strokeWidth="10" />
+                            <circle
+                              cx="60"
+                              cy="60"
+                              r={r}
+                              fill="none"
+                              stroke={tone}
+                              strokeWidth="10"
+                              strokeLinecap="round"
+                              strokeDasharray={circ}
+                              strokeDashoffset={offset}
+                            />
+                          </svg>
+                          <div className="absolute inset-0 flex flex-col items-center justify-center">
+                            <span className="text-3xl font-black" style={{ color: tone }}>{score}</span>
+                            <span className="text-[10px] text-zinc-400">/ 100</span>
+                          </div>
+                        </div>
+                        <p className="mt-2 text-xs text-zinc-400">
+                          {score >= 72 ? 'Sadar diri & cukup membumi' : score >= 52 ? 'Mulai stabil, jaga rem ego' : 'Waspada euforia & impuls'}
+                        </p>
+                        {analytics.evaluation?.community_mirror && (
+                          <div className="mt-3 w-full space-y-1 border-t border-white/10 pt-2.5 text-[11px] text-left">
+                            <div className="flex justify-between">
+                              <span className="text-zinc-500">Komentar ke kamu</span>
+                              <span className="font-bold">{analytics.evaluation.community_mirror.total_comments_received}</span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span className="text-zinc-500">Warga aktif</span>
+                              <span className="font-bold">{analytics.evaluation.community_mirror.active_personas_count}</span>
+                            </div>
+                            {analytics.evaluation.community_mirror.top_challenger && (
+                              <div className="flex justify-between gap-2">
+                                <span className="text-zinc-500 shrink-0">Pengkritik utama</span>
+                                <span className="font-semibold truncate text-rose-300">{analytics.evaluation.community_mirror.top_challenger.display_name}</span>
+                              </div>
+                            )}
+                            {analytics.evaluation.community_mirror.top_supporter && (
+                              <div className="flex justify-between gap-2">
+                                <span className="text-zinc-500 shrink-0">Penyeimbang</span>
+                                <span className="font-semibold truncate text-emerald-300">{analytics.evaluation.community_mirror.top_supporter.display_name}</span>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                  {/* 5-Axis SVG Pentagon Radar Chart */}
+                  {analytics.evaluation.dimensions && analytics.evaluation.dimensions.length === 5 && (() => {
+                    const dims = analytics.evaluation!.dimensions!;
+                    const cx = 130;
+                    const cy = 112;
+                    const maxR = 72;
+                    const angleOf = (i: number) => -Math.PI / 2 + (i * 2 * Math.PI) / 5;
+                    const pt = (i: number, frac: number) => [
+                      cx + Math.cos(angleOf(i)) * maxR * frac,
+                      cy + Math.sin(angleOf(i)) * maxR * frac,
+                    ];
+                    const dataPoly = dims.map((d, i) => pt(i, d.score / 100).join(',')).join(' ');
+                    return (
+                      <div className={`rounded-2xl border p-4 ${isDark ? 'border-white/10 bg-white/[0.02]' : 'border-zinc-200 bg-zinc-50'}`}>
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 text-center">Radar 5 Dimensi Psikologis</p>
+                        <svg viewBox="0 0 260 225" className="mx-auto mt-1 h-[205px] w-full max-w-[260px]">
+                          {[0.25, 0.5, 0.75, 1].map((lv) => (
+                            <polygon
+                              key={lv}
+                              points={dims.map((_, i) => pt(i, lv).join(',')).join(' ')}
+                              fill="none"
+                              stroke={isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)'}
+                              strokeWidth="1"
+                            />
+                          ))}
+                          {dims.map((_, i) => {
+                            const [ex, ey] = pt(i, 1);
+                            return <line key={i} x1={cx} y1={cy} x2={ex} y2={ey} stroke={isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)'} />;
+                          })}
+                          <polygon points={dataPoly} fill="rgba(37,244,238,0.22)" stroke="#25f4ee" strokeWidth="2.2" />
+                          {dims.map((d, i) => {
+                            const [dx, dy] = pt(i, d.score / 100);
+                            const [lx, ly] = pt(i, 1.28);
+                            return (
+                              <g key={d.key}>
+                                <circle cx={dx} cy={dy} r="3.8" fill="#25f4ee" stroke="#090b0f" strokeWidth="1.2" />
+                                <text x={lx} y={ly} textAnchor="middle" fill={isDark ? '#e4e4e7' : '#27272a'} fontSize="9.5" fontWeight="600">
+                                  {d.label}
+                                </text>
+                                <text x={lx} y={ly + 11} textAnchor="middle" fill="#25f4ee" fontSize="9" fontWeight="700">
+                                  {d.score}
+                                </text>
+                              </g>
+                            );
+                          })}
+                        </svg>
+                      </div>
+                    );
+                  })()}
+
+                  {/* 3 Dynamic Weekly Action Tips */}
+                  <div className={`rounded-2xl border p-4 space-y-2.5 ${isDark ? 'border-emerald-500/25 bg-emerald-500/[0.04]' : 'border-emerald-200 bg-emerald-50'}`}>
+                    <p className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+                      <Lightbulb className="h-3.5 w-3.5" /> 3 Langkah Minggu Ini
+                    </p>
+                    <div className="space-y-2">
+                      {(analytics.evaluation.action_tips || []).map((tip, idx) => (
+                        <div key={idx} className={`rounded-xl p-2.5 text-xs leading-relaxed ${isDark ? 'bg-black/30 text-zinc-200' : 'bg-white text-zinc-800'}`}>
+                          <span className="mr-1.5 font-black text-emerald-400">{idx + 1}.</span>
+                          {tip}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* Top KPI Strip */}
-              <div className="grid gap-3 md:grid-cols-4">
+              <div className="grid gap-3 grid-cols-2 md:grid-cols-4">
                 <div className={`rounded-2xl border p-4 ${isDark ? 'border-white/10 bg-white/[0.03]' : 'border-zinc-200 bg-zinc-50'}`}>
                   <p className="text-[11px] text-zinc-400">Rata-rata Panas Ego</p>
                   <div className="mt-1.5 flex items-center gap-2">
@@ -423,53 +564,79 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                 </div>
               </div>
 
-              {/* SVG Trend Line Chart: Panas Ego vs Ketenangan */}
+              {/* SVG Trend Line Chart with bands + interactive tooltip */}
               {analytics.evaluation && analytics.evaluation.ego_trend.length > 0 && (() => {
                 const pts = analytics.evaluation!.ego_trend;
                 const W = 680;
-                const H = 150;
-                const padX = 28;
-                const padY = 18;
+                const H = 165;
+                const padX = 30;
+                const padY = 16;
                 const innerW = W - padX * 2;
-                const innerH = H - padY * 2;
+                const innerH = H - padY * 2 - 14;
+                const yOf = (val: number) => padY + ((100 - val) / 100) * innerH;
                 const xy = pts.map((p, i) => ({
                   x: padX + (pts.length === 1 ? innerW / 2 : (i / (pts.length - 1)) * innerW),
-                  y: padY + ((100 - p.ego_heat) / 100) * innerH,
+                  y: yOf(p.ego_heat),
                   ...p,
                 }));
                 const lineD = xy.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
-                const areaD = `${lineD} L ${xy[xy.length - 1].x.toFixed(1)} ${H - padY} L ${xy[0].x.toFixed(1)} ${H - padY} Z`;
+                const areaD = `${lineD} L ${xy[xy.length - 1].x.toFixed(1)} ${yOf(0)} L ${xy[0].x.toFixed(1)} ${yOf(0)} Z`;
+                const activePt = selectedTrendIdx !== null && xy[selectedTrendIdx] ? xy[selectedTrendIdx] : xy[xy.length - 1];
                 return (
                   <div className={`rounded-2xl border p-4 space-y-2 ${isDark ? 'border-white/10 bg-white/[0.02]' : 'border-zinc-200'}`}>
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">Grafik Tren Panas Ego (0 = tenang, 100 = impulsif/pamer)</h3>
-                      <span className="text-[10px] text-zinc-500">{pts.length} catatan</span>
+                      <span className="text-[10px] text-zinc-500">sentuh/klik titik untuk detail</span>
                     </div>
-                    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[150px]">
+                    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[165px]">
                       <defs>
                         <linearGradient id="egoGrad" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="#f43f5e" stopOpacity="0.38" />
-                          <stop offset="100%" stopColor="#10b981" stopOpacity="0.02" />
+                          <stop offset="0%" stopColor="#f43f5e" stopOpacity="0.32" />
+                          <stop offset="100%" stopColor="#10b981" stopOpacity="0.03" />
                         </linearGradient>
                       </defs>
-                      {[25, 50, 75].map((lv) => {
-                        const y = padY + ((100 - lv) / 100) * innerH;
+                      {/* Zone bands */}
+                      <rect x={padX} y={yOf(100)} width={innerW} height={yOf(70) - yOf(100)} fill="rgba(244,63,94,0.08)" />
+                      <rect x={padX} y={yOf(70)} width={innerW} height={yOf(40) - yOf(70)} fill="rgba(251,191,36,0.06)" />
+                      <rect x={padX} y={yOf(40)} width={innerW} height={yOf(0) - yOf(40)} fill="rgba(52,211,153,0.06)" />
+                      {[40, 70].map((lv) => {
+                        const y = yOf(lv);
                         return (
                           <g key={lv}>
-                            <line x1={padX} y1={y} x2={W - padX} y2={y} stroke="rgba(255,255,255,0.08)" strokeDasharray="4 4" />
+                            <line x1={padX} y1={y} x2={W - padX} y2={y} stroke="rgba(255,255,255,0.12)" strokeDasharray="4 4" />
                             <text x={4} y={y + 3} fill="#71717a" fontSize="9">{lv}</text>
                           </g>
                         );
                       })}
                       <path d={areaD} fill="url(#egoGrad)" />
                       <path d={lineD} fill="none" stroke="#f43f5e" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-                      {xy.map((p, i) => (
-                        <g key={i}>
-                          <circle cx={p.x} cy={p.y} r="4.5" fill={p.ego_heat >= 62 ? '#f43f5e' : p.ego_heat <= 42 ? '#34d399' : '#fbbf24'} stroke="#0b0b0d" strokeWidth="1.5" />
-                          <text x={p.x} y={H - 3} textAnchor="middle" fill="#a1a1aa" fontSize="9">{p.date_label}</text>
-                        </g>
-                      ))}
+                      {xy.map((p, i) => {
+                        const selected = activePt.index === p.index;
+                        return (
+                          <g
+                            key={i}
+                            className="cursor-pointer"
+                            onMouseEnter={() => setSelectedTrendIdx(i)}
+                            onClick={() => setSelectedTrendIdx(i)}
+                          >
+                            <circle cx={p.x} cy={p.y} r={selected ? 7 : 4.5} fill={p.ego_heat >= 62 ? '#f43f5e' : p.ego_heat <= 42 ? '#34d399' : '#fbbf24'} stroke="#0b0b0d" strokeWidth="1.5" />
+                            {(xy.length <= 12 || i % 2 === 0 || i === xy.length - 1) && (
+                              <text x={p.x} y={H - 4} textAnchor="middle" fill="#a1a1aa" fontSize="9">{p.date_label}</text>
+                            )}
+                          </g>
+                        );
+                      })}
                     </svg>
+                    {activePt && (
+                      <div className={`flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2 text-[11px] ${isDark ? 'bg-black/35 text-zinc-200' : 'bg-zinc-100 text-zinc-800'}`}>
+                        <span className="truncate">
+                          <strong className="uppercase text-cyan-300">{activePt.source_app}</strong> · {activePt.domain_label} · {activePt.date_label} — {activePt.summary}
+                        </span>
+                        <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${heatColor(activePt.ego_heat)}`}>
+                          Ego {activePt.ego_heat}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 );
               })()}
@@ -718,13 +885,72 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                     </p>
                   </div>
                 </div>
-                <button
-                  onClick={onOpenProfileEdit}
-                  className="anim-btn-press rounded-xl bg-[#21c063] px-4 py-2 text-xs font-bold text-black hover:brightness-110"
-                >
-                  Edit Profil & Hobi
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    onClick={onOpenProfileEdit}
+                    className="anim-btn-press rounded-xl bg-[#21c063] px-4 py-2 text-xs font-bold text-black hover:brightness-110"
+                  >
+                    Edit Profil & Hobi
+                  </button>
+                  <button
+                    onClick={async () => {
+                      await updateSettings({ onboarding_done: false });
+                      onClose();
+                      onLoggedOut?.();
+                    }}
+                    className={`anim-btn-press inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold ${isDark ? 'border-amber-400/35 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20' : 'border-amber-300 bg-amber-50 text-amber-800'}`}
+                  >
+                    <LogOut className="h-3.5 w-3.5" /> Keluar Sesi (Cek Mode Tamu)
+                  </button>
+                </div>
               </div>
+
+              {/* LAN Connection (Desktop) / Switch Server (Android) */}
+              {androidMode ? (
+                <div className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 ${isDark ? 'border-cyan-500/25 bg-cyan-500/[0.06]' : 'border-cyan-200 bg-cyan-50'}`}>
+                  <div className="flex items-center gap-3">
+                    <Smartphone className="h-5 w-5 text-[#25f4ee]" />
+                    <div>
+                      <p className="text-xs font-bold">Mode Android (Opsi B saja)</p>
+                      <p className="text-[11px] text-zinc-400">Terhubung ke server laptop di Wi-Fi/LAN yang sama.</p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => openAndroidServerSettings()}
+                    className="rounded-xl bg-[#25f4ee] px-3.5 py-2 text-xs font-bold text-black hover:brightness-110"
+                  >
+                    Ganti Alamat Server Laptop
+                  </button>
+                </div>
+              ) : (
+                <div className={`rounded-2xl border p-4 space-y-2 ${isDark ? 'border-cyan-500/25 bg-cyan-500/[0.05]' : 'border-cyan-200 bg-cyan-50'}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="inline-flex items-center gap-1.5 text-xs font-bold text-cyan-300">
+                      <Wifi className="h-4 w-4" /> Koneksi HP Android (LAN Wi-Fi)
+                    </p>
+                    {lanInfo?.lan_ip && (
+                      <button
+                        onClick={async () => {
+                          await copyTextSafe(`http://${lanInfo.lan_ip}:${lanInfo.port}`);
+                          setCopiedLan(true);
+                          setTimeout(() => setCopiedLan(false), 1800);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#25f4ee] px-2.5 py-1 text-[11px] font-bold text-black"
+                      >
+                        {copiedLan ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                        {copiedLan ? 'Disalin' : 'Salin URL'}
+                      </button>
+                    )}
+                  </div>
+                  {lanInfo?.lan_ip ? (
+                    <p className="text-xs text-zinc-300">
+                      Pastikan laptop & HP di Wi-Fi sama, lalu masukkan <code className="rounded bg-black/40 px-1.5 py-0.5 font-mono text-cyan-200">http://{lanInfo.lan_ip}:{lanInfo.port}</code> di aplikasi Dopamind Android.
+                    </p>
+                  ) : (
+                    <p className="text-xs text-zinc-400">Sedang mendeteksi IP LAN...</p>
+                  )}
+                </div>
+              )}
               <div className="grid gap-3 sm:grid-cols-3">
                 <button
                   onClick={() => updateSettings({ theme: isDark ? 'light' : 'dark' })}
