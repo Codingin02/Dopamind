@@ -865,13 +865,16 @@ const REAL_INSTAGRAM_ITEMS = [
 
 export function seedRealSocialEmbeds(db, now = Date.now(), min = 60_000, hr = 3_600_000) {
   const personaIds = new Set(db.prepare('SELECT id FROM personas').all().map((p) => p.id));
+  // Ensure seeded Instagram embeds use 'auto' natural uncropped aspect ratio on existing DBs
+  db.prepare(`UPDATE posts SET aspect_ratio = 'auto' WHERE id LIKE 'seed_real_ig_%' AND aspect_ratio = '9:16'`).run();
+
   const insPost = db.prepare(`
     INSERT OR IGNORE INTO posts (
       id, app, author_type, author_persona_id, media_type, media_urls_json, aspect_ratio, bg_gradient,
       title, caption, hashtags_json, music_title, music_url, domain, psych_patterns_json, ego_heat,
       likes_count, user_liked, saved, reposts_count, user_reposted, shares_count,
       views_count, target_views, mcp_status, is_seed, created_at
-    ) VALUES (?, ?, 'persona', ?, 'video', ?, '9:16', 'from-zinc-950 via-neutral-950 to-black', ?, ?, ?, ?, NULL, ?, '["genuine_reflection"]', ?, ?, 0, 0, ?, 0, ?, ?, ?, 'seeded', 1, ?)
+    ) VALUES (?, ?, 'persona', ?, 'video', ?, 'auto', 'from-zinc-950 via-neutral-950 to-black', ?, ?, ?, ?, NULL, ?, '["genuine_reflection"]', ?, ?, 0, 0, ?, 0, ?, ?, ?, 'seeded', 1, ?)
   `);
 
   const existingBodies = new Set(

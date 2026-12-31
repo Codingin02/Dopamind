@@ -674,7 +674,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                 <div className="absolute inset-0 bg-black/35" />
               </div>
 
-              {/* Adaptive Theater Stage — supports Portrait (9:16, 4:5), Square (1:1), and Landscape (16:9, ultrawide) cleanly like real TikTok Web! */}
+              {/* Adaptive Theater Stage — supports Portrait (9:16, 4:5), Square (1:1), 4:3, and Landscape (16:9) cleanly! */}
               <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden">
                 {(() => {
                   const ar = currentPost.aspect_ratio || 'auto';
@@ -683,17 +683,19 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                       ? 'aspect-square max-h-full max-w-full'
                       : ar === '4:5'
                         ? 'aspect-[4/5] max-h-full max-w-full'
-                        : ar === '9:16'
-                          ? 'aspect-[9/16] h-full max-w-full'
-                          : ar === '16:9'
-                            ? 'aspect-video w-full max-h-full'
-                            : 'h-full w-full';
+                        : ar === '4:3'
+                          ? 'aspect-[4/3] max-h-full max-w-full'
+                          : ar === '9:16'
+                            ? 'aspect-[9/16] h-full max-w-full'
+                            : ar === '16:9'
+                              ? 'aspect-video w-full max-h-full'
+                              : 'h-full w-full';
                   const mediaFit = ar === 'auto' ? 'h-full w-full cursor-pointer object-contain' : 'h-full w-full cursor-pointer object-cover';
                   return (
                     <div className={`relative flex items-center justify-center overflow-hidden ${ratioCls} ${ar !== 'auto' ? 'bg-black shadow-2xl' : ''}`}>
                       {(() => {
                         const embed = parseSocialEmbed(currentPost.media_urls[0]);
-                        if (embed) return <EmbedPlayer embed={embed} />;
+                        if (embed) return <EmbedPlayer embed={embed} aspectRatio={ar} mode="theater" />;
                         return currentPost.media_type === 'video' && currentPost.media_urls[0] ? (
                           <video
                             ref={videoRef}
@@ -757,9 +759,24 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                   );
                 })()}
 
-                {/* Bottom-Left Creator Row & Caption (exact real TikTok position inside theater card!) */}
-                <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/35 to-transparent px-5 pt-16 pb-4">
-                  <div className="pointer-events-auto max-w-[60%] space-y-1.5">
+                {/* Bottom-Left Creator Row & Caption — docked cleanly in left wing on embeds so iframe NEVER overlaps text */}
+                {(() => {
+                  const isEmbedPost = Boolean(parseSocialEmbed(currentPost.media_urls[0]));
+                  return (
+                <div
+                  className={
+                    isEmbedPost
+                      ? 'pointer-events-none absolute left-3 bottom-3 z-20 max-w-[calc(100%-84px)] lg:left-4 lg:bottom-4 lg:max-w-[248px] xl:max-w-[280px]'
+                      : 'pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/35 to-transparent px-5 pt-16 pb-4'
+                  }
+                >
+                  <div
+                    className={
+                      isEmbedPost
+                        ? 'pointer-events-auto space-y-1.5 rounded-2xl border border-white/12 bg-black/78 p-3 shadow-xl backdrop-blur-md'
+                        : 'pointer-events-auto max-w-[60%] space-y-1.5'
+                    }
+                  >
                     <div className="flex items-center gap-2.5">
                       <button
                         type="button"
@@ -885,6 +902,8 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                     </div>
                   </div>
                 </div>
+                  );
+                })()}
 
                 {/* Right Floating Action Icons — TikTok Tako + pure white icons */}
                 <div className={`absolute ${isMobile ? 'right-3 bottom-4' : 'right-5 bottom-4'} z-10 flex flex-col items-center gap-2.5`}>

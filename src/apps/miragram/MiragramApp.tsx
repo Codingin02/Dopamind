@@ -720,79 +720,98 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                       </div>
                     </div>
 
-                    {/* Media Frame: 468px wide, supports Asli (natural 16:9 / 1:1 / 4:5 / 9:16), 1:1, 4:5, 9:16, 16:9 cleanly */}
-                    <div
-                      onDoubleClick={() => interact(post, 'like')}
-                      className={`relative flex items-center justify-center overflow-hidden rounded-2xl border bg-black ${
-                        post.aspect_ratio === '1:1'
-                          ? 'aspect-square'
-                          : post.aspect_ratio === '4:5'
-                            ? 'aspect-[4/5]'
-                            : post.aspect_ratio === '9:16'
-                              ? 'aspect-[9/16] max-h-[585px] mx-auto'
-                              : post.aspect_ratio === '16:9'
-                                ? 'aspect-video'
-                                : ''
-                      }`}
-                      style={{ borderColor: 'var(--ig-separator)' }}
-                    >
-                      {(() => {
-                        const embed = parseSocialEmbed(media);
-                        if (embed) return <div className="h-[560px] sm:h-[640px] w-full"><EmbedPlayer embed={embed} /></div>;
-                        return post.media_type === 'video' && media ? (
-                          <video
-                            src={media}
-                            controls
-                            loop
-                            playsInline
-                            className={
-                              !post.aspect_ratio || post.aspect_ratio === 'auto'
-                                ? 'max-h-[585px] w-full object-contain bg-black'
-                                : 'h-full w-full object-cover'
-                            }
-                          />
-                        ) : (post.media_type === 'image' || post.media_type === 'carousel') && media ? (
-                          <div className="relative flex w-full items-center justify-center">
-                            <img
+                    {/* Media Frame: Full-width uncropped official embeds; natural adaptive framing (auto / 1:1 / 4:5 / 4:3 / 9:16 / 16:9) for local media */}
+                    {(() => {
+                      const embed = parseSocialEmbed(media);
+                      if (embed) {
+                        return (
+                          <div
+                            onDoubleClick={() => interact(post, 'like')}
+                            className="relative w-full overflow-hidden rounded-2xl border bg-[#141517]"
+                            style={{ borderColor: 'var(--ig-separator)' }}
+                          >
+                            <EmbedPlayer embed={embed} aspectRatio={post.aspect_ratio} mode="feed" />
+                            {popHeartId === post.id && (
+                              <div className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
+                                <Heart className="h-24 w-24 animate-heart-pop fill-white text-white drop-shadow-2xl" />
+                              </div>
+                            )}
+                          </div>
+                        );
+                      }
+                      return (
+                        <div
+                          onDoubleClick={() => interact(post, 'like')}
+                          className={`relative flex items-center justify-center overflow-hidden rounded-2xl border bg-black ${
+                            post.aspect_ratio === '1:1'
+                              ? 'aspect-square'
+                              : post.aspect_ratio === '4:5'
+                                ? 'aspect-[4/5]'
+                                : post.aspect_ratio === '4:3'
+                                  ? 'aspect-[4/3]'
+                                  : post.aspect_ratio === '9:16'
+                                    ? 'aspect-[9/16] max-h-[640px] mx-auto'
+                                    : post.aspect_ratio === '16:9'
+                                      ? 'aspect-video'
+                                      : ''
+                          }`}
+                          style={{ borderColor: 'var(--ig-separator)' }}
+                        >
+                          {post.media_type === 'video' && media ? (
+                            <video
                               src={media}
-                              alt={post.title}
+                              controls
+                              loop
+                              playsInline
                               className={
                                 !post.aspect_ratio || post.aspect_ratio === 'auto'
-                                  ? 'max-h-[585px] w-full object-contain bg-black'
+                                  ? 'max-h-[680px] w-full h-auto object-contain bg-black'
                                   : 'h-full w-full object-cover'
                               }
                             />
-                            {post.media_urls.length > 1 && (
-                              <>
-                                <button
-                                  onClick={() => setCarouselIdx((p) => ({ ...p, [post.id]: Math.max(0, (p[post.id] || 0) - 1) }))}
-                                  className="absolute top-1/2 left-2 -translate-y-1/2 rounded-full bg-black/60 p-1 text-white"
-                                >
-                                  <ChevronLeft className="h-4 w-4" />
-                                </button>
-                                <button
-                                  onClick={() => setCarouselIdx((p) => ({ ...p, [post.id]: Math.min(post.media_urls.length - 1, (p[post.id] || 0) + 1) }))}
-                                  className="absolute top-1/2 right-2 -translate-y-1/2 rounded-full bg-black/60 p-1 text-white"
-                                >
-                                  <ChevronRight className="h-4 w-4" />
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        ) : (
-                          <div className={`flex aspect-square w-full flex-col items-center justify-center bg-gradient-to-br p-10 text-center ${post.bg_gradient}`}>
-                            {post.title && <h3 className="text-2xl font-bold text-white">{post.title}</h3>}
-                            <p className="mt-3 text-sm leading-relaxed text-zinc-200">{post.caption}</p>
-                          </div>
-                        );
-                      })()}
+                          ) : (post.media_type === 'image' || post.media_type === 'carousel') && media ? (
+                            <div className="relative flex w-full items-center justify-center">
+                              <img
+                                src={media}
+                                alt={post.title}
+                                className={
+                                  !post.aspect_ratio || post.aspect_ratio === 'auto'
+                                    ? 'max-h-[680px] w-full h-auto object-contain bg-black'
+                                    : 'h-full w-full object-cover'
+                                }
+                              />
+                              {post.media_urls.length > 1 && (
+                                <>
+                                  <button
+                                    onClick={() => setCarouselIdx((p) => ({ ...p, [post.id]: Math.max(0, (p[post.id] || 0) - 1) }))}
+                                    className="absolute top-1/2 left-2 -translate-y-1/2 rounded-full bg-black/60 p-1 text-white"
+                                  >
+                                    <ChevronLeft className="h-4 w-4" />
+                                  </button>
+                                  <button
+                                    onClick={() => setCarouselIdx((p) => ({ ...p, [post.id]: Math.min(post.media_urls.length - 1, (p[post.id] || 0) + 1) }))}
+                                    className="absolute top-1/2 right-2 -translate-y-1/2 rounded-full bg-black/60 p-1 text-white"
+                                  >
+                                    <ChevronRight className="h-4 w-4" />
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          ) : (
+                            <div className={`flex aspect-square w-full flex-col items-center justify-center bg-gradient-to-br p-10 text-center ${post.bg_gradient}`}>
+                              {post.title && <h3 className="text-2xl font-bold text-white">{post.title}</h3>}
+                              <p className="mt-3 text-sm leading-relaxed text-zinc-200">{post.caption}</p>
+                            </div>
+                          )}
 
-                      {popHeartId === post.id && (
-                        <div className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
-                          <Heart className="h-24 w-24 animate-heart-pop fill-white text-white drop-shadow-xl" />
+                          {popHeartId === post.id && (
+                            <div className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
+                              <Heart className="h-24 w-24 animate-heart-pop fill-white text-white drop-shadow-2xl" />
+                            </div>
+                          )}
                         </div>
-                      )}
-                    </div>
+                      );
+                    })()}
 
                     {/* Exact 2026 Action Row with INLINE counts next to icons */}
                     <div className="mt-2.5 flex items-center justify-between px-0.5">
@@ -1573,7 +1592,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
             <div className={`flex ${isMobile ? 'max-h-[42vh] shrink-0' : 'flex-1'} items-center justify-center bg-black`}>
               {(() => {
                 const em = parseSocialEmbed(detailPost.media_urls[0]);
-                if (em) return <EmbedPlayer embed={em} />;
+                if (em) return <div className="h-full w-full"><EmbedPlayer embed={em} aspectRatio={detailPost.aspect_ratio} mode="theater" /></div>;
                 return detailPost.media_type === 'image' && detailPost.media_urls[0] ? (
                   <img src={detailPost.media_urls[0]} alt="" className="max-h-full max-w-full object-contain" />
                 ) : detailPost.media_type === 'video' && detailPost.media_urls[0] ? (

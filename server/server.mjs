@@ -111,7 +111,7 @@ app.use(
 );
 app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Permissions-Policy', 'geolocation=(), camera=(), usb=()');
   next();
@@ -312,7 +312,7 @@ function parseEmbedServer(rawUrl) {
       return {
         provider: 'tiktok',
         id: m[1],
-        embed_url: `https://www.tiktok.com/player/v1/${m[1]}?music_info=1&description=1&rel=0`,
+        embed_url: `https://www.tiktok.com/player/v1/${m[1]}?embed_from=oembed&music_info=1&description=1&rel=0`,
         canonical_url: u.toString(),
       };
     }
@@ -1157,7 +1157,7 @@ app.post('/api/posts', async (req, res) => {
   const postId = uid(targetApp === 'tiktoxin' ? 'tt' : 'ig');
   const askAgents = body.request_agent_review !== false;
 
-  const aspectRatio = ['auto', '1:1', '4:5', '9:16', '16:9'].includes(body.aspect_ratio)
+  const aspectRatio = ['auto', '1:1', '4:5', '4:3', '9:16', '16:9'].includes(body.aspect_ratio)
     ? body.aspect_ratio
     : 'auto';
 

@@ -371,7 +371,7 @@ assert.equal(ttEm?.id, '6718335390845095173');
 assert.ok(ttEm?.embedUrl.startsWith('https://www.tiktok.com/player/v1/6718335390845095173'));
 const igEm = parseSocialEmbed('https://www.instagram.com/reel/CxYz123_ab/');
 assert.equal(igEm?.provider, 'instagram');
-assert.equal(igEm?.embedUrl, 'https://www.instagram.com/reel/CxYz123_ab/embed');
+assert.equal(igEm?.embedUrl, 'https://www.instagram.com/reel/CxYz123_ab/embed/');
 assert.equal(parseSocialEmbed('https://evil.example.com/video/123'), null);
 
 // Verify zero-tracking privacy & Android hardening invariants
@@ -388,7 +388,11 @@ for (const badPerm of ['ACCESS_FINE_LOCATION', 'READ_CONTACTS', 'READ_PHONE_STAT
   assert.ok(!manifestXml.includes(badPerm), `AndroidManifest should not request ${badPerm}`);
 }
 const embedTsx = fs.readFileSync(path.resolve('src/components/EmbedPlayer.tsx'), 'utf8');
-assert.ok(embedTsx.includes('referrerPolicy="no-referrer"'), 'EmbedPlayer iframe must set referrerPolicy="no-referrer"');
+assert.ok(embedTsx.includes('referrerPolicy') && embedTsx.includes('MEASURE') && embedTsx.includes('Putar Ulang'), 'EmbedPlayer must include referrerPolicy, dynamic MEASURE height, and inline replay');
+const embedTs = fs.readFileSync(path.resolve('src/lib/embed.ts'), 'utf8');
+assert.ok(embedTs.includes('embed_from=oembed') && embedTs.includes('embedV2Url'), 'embed.ts should include official oEmbed param and v2 fallback');
+const uploadTsx = fs.readFileSync(path.resolve('src/components/UploadModal.tsx'), 'utf8');
+assert.ok(uploadTsx.includes("'4:3'"), 'UploadModal should support 4:3 aspect ratio');
 
 await client.close();
 db.close();

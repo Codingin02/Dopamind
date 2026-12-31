@@ -2,6 +2,7 @@ export interface SocialEmbedInfo {
   provider: 'tiktok' | 'instagram';
   id: string;
   embedUrl: string;
+  embedV2Url?: string;
   originalUrl: string;
 }
 
@@ -31,7 +32,8 @@ export function parseSocialEmbed(rawUrl?: string | null): SocialEmbedInfo | null
       return {
         provider: 'tiktok',
         id,
-        embedUrl: `https://www.tiktok.com/player/v1/${id}?music_info=1&description=1&rel=0`,
+        embedUrl: `https://www.tiktok.com/player/v1/${id}?embed_from=oembed&music_info=1&description=1&rel=0`,
+        embedV2Url: `https://www.tiktok.com/embed/v2/${id}`,
         originalUrl: trimmed,
       };
     }
@@ -45,7 +47,7 @@ export function parseSocialEmbed(rawUrl?: string | null): SocialEmbedInfo | null
       return {
         provider: 'instagram',
         id: code,
-        embedUrl: `https://www.instagram.com/${kind}/${code}/embed`,
+        embedUrl: `https://www.instagram.com/${kind}/${code}/embed/`,
         originalUrl: `https://www.instagram.com/${kind}/${code}/`,
       };
     }

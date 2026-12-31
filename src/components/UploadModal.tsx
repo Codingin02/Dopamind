@@ -43,10 +43,11 @@ const DOMAINS = [
   { id: 'daily_life', label: 'Keseharian' },
 ];
 
-const ASPECT_OPTIONS: { id: 'auto' | '1:1' | '4:5' | '9:16' | '16:9'; label: string }[] = [
+const ASPECT_OPTIONS: { id: 'auto' | '1:1' | '4:5' | '4:3' | '9:16' | '16:9'; label: string }[] = [
   { id: 'auto', label: 'Asli' },
   { id: '1:1', label: '1:1' },
   { id: '4:5', label: '4:5' },
+  { id: '4:3', label: '4:3' },
   { id: '9:16', label: '9:16' },
   { id: '16:9', label: '16:9' },
 ];
@@ -54,6 +55,7 @@ const ASPECT_OPTIONS: { id: 'auto' | '1:1' | '4:5' | '9:16' | '16:9'; label: str
 const ASPECT_CSS: Record<string, string> = {
   '1:1': 'aspect-square',
   '4:5': 'aspect-[4/5]',
+  '4:3': 'aspect-[4/3]',
   '9:16': 'aspect-[9/16]',
   '16:9': 'aspect-video',
 };
@@ -65,7 +67,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onCl
   const [linkInput, setLinkInput] = useState('');
   const [resolving, setResolving] = useState(false);
   const [resolvedEmbed, setResolvedEmbed] = useState<{ embed_url: string; canonical_url: string; provider: 'tiktok' | 'instagram'; id: string; title?: string; author_name?: string } | null>(null);
-  const [aspectRatio, setAspectRatio] = useState<'auto' | '1:1' | '4:5' | '9:16' | '16:9'>('auto');
+  const [aspectRatio, setAspectRatio] = useState<'auto' | '1:1' | '4:5' | '4:3' | '9:16' | '16:9'>('auto');
   const [title, setTitle] = useState('');
   const [caption, setCaption] = useState('');
   const [musicTitle, setMusicTitle] = useState('');
@@ -345,14 +347,17 @@ export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onCl
                 </button>
               </div>
               {resolvedEmbed ? (
-                <div className="h-[360px] w-full overflow-hidden rounded-2xl border border-white/12 bg-black">
+                <div className="max-h-[420px] w-full overflow-y-auto rounded-2xl border border-white/12 bg-[#141517]">
                   <EmbedPlayer
                     embed={{
                       provider: resolvedEmbed.provider,
                       id: resolvedEmbed.id,
                       embedUrl: resolvedEmbed.embed_url,
+                      embedV2Url: resolvedEmbed.provider === 'tiktok' ? `https://www.tiktok.com/embed/v2/${resolvedEmbed.id}` : undefined,
                       originalUrl: resolvedEmbed.canonical_url,
                     }}
+                    aspectRatio={aspectRatio}
+                    mode="feed"
                   />
                 </div>
               ) : (

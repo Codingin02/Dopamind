@@ -122,7 +122,7 @@ export interface Post {
   author_persona: Persona | null;
   media_type: 'video' | 'image' | 'text' | 'carousel';
   media_urls: string[];
-  aspect_ratio?: 'auto' | '1:1' | '4:5' | '9:16' | '16:9';
+  aspect_ratio?: 'auto' | '1:1' | '4:5' | '4:3' | '9:16' | '16:9';
   bg_gradient: string;
   title: string;
   caption: string;

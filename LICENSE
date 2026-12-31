@@ -1,39 +1,57 @@
-DOPAMIND PERSONAL NON-COMMERCIAL LICENSE
+DOPAMIND PERSONAL NON-COMMERCIAL SOURCE-AVAILABLE LICENSE
 Copyright (c) 2026 Codingin02
 
 All rights reserved, except as expressly stated below.
 
-1. Personal & Private Use Only
+1. Personal & Non-Commercial Use Only
    This software ("Dopamind"), including its source code, UI design, prompts,
-   psychology rules, media assets, and documentation, is created and licensed
-   strictly for private, personal, non-commercial self-reflection and learning
-   by the repository owner.
+   psychology rules, original artwork, and documentation, is made publicly
+   viewable strictly for personal, private, non-commercial self-reflection,
+   auditing, and learning. You may download, inspect, and run Dopamind locally
+   for your own private non-commercial use.
 
 2. Restrictions
    Without prior written permission from the copyright holder, you may NOT:
    - Use this software or any derivative work for commercial purposes, SaaS,
-     paid products, advertising, or monetization;
-   - Redistribute, sublicense, publish publicly, or sell copies of the software
-     or its modified versions;
-   - Claim affiliation with, endorsement by, or ownership of third-party
-     platforms referenced conceptually in the documentation.
+     paid products, advertising, data brokerage, or monetization;
+   - Redistribute, sublicense, publish modified binaries, or sell copies of
+     the software or its modified versions;
+   - Claim affiliation with, endorsement by, or ownership of any third-party
+     platform referenced in the documentation.
 
-3. Local Privacy & Data Ownership
-   All user-generated content, media uploads, voice recordings, transcripts,
-   and SQLite database files created inside the `data/` directory belong solely
-   to the user and remain strictly local to the user's device.
+3. Independent Client & Third-Party Read-Only Embeds
+   Dopamind is an independent personal reflection project and is NOT affiliated
+   with, endorsed by, sponsored by, or connected to TikTok (ByteDance),
+   Instagram/WhatsApp (Meta Platforms, Inc.), or any other social network.
+   - Public third-party posts are displayed strictly through each platform's
+     official read-only embed player (`tiktok.com/player/v1`,
+     `tiktok.com/embed/v2`, and `instagram.com/.../embed/`), preserving creator
+     attribution, watermarks, and original audio.
+   - Dopamind does NOT bypass logins, CAPTCHAs, paywalls, or anti-bot gates,
+     does NOT scrape private accounts, and does NOT automate or transmit likes,
+     comments, reposts, or messages to first-party platforms.
+   - All likes, comments, reposts, chats, and AI community evaluations exist
+     100% locally inside the user's private SQLite database.
+   - Third-party content remains the exclusive property of its original creators
+     and respective platforms.
 
-4. Third-Party Dependencies
-   Third-party open-source packages installed via npm remain governed by their
-   respective upstream licenses (as recorded in `package-lock.json`).
+4. Zero Tracking, Local Privacy & Data Ownership
+   Dopamind contains zero analytics trackers, zero ad SDKs, and zero external
+   font beacons. All user-generated posts, media uploads, voice notes,
+   transcripts, and SQLite database files in `data/` belong solely to the user
+   and remain on the user's own device.
 
-5. Disclaimer of Warranty
+5. Third-Party Dependencies
+   Third-party open-source packages installed via npm or Gradle remain governed
+   by their respective upstream licenses.
+
+6. Disclaimer of Warranty
    THIS SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
    FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE
    COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY
    ARISING FROM THE USE OF THIS SOFTWARE.
 
-6. Not Medical Advice
+7. Not Medical or Financial Advice
    Dopamind is a personal journaling and self-awareness tool, not a substitute
    for licensed psychological counseling, medical diagnosis, or financial advice.

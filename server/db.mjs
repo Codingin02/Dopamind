@@ -565,6 +565,10 @@ function seedIfEmpty(db) {
     seedRealSocialEmbeds(db, now, min, hr);
     setSetting(db, 'seed_version', 14);
   }
+  if (getSetting(db, 'seed_version', 1) < 15) {
+    db.prepare(`UPDATE posts SET aspect_ratio = 'auto' WHERE id LIKE 'seed_real_ig_%' AND aspect_ratio = '9:16'`).run();
+    setSetting(db, 'seed_version', 15);
+  }
   // Always sync any locally downloaded videos in data/library/manifest.json into SQLite (idempotent INSERT OR IGNORE)
   syncDownloadedLibraryToDb(db, now, min, hr);
 }

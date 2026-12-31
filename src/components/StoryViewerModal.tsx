@@ -179,7 +179,7 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
         <div className="absolute inset-0 overflow-hidden bg-black">
           {(() => {
             const embed = parseSocialEmbed(story.media_url);
-            if (embed) return <EmbedPlayer embed={embed} />;
+            if (embed) return <EmbedPlayer embed={embed} mode="story" />;
             return isVideo ? (
               <video
                 key={story.media_url}
