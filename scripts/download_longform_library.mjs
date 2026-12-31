@@ -93,15 +93,25 @@ async function downloadResumable(item, destPath) {
     if (sz >= item.size * 0.95) return sz;
   }
 
-  for (let attempt = 1; attempt <= 3; attempt++) {
+  for (let attempt = 1; attempt <= 5; attempt++) {
     const existing = fs.existsSync(partPath) ? fs.statSync(partPath).size : 0;
     const headers = { 'User-Agent': 'DopamindPersonalApp/1.0' };
     if (existing > 0) headers.Range = `bytes=${existing}-`;
     const ac = new AbortController();
-    let stallTimer = setTimeout(() => ac.abort(new Error('stalled')), 25_000);
-    const bump = () => {
+    let lastBytes = 0;
+    let lastCheckAt = Date.now();
+    let stallTimer = setTimeout(() => ac.abort(new Error('stalled')), 20_000);
+    const bump = (chunkLen) => {
+      lastBytes += chunkLen;
       clearTimeout(stallTimer);
-      stallTimer = setTimeout(() => ac.abort(new Error('stalled')), 25_000);
+      stallTimer = setTimeout(() => ac.abort(new Error('stalled')), 20_000);
+      const dt = Date.now() - lastCheckAt;
+      if (dt >= 25_000) {
+        const bps = lastBytes / (dt / 1000);
+        lastBytes = 0;
+        lastCheckAt = Date.now();
+        if (bps < 200_000) ac.abort(new Error(`too slow (${Math.round(bps / 1024)} KB/s)`));
+      }
     };
     try {
       const res = await fetch(item.url, { headers, signal: ac.signal });
@@ -117,7 +127,7 @@ async function downloadResumable(item, destPath) {
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-        bump();
+        bump(value.byteLength);
         if (!ws.write(value)) await new Promise((r) => ws.once('drain', r));
       }
       clearTimeout(stallTimer);
@@ -126,8 +136,9 @@ async function downloadResumable(item, destPath) {
       return fs.statSync(destPath).size;
     } catch (e) {
       clearTimeout(stallTimer);
-      if (attempt === 3) throw e;
-      await new Promise((r) => setTimeout(r, 2000));
+      console.warn(`[retry ${attempt}/5] ${path.basename(destPath)}: ${e.message}`);
+      if (attempt === 5) throw e;
+      await new Promise((r) => setTimeout(r, 1500));
     }
   }
 }
