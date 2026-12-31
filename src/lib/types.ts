@@ -68,6 +68,7 @@ export interface AppStateOverview {
   timing_mode: TimingMode;
   theme: 'dark' | 'light';
   chat_theme?: 'default' | 'midnight' | 'forest' | 'slate' | 'warm';
+  interactive_fallback?: boolean;
   spoiler_tags: boolean;
   sound_enabled: boolean;
   onboarding_done: boolean;

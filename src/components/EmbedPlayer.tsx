@@ -1,6 +1,7 @@
 import React from 'react';
 import { ExternalLink, Play } from 'lucide-react';
 import type { SocialEmbedInfo } from '../lib/embed';
+import { openExternalSocialApp } from '../lib/platform';
 
 interface EmbedPlayerProps {
   embed: SocialEmbedInfo;
@@ -11,6 +12,7 @@ interface EmbedPlayerProps {
 /**
  * Official sandboxed iframe embed player for public TikTok & Instagram Reels/Posts.
  * Preserves original watermark, music, and creator attribution without ripping media.
+ * On Android, "Buka di TikTok" / "Buka di Instagram" launches the native app directly.
  */
 export const EmbedPlayer: React.FC<EmbedPlayerProps> = ({ embed, className = '', compact = false }) => {
   if (compact) {
@@ -25,7 +27,7 @@ export const EmbedPlayer: React.FC<EmbedPlayerProps> = ({ embed, className = '',
         <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white/15 backdrop-blur">
           <Play className="h-5 w-5 fill-white text-white" />
         </div>
-        <span className="text-[10px] font-bold uppercase tracking-wider text-white/80">
+        <span className="text-[10px] font-bold uppercase tracking-wider text-white/85">
           {embed.provider === 'tiktok' ? 'TikTok Asli' : 'IG Reel Asli'}
         </span>
       </div>
@@ -38,22 +40,23 @@ export const EmbedPlayer: React.FC<EmbedPlayerProps> = ({ embed, className = '',
         key={embed.embedUrl}
         src={embed.embedUrl}
         title={embed.provider === 'tiktok' ? `TikTok ${embed.id}` : `Instagram ${embed.id}`}
-        allow="accelerometer; autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture; web-share"
+        allow="accelerometer; autoplay; clipboard-write; encrypted-media; fullscreen; gyroscope; picture-in-picture; web-share"
         allowFullScreen
         loading="lazy"
-        className={`h-full border-0 bg-black ${
-          embed.provider === 'tiktok' ? 'w-full max-w-[440px]' : 'w-full max-w-[470px]'
+        scrolling="no"
+        className={`h-full w-full border-0 bg-black ${
+          embed.provider === 'tiktok' ? 'max-w-[460px]' : 'max-w-[480px]'
         }`}
       />
-      <a
-        href={embed.originalUrl}
-        target="_blank"
-        rel="noreferrer"
-        className="absolute top-3 right-3 z-20 inline-flex items-center gap-1 rounded-full bg-black/70 px-2.5 py-1 text-[10.5px] font-semibold text-white/90 backdrop-blur transition hover:bg-black"
-        title="Buka di aplikasi asli"
+      <button
+        type="button"
+        onClick={() => openExternalSocialApp(embed.originalUrl)}
+        className="absolute top-3 right-3 z-20 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/80 px-3 py-1.5 text-[11px] font-bold text-white shadow-lg backdrop-blur transition hover:bg-black active:scale-95"
+        title="Buka langsung di aplikasi asli"
       >
-        <ExternalLink className="h-3 w-3" /> {embed.provider === 'tiktok' ? 'TikTok' : 'Instagram'}
-      </a>
+        <ExternalLink className="h-3.5 w-3.5 text-[#25f4ee]" />
+        {embed.provider === 'tiktok' ? 'Buka di TikTok' : 'Buka di Instagram'}
+      </button>
     </div>
   );
 };

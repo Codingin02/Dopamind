@@ -108,9 +108,12 @@ class MainActivity : AppCompatActivity() {
             override fun handleOnBackPressed() {
                 if (showingWeb) {
                     webView.evaluateJavascript(
-                        "window.dispatchEvent(new Event('dopamind:back'));",
-                        null
-                    )
+                        "(function(){var e=new Event('dopamind:back',{cancelable:true});window.dispatchEvent(e);return e.defaultPrevented;})()"
+                    ) { result ->
+                        if (result == "false") {
+                            moveTaskToBack(true)
+                        }
+                    }
                 } else {
                     isEnabled = false
                     onBackPressedDispatcher.onBackPressed()
@@ -172,11 +175,15 @@ class MainActivity : AppCompatActivity() {
                     val uri = request?.url ?: return false
                     val host = uri.host?.lowercase().orEmpty()
                     val serverHost = runCatching { Uri.parse(currentServerUrl).host?.lowercase().orEmpty() }.getOrDefault("")
-                    if (host == serverHost || host.endsWith("tiktok.com") || host.endsWith("instagram.com") || host.endsWith("tiktokcdn.com") || host.endsWith("cdninstagram.com")) {
-                        return false
-                    }
+                    // Always allow server LAN host inside WebView
+                    if (host == serverHost) return false
+                    val isSocialHost = host.endsWith("tiktok.com") || host.endsWith("instagram.com") || host.endsWith("tiktokcdn.com") || host.endsWith("cdninstagram.com")
+                    // Allow embedded iframes inside WebView, but open direct main-frame taps in the REAL native TikTok/Instagram app!
+                    if (isSocialHost && request.isForMainFrame == false) return false
                     if (uri.scheme == "http" || uri.scheme == "https") {
-                        runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                        runCatching {
+                            startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }
                         return true
                     }
                     return false
@@ -528,6 +535,18 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("Dopamind", text))
+            }
+        }
+
+        @JavascriptInterface
+        fun openExternalApp(url: String) {
+            runOnUiThread {
+                runCatching {
+                    val uri = Uri.parse(url.trim())
+                    if (uri.scheme == "http" || uri.scheme == "https") {
+                        startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                }
             }
         }
     }

@@ -223,20 +223,26 @@ export async function runOptionalBridge(db, queueEvent, context, notifyFn) {
     const delaySec = computeStaggeredDelaySeconds(persona, timingMode, idx);
     const deliverAt = now + delaySec * 1000;
 
-    if (queueEvent.app === 'chatarsis' && queueEvent.thread_id && r.body) {
+    if ((queueEvent.event_type === 'chat_message' || queueEvent.event_type === 'story_reply') && queueEvent.thread_id && r.body) {
       db.prepare(`
         INSERT INTO chat_messages (
           id, thread_id, sender_type, persona_id, body, media_type, psych_tag,
           tick_status, status, deliver_at, created_at
         ) VALUES (?, ?, 'persona', ?, ?, 'text', ?, 'read', 'scheduled', ?, ?)
       `).run(uid('msg'), queueEvent.thread_id, persona.id, r.body, r.psych_tag || persona.short_label, deliverAt, now);
-    } else if (r.kind === 'comment' && r.body && queueEvent.target_id) {
+    } else if ((queueEvent.event_type === 'repost_created' || queueEvent.event_type === 'repost_reply') && r.body && (context?.repost_id || queueEvent.target_id)) {
+      db.prepare(`
+        INSERT INTO repost_replies (id, repost_id, author_type, author_persona_id, body, created_at)
+        VALUES (?, ?, 'persona', ?, ?, ?)
+      `).run(uid('rpr'), context?.repost_id || queueEvent.target_id, persona.id, r.body, now);
+    } else if ((r.kind === 'comment' || r.kind === 'reply') && r.body && queueEvent.target_id) {
+      const parentId = queueEvent.event_type === 'user_comment' ? (context?.comment_id || null) : null;
       db.prepare(`
         INSERT INTO comments (
           id, post_id, parent_id, author_type, persona_id, body, sentiment, psych_tag,
           likes_count, user_liked, status, deliver_at, created_at
-        ) VALUES (?, ?, NULL, 'persona', ?, ?, ?, ?, 0, 0, 'scheduled', ?, ?)
-      `).run(uid('c'), queueEvent.target_id, persona.id, r.body, r.sentiment || 'neutral', r.psych_tag || '', deliverAt, now);
+        ) VALUES (?, ?, ?, 'persona', ?, ?, ?, ?, 0, 0, 'scheduled', ?, ?)
+      `).run(uid('c'), queueEvent.target_id, parentId, persona.id, r.body, r.sentiment || 'neutral', r.psych_tag || '', deliverAt, now);
     } else if (['like', 'repost', 'share', 'save', 'seen_ignore'].includes(r.kind)) {
       db.prepare(`
         INSERT INTO reactions (id, target_type, target_id, persona_id, kind, note, status, deliver_at, created_at)

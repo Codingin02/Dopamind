@@ -98,6 +98,8 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
   const [commentOpen, setCommentOpen] = useState(false);
   const [takoOpen, setTakoOpen] = useState(false);
   const [takoInput, setTakoInput] = useState('');
+  const [takoLoading, setTakoLoading] = useState(false);
+  const [sourceFilter, setSourceFilter] = useState<'all' | 'embed' | 'local'>('all');
   const [takoMessages, setTakoMessages] = useState<{ role: 'user' | 'tako'; text: string; postIds?: string[] }[]>([]);
   const [commentText, setCommentText] = useState('');
   const [replyTo, setReplyTo] = useState<PostComment | null>(null);
@@ -210,6 +212,12 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
     if (domainFilter !== 'all') {
       list = list.filter((p) => p.domain === domainFilter);
     }
+    if (section === 'explore' && !isMobile && sourceFilter !== 'all') {
+      list = list.filter((p) => {
+        const isEm = Boolean(parseSocialEmbed(p.media_urls[0]));
+        return sourceFilter === 'embed' ? isEm : !isEm;
+      });
+    }
     if (search.trim()) {
       const q = search.toLowerCase();
       list = list.filter(
@@ -221,7 +229,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
       );
     }
     return list;
-  }, [posts, section, domainFilter, search]);
+  }, [posts, section, domainFilter, search, sourceFilter, isMobile]);
 
   const currentPost = filteredPosts[Math.min(activeIndex, Math.max(0, filteredPosts.length - 1))] || null;
 
@@ -345,37 +353,29 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
     onRefreshPosts();
   }
 
-  function askTako(queryText: string) {
+  async function askTako(queryText: string) {
     const q = queryText.trim();
-    if (!q) return;
-    const ql = q.toLowerCase();
-    const matched = posts.filter(
-      (p) =>
-        p.title.toLowerCase().includes(ql) ||
-        p.caption.toLowerCase().includes(ql) ||
-        p.domain_label.toLowerCase().includes(ql) ||
-        p.hashtags.some((h) => ql.includes(h.toLowerCase()) || h.toLowerCase().includes(ql))
-    );
-    let reply = '';
-    if (matched.length > 0) {
-      reply = `Ketemu ${matched.length} video relevan di TikToxin untuk "${q}". Klik kartu di bawah buat langsung lompat ke videonya.`;
-    } else if (ql.includes('konteks') || ql.includes('maksud') || ql.includes('video ini')) {
-      const p = currentPost;
-      reply = p
-        ? `Video ini masuk topik ${p.domain_label}. Inti caption-nya menyoroti "${(p.title || p.caption).slice(0, 90)}". Saat ini ada ${p.views_count} tayangan dan ${p.comments_count} komentar.`
-        : 'Pilih salah satu video dulu supaya Tako bisa baca konteksnya.';
-    } else if (ql.includes('objektif') || ql.includes('risiko') || ql.includes('sudut pandang')) {
-      reply =
-        currentPost?.domain === 'finance_crypto' || currentPost?.domain === 'stocks_trading'
-          ? 'Dalam keputusan finansial, pisahkan kualitas proses dari hasil jangka pendek. Cek ukuran posisi, skenario terburuk, dan berapa bagian hasil yang dipengaruhi arah pasar umum.'
-          : currentPost?.domain === 'sports_athletics'
-            ? 'Catat progres secara objektif, perhatikan pola tidur dan pemulihan, serta hindari menggeneralisasi satu kemenangan ke bidang lain.'
-            : 'Coba lihat topik ini dari jarak 30 hari ke depan: apakah reaksi orang hari ini masih akan terasa penting bulan depan?';
-    } else {
-      reply = `Belum ada video persis dengan kata "${q}". Coba tanyakan "konteks video ini", "sudut pandang objektif", atau cari topik seperti saham, kripto, olahraga, atau emosi.`;
-    }
-    setTakoMessages((prev) => [...prev, { role: 'user', text: q }, { role: 'tako', text: reply, postIds: matched.slice(0, 3).map((m) => m.id) }]);
+    if (!q || takoLoading) return;
     setTakoInput('');
+    setTakoMessages((prev) => [...prev, { role: 'user', text: q }]);
+    setTakoLoading(true);
+    try {
+      const res = await api<{ answer: string; matched_post_ids: string[] }>('/api/tako/ask', {
+        method: 'POST',
+        body: JSON.stringify({ post_id: currentPost?.id || '', question: q }),
+      });
+      setTakoMessages((prev) => [
+        ...prev,
+        { role: 'tako', text: res.answer, postIds: res.matched_post_ids || [] },
+      ]);
+    } catch {
+      setTakoMessages((prev) => [
+        ...prev,
+        { role: 'tako', text: 'Gagal terhubung ke Tako saat ini. Coba ulangi sebentar lagi.' },
+      ]);
+    } finally {
+      setTakoLoading(false);
+    }
   }
 
   const rootComments = currentPost
@@ -1345,7 +1345,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                 />
                 <button
                   type="submit"
-                  disabled={!takoInput.trim()}
+                  disabled={!takoInput.trim() || takoLoading}
                   className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full bg-[#25f4ee] text-black disabled:bg-white/10 disabled:text-white/35"
                 >
                   <Send className="h-3.5 w-3.5" />
@@ -1356,9 +1356,30 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
         </main>
       )}
 
-      {/* Explore Grid (exact 2026 TikTok Explore: category chips + portrait grid + heart count + 2-line title + muted author) */}
+      {/* Explore Grid (exact 2026 TikTok Explore: source pills + category chips + portrait grid) */}
       {section === 'explore' && (
-        <main className="flex-1 overflow-y-auto px-7 py-5">
+        <main className={`flex-1 overflow-y-auto px-4 sm:px-7 py-5 ${isMobile ? 'pb-20' : ''}`}>
+          {!isMobile && (
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              {([
+                { id: 'all', label: 'Semua Sumber' },
+                { id: 'embed', label: 'Asli TikTok (Opsi B)' },
+                { id: 'local', label: 'Offline / Lokal (Opsi A)' },
+              ] as const).map((sf) => (
+                <button
+                  key={sf.id}
+                  onClick={() => setSourceFilter(sf.id)}
+                  className={`rounded-full border px-3 py-1 text-[11.5px] font-bold transition ${
+                    sourceFilter === sf.id
+                      ? 'border-[#25f4ee] bg-[#25f4ee]/15 text-[#25f4ee]'
+                      : 'border-white/12 text-white/70 hover:text-white'
+                  }`}
+                >
+                  {sf.label}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="mb-5 flex flex-wrap items-center gap-2">
             {[
               { id: 'all', label: 'All' },

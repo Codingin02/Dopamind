@@ -57,6 +57,8 @@ export const LauncherHub: React.FC<LauncherHubProps> = ({
     total_bytes: number;
     apps: { tiktoxin: { bytes: number; files: number }; miragram: { bytes: number; files: number }; chatarsis: { bytes: number; files: number }; audio: { bytes: number; files: number } };
   } | null>(null);
+  const [backupUploading, setBackupUploading] = useState(false);
+  const backupFileRef = React.useRef<HTMLInputElement>(null);
   const isDark = state.theme === 'dark';
 
   useEffect(() => {
@@ -642,6 +644,36 @@ export const LauncherHub: React.FC<LauncherHubProps> = ({
                           + Link TikTok/IG
                         </button>
                       )}
+                      <input
+                        ref={backupFileRef}
+                        type="file"
+                        accept="video/*,image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          setBackupUploading(true);
+                          try {
+                            const fd = new FormData();
+                            fd.append('app', libraryFilter === 'miragram' ? 'miragram' : 'tiktoxin');
+                            fd.append('file', file);
+                            await fetch('/api/library/upload-backup', { method: 'POST', body: fd });
+                            const r = await fetch('/api/library/stats').then((x) => x.json()).catch(() => null);
+                            if (r) setLibStats(r);
+                          } finally {
+                            setBackupUploading(false);
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        disabled={backupUploading}
+                        onClick={() => backupFileRef.current?.click()}
+                        className="rounded-lg bg-[#21c063] px-2.5 py-0.5 text-[10px] font-bold text-black hover:brightness-110 disabled:opacity-50"
+                      >
+                        {backupUploading ? 'Mengunggah...' : '+ Upload MP4 Cadangan'}
+                      </button>
                       <button
                         onClick={async () => {
                           await fetch('/api/library/import-local', { method: 'POST' }).catch(() => {});

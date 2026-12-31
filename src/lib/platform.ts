@@ -6,6 +6,7 @@ export interface DopamindAndroidBridge {
   openServerSettings?: () => void;
   readClipboard?: () => string;
   copyText?: (text: string) => void;
+  openExternalApp?: (url: string) => void;
 }
 
 declare global {
@@ -109,4 +110,15 @@ export function openAndroidServerSettings(): void {
       return;
     }
   } catch {}
+}
+
+export function openExternalSocialApp(url: string): void {
+  if (!url) return;
+  try {
+    if (window.DopamindAndroid?.openExternalApp) {
+      window.DopamindAndroid.openExternalApp(url);
+      return;
+    }
+  } catch {}
+  window.open(url, '_blank', 'noopener,noreferrer');
 }

@@ -12,6 +12,7 @@ process.env.DOPAMIND_DB_PATH = tmpDb;
 const { analyzePsychology, computeStaggeredDelaySeconds } = await import('../server/psych.mjs');
 const { getDb, uid } = await import('../server/db.mjs');
 const { runDeliveryTick } = await import('../server/server.mjs');
+const { runInteractiveFallbackTick, answerTakoQuestion } = await import('../server/interactive_ai.mjs');
 
 // 1) Psychological Signal Analyzer checks
 const cryptoFlex = analyzePsychology(
@@ -96,6 +97,12 @@ assert.ok(db.prepare(`SELECT 1 FROM posts WHERE id = 'seed_tt_elektro_lab'`).get
 assert.ok(db.prepare(`SELECT 1 FROM posts WHERE id = 'seed_ig_renang_pagi'`).get(), 'Missing renang pagi post');
 assert.ok(db.prepare(`SELECT 1 FROM reposts WHERE id = 'rp_seed_clara_ee'`).get(), 'Missing clara EE repost');
 assert.ok(msgCols.includes('edited'), 'chat_messages missing edited column');
+const realTtCount = db.prepare(`SELECT COUNT(*) as c FROM posts WHERE app = 'tiktoxin' AND media_urls_json LIKE '%tiktok.com%'`).get().c;
+const realIgCount = db.prepare(`SELECT COUNT(*) as c FROM posts WHERE app = 'miragram' AND media_urls_json LIKE '%instagram.com%'`).get().c;
+assert.ok(realTtCount >= 27, `Expected >=27 real TikTok embeds, got ${realTtCount}`);
+assert.ok(realIgCount >= 16, `Expected >=16 real IG embeds, got ${realIgCount}`);
+assert.ok(db.prepare(`SELECT 1 FROM stories WHERE id = 'seed_st_real_tt_ee'`).get(), 'Missing real TikTok embed story');
+assert.ok(db.prepare(`SELECT 1 FROM reposts WHERE id = 'rp_seed_real_ee_esp32'`).get(), 'Missing real embed quote repost');
 assert.ok(db.prepare(`SELECT 1 FROM posts WHERE id = 'seed_tt_lazy'`).get(), 'Missing lazy persona debate post');
 assert.ok(db.prepare(`SELECT 1 FROM posts WHERE id = 'seed_ig_lazygenius'`).get(), 'Missing lazy-genius debate post');
 assert.ok(db.prepare(`SELECT 1 FROM posts WHERE id = 'seed_tt_tech'`).get(), 'Missing tech_ai debate post');
@@ -149,6 +156,59 @@ assert.ok(personasJson.personas.length >= 25, 'MCP list_personas failed');
 assert.ok(tools.tools.some((t) => t.name === 'dopamind_create_agent_dialogue'), 'Missing autonomous dialogue tool');
 assert.ok(tools.tools.some((t) => t.name === 'dopamind_update_transcript'), 'Missing voice transcript MCP tool');
 assert.ok(tools.tools.some((t) => t.name === 'dopamind_create_repost'), 'Missing quote repost MCP tool');
+assert.ok(tools.tools.some((t) => t.name === 'dopamind_add_social_embed'), 'Missing add_social_embed MCP tool');
+
+// Test dopamind_add_social_embed MCP tool round-trip
+const addEmRes = await client.callTool({
+  name: 'dopamind_add_social_embed',
+  arguments: {
+    url: 'https://www.tiktok.com/@scout2015/video/6718335390845095173',
+    app: 'tiktoxin',
+    persona_id: 'realist',
+    title: 'MCP Embed Smoke Test',
+    caption: 'Test embed asli lewat MCP',
+    comments: [{ persona_id: 'stoic', body: 'test komentar unik dari mcp embed' }],
+  },
+});
+const addEmJson = JSON.parse(addEmRes.content[0].text);
+assert.equal(addEmJson.ok, true, 'dopamind_add_social_embed failed');
+assert.ok(addEmJson.views_count > 230, 'Expected embed views > 230');
+
+// Test interactive AI fallback on chat message & user comment on real TikTok embed
+const fMsgId = uid('msg_ia');
+const fQChatId = uid('mcpq_ia_chat');
+db.prepare(`
+  INSERT INTO chat_messages (
+    id, thread_id, sender_type, persona_id, body, media_type,
+    reactions_json, psych_tag, tick_status, status, deliver_at, delivered_at, created_at
+  ) VALUES (?, 'thread_antigravity', 'user', NULL, 'Bro aku agak terlalu pede abis profit +90% nih', 'text', '[]', '', 'delivered', 'delivered', ?, ?, ?)
+`).run(fMsgId, Date.now(), Date.now(), Date.now());
+db.prepare(`
+  INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at)
+  VALUES (?, 'chat_message', 'chatarsis', ?, 'thread_antigravity', ?, 'pending', ?)
+`).run(fQChatId, fMsgId, JSON.stringify({ user_message_id: fMsgId, user_message: 'Bro aku agak terlalu pede abis profit +90% nih', domain: 'stocks_trading', patterns: ['hubris_overconfidence'] }), Date.now());
+
+const fComId = uid('c_ia');
+const fQComId = uid('mcpq_ia_com');
+db.prepare(`
+  INSERT INTO comments (
+    id, post_id, parent_id, author_type, persona_id, body, sentiment, psych_tag,
+    likes_count, user_liked, status, deliver_at, delivered_at, created_at
+  ) VALUES (?, 'seed_real_tt_1', NULL, 'user', NULL, 'Pin 3.3V ESP32 ku pernah kena 5V juga bang', 'neutral', '', 0, 0, 'delivered', ?, ?, ?)
+`).run(fComId, Date.now(), Date.now(), Date.now());
+db.prepare(`
+  INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at)
+  VALUES (?, 'user_comment', 'tiktoxin', 'seed_real_tt_1', NULL, ?, 'pending', ?)
+`).run(fQComId, JSON.stringify({ comment_id: fComId, user_comment: 'Pin 3.3V ESP32 ku pernah kena 5V juga bang', recommended_personas: ['elektro_senior'] }), Date.now());
+
+const iaHandled = runInteractiveFallbackTick(db, null, { force: true });
+assert.ok(iaHandled >= 2, `Expected interactive fallback to handle >=2 events, got ${iaHandled}`);
+assert.equal(db.prepare('SELECT tick_status FROM chat_messages WHERE id = ?').get(fMsgId).tick_status, 'read', 'Interactive AI should mark user message read');
+assert.ok(db.prepare(`SELECT COUNT(*) as c FROM chat_messages WHERE thread_id = 'thread_antigravity' AND sender_type = 'persona' AND reply_to_id = ?`).get(fMsgId).c >= 1, 'Expected persona reply to chat');
+assert.ok(db.prepare(`SELECT COUNT(*) as c FROM comments WHERE post_id = 'seed_real_tt_1' AND parent_id = ?`).get(fComId).c >= 1, 'Expected nested reply to user comment');
+
+const takoOut = await answerTakoQuestion(db, { post_id: 'seed_real_tt_1', question: 'jelaskan konteks video ini' });
+assert.ok(takoOut.answer && takoOut.answer.length > 20, 'Expected contextual Tako answer');
 
 // Verify voice guide resource & transcript update tool round-trip
 const voiceGuideRes = await client.readResource({ uri: 'dopamind://guide/voice' });

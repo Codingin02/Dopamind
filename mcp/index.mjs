@@ -915,6 +915,104 @@ server.tool(
   }
 );
 
+// 18) dopamind_add_social_embed (insert a verified real TikTok or Instagram Reel embed into Option B feed)
+const EMBED_ALLOW = new Set([
+  'tiktok.com', 'www.tiktok.com', 'm.tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com',
+  'instagram.com', 'www.instagram.com',
+]);
+
+server.tool(
+  'dopamind_add_social_embed',
+  'Tambahkan video TikTok atau Instagram Reel/Post ASLI (Opsi B embed resmi, bukan file bajakan) ke feed TikToxin atau Miragram beserta komentar unik dari persona.',
+  {
+    url: z.string().url(),
+    app: z.enum(['tiktoxin', 'miragram']),
+    persona_id: z.string().optional(),
+    title: z.string().optional(),
+    caption: z.string().optional(),
+    domain: z.string().optional(),
+    hashtags: z.array(z.string()).optional(),
+    comments: z.array(
+      z.object({
+        persona_id: z.string(),
+        body: z.string().min(1),
+        sentiment: z.enum(['wise', 'grounded', 'sarcastic', 'critical', 'melancholic', 'warm', 'advice', 'neutral']).optional(),
+      })
+    ).optional(),
+  },
+  async ({ url, app, persona_id = 'realist', title = '', caption = '', domain = 'daily_life', hashtags = [], comments = [] }) => {
+    const db = getDb();
+    touchHeartbeat(db);
+    let parsed;
+    try { parsed = new URL(url.trim()); } catch { return { content: [{ type: 'text', text: JSON.stringify({ error: 'URL tidak valid' }) }] }; }
+    if (!/^https?:$/i.test(parsed.protocol) || !EMBED_ALLOW.has(parsed.hostname.toLowerCase())) {
+      return { content: [{ type: 'text', text: JSON.stringify({ error: 'Hanya menerima link TikTok atau Instagram resmi.' }) }] };
+    }
+    let canonical = parsed.toString();
+    if (/^(vt|vm)\.tiktok\.com$/i.test(parsed.hostname)) {
+      try {
+        const res = await fetch(canonical, { redirect: 'manual', signal: AbortSignal.timeout(4000) });
+        const loc = res.headers.get('location');
+        if (loc) {
+          const nextU = new URL(loc, canonical);
+          if (EMBED_ALLOW.has(nextU.hostname.toLowerCase())) canonical = nextU.toString();
+        }
+      } catch {}
+    }
+    const isTikTok = /tiktok\.com/i.test(canonical);
+    const idMatch = isTikTok
+      ? canonical.match(/\/video\/(\d+)/)
+      : canonical.match(/^https?:\/\/(?:www\.)?instagram\.com\/(?:reel|reels|p|tv)\/([A-Za-z0-9_-]+)/);
+    if (!idMatch?.[1]) {
+      return { content: [{ type: 'text', text: JSON.stringify({ error: 'Format link video TikTok/IG tidak dikenali.' }) }] };
+    }
+
+    const now = Date.now();
+    const postId = uid(app === 'tiktoxin' ? 'tt_em' : 'ig_em');
+    const validPersona = db.prepare('SELECT id FROM personas WHERE id = ?').get(persona_id) ? persona_id : 'realist';
+    const views = app === 'tiktoxin' ? 2400 + Math.floor(Math.random() * 24000) : 1600 + Math.floor(Math.random() * 14000);
+    const likes = Math.max(120, Math.floor(views * (0.09 + Math.random() * 0.08)));
+    const finalTitle = title || (isTikTok ? 'Video TikTok Asli' : 'Instagram Reel Asli');
+    const finalCaption = caption || `${finalTitle} — ${canonical}`;
+
+    db.prepare(`
+      INSERT INTO posts (
+        id, app, author_type, author_persona_id, media_type, media_urls_json, aspect_ratio, bg_gradient,
+        title, caption, hashtags_json, music_title, music_url, domain, psych_patterns_json, ego_heat,
+        likes_count, user_liked, saved, reposts_count, user_reposted, shares_count,
+        views_count, target_views, mcp_status, is_seed, created_at
+      ) VALUES (?, ?, 'persona', ?, 'video', ?, '9:16', 'from-zinc-950 via-neutral-950 to-black', ?, ?, ?, ?, NULL, ?, '["genuine_reflection"]', 28, ?, 0, 0, ?, 0, ?, ?, ?, 'seeded', 0, ?)
+    `).run(
+      postId, app, validPersona, JSON.stringify([canonical]),
+      finalTitle, finalCaption, JSON.stringify(hashtags),
+      isTikTok ? 'Suara asli — TikTok' : 'Audio asli — Instagram',
+      domain, likes, Math.floor(likes * 0.11), Math.floor(likes * 0.09), views, views + 400, now
+    );
+
+    const addedComments = [];
+    comments.forEach((c, idx) => {
+      if (!db.prepare('SELECT id FROM personas WHERE id = ?').get(c.persona_id)) return;
+      const cid = uid('c');
+      const cts = now + (idx + 1) * 1000;
+      db.prepare(`
+        INSERT INTO comments (
+          id, post_id, parent_id, author_type, persona_id, body, sentiment, psych_tag,
+          likes_count, user_liked, status, deliver_at, delivered_at, created_at
+        ) VALUES (?, ?, NULL, 'persona', ?, ?, ?, '', ?, 0, 'delivered', ?, ?, ?)
+      `).run(cid, postId, c.persona_id, c.body, c.sentiment || 'grounded', 8 + Math.floor(Math.random() * 64), cts, cts, cts);
+      addedComments.push(cid);
+    });
+
+    await notifyUi({ type: 'post_created', app });
+    return {
+      content: [{
+        type: 'text',
+        text: JSON.stringify({ ok: true, id: postId, canonical_url: canonical, provider: isTikTok ? 'tiktok' : 'instagram', views_count: views, likes_count: likes, comments_added: addedComments.length }),
+      }],
+    };
+  }
+);
+
 async function main() {
   getDb();
   const transport = new StdioServerTransport();

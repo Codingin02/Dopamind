@@ -738,7 +738,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                     >
                       {(() => {
                         const embed = parseSocialEmbed(media);
-                        if (embed) return <div className="h-[585px] w-full"><EmbedPlayer embed={embed} /></div>;
+                        if (embed) return <div className="h-[560px] sm:h-[640px] w-full"><EmbedPlayer embed={embed} /></div>;
                         return post.media_type === 'video' && media ? (
                           <video
                             src={media}

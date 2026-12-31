@@ -951,7 +951,15 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                   )}
                 </div>
               )}
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <button
+                  onClick={() => updateSettings({ interactive_fallback: !state.interactive_fallback })}
+                  className={`flex items-center justify-between rounded-xl border p-3.5 text-xs font-semibold ${isDark ? 'border-white/10 bg-white/[0.03]' : 'border-zinc-200 bg-zinc-50'}`}
+                  title="Prioritas: MCP Antigravity -> OmniRoute/Bridge -> Respon Interaktif Lokal"
+                >
+                  <span>Respon Interaktif: {state.interactive_fallback !== false ? 'Aktif' : 'Mati'}</span>
+                  <span className={`h-2.5 w-2.5 rounded-full ${state.interactive_fallback !== false ? 'bg-[#21c063]' : 'bg-zinc-600'}`} />
+                </button>
                 <button
                   onClick={() => updateSettings({ theme: isDark ? 'light' : 'dark' })}
                   className={`flex items-center justify-between rounded-xl border p-3.5 text-xs font-semibold ${isDark ? 'border-white/10 bg-white/[0.03]' : 'border-zinc-200 bg-zinc-50'}`}

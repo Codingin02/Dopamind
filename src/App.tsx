@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, playSoftTick } from './lib/api';
+import { isAndroidClient } from './lib/platform';
 import type {
   AppKey,
   AppStateOverview,
@@ -63,17 +64,17 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // Android native back button event handler
+  // Android native back button event handler (cancelable so native closes app to background only from Hub)
   useEffect(() => {
-    const onBack = () => {
-      if (profilePersonaId) { setProfilePersonaId(null); return; }
-      if (commandOpen) { setCommandOpen(false); return; }
-      if (uploadOpen) { setUploadOpen(false); return; }
-      if (sharePost) { setSharePost(null); return; }
-      if (repostTarget) { setRepostTarget(null); return; }
-      if (wrappedOpen) { setWrappedOpen(false); return; }
-      if (profileModalOpen) { setProfileModalOpen(false); return; }
-      if (activeApp !== 'hub') { setActiveApp('hub'); }
+    const onBack = (e: Event) => {
+      if (profilePersonaId) { e.preventDefault(); setProfilePersonaId(null); return; }
+      if (commandOpen) { e.preventDefault(); setCommandOpen(false); return; }
+      if (uploadOpen) { e.preventDefault(); setUploadOpen(false); return; }
+      if (sharePost) { e.preventDefault(); setSharePost(null); return; }
+      if (repostTarget) { e.preventDefault(); setRepostTarget(null); return; }
+      if (wrappedOpen) { e.preventDefault(); setWrappedOpen(false); return; }
+      if (profileModalOpen) { e.preventDefault(); setProfileModalOpen(false); return; }
+      if (activeApp !== 'hub') { e.preventDefault(); setActiveApp('hub'); }
     };
     window.addEventListener('dopamind:back', onBack);
     return () => window.removeEventListener('dopamind:back', onBack);
@@ -115,9 +116,10 @@ export const App: React.FC = () => {
   }, []);
 
   const refreshPosts = useCallback(async () => {
+    const qs = isAndroidClient() ? '&platform=android' : '';
     const [tt, ig] = await Promise.all([
-      api<{ posts: Post[] }>('/api/posts?app=tiktoxin'),
-      api<{ posts: Post[] }>('/api/posts?app=miragram'),
+      api<{ posts: Post[] }>(`/api/posts?app=tiktoxin${qs}`),
+      api<{ posts: Post[] }>(`/api/posts?app=miragram${qs}`),
     ]);
     setTiktoxinPosts(tt.posts);
     setMiragramPosts(ig.posts);

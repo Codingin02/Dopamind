@@ -3,6 +3,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { DEFAULT_PERSONAS, DEFAULT_USER_PROFILE } from './personas.mjs';
+import { seedRealSocialEmbeds } from './real_embeds.mjs';
+export { seedRealSocialEmbeds };
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const PROJECT_ROOT = path.resolve(__dirname, '..');
@@ -326,6 +328,7 @@ function seedIfEmpty(db) {
     sound_enabled: false,
     onboarding_done: false,
     chat_theme: 'default',
+    interactive_fallback: true,
     user_profile: DEFAULT_USER_PROFILE,
     llm_bridge: {
       enabled: false,
@@ -557,6 +560,10 @@ function seedIfEmpty(db) {
   if (getSetting(db, 'seed_version', 1) < 13) {
     seedExpandedCommunity(db, now, min, hr);
     setSetting(db, 'seed_version', 13);
+  }
+  if (getSetting(db, 'seed_version', 1) < 14) {
+    seedRealSocialEmbeds(db, now, min, hr);
+    setSetting(db, 'seed_version', 14);
   }
   // Always sync any locally downloaded videos in data/library/manifest.json into SQLite (idempotent INSERT OR IGNORE)
   syncDownloadedLibraryToDb(db, now, min, hr);

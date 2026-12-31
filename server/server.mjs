@@ -5,9 +5,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getDb, getSetting, setSetting, seedSampleWorld, seedAutonomousDebates, seedMultiDomainWorld, upgradeSeedStoriesAndMusic, seedAuthenticSocialPosts, seedPerAppThreadsAndReposts, upgradeMetricsDiversityAndTrimDms, seedStreaksAnd2026Parity, seedExpandedCommunity, syncDownloadedLibraryToDb, DATA_DIR, UPLOADS_DIR, PROJECT_ROOT, uid } from './db.mjs';
+import { getDb, getSetting, setSetting, seedSampleWorld, seedAutonomousDebates, seedMultiDomainWorld, upgradeSeedStoriesAndMusic, seedAuthenticSocialPosts, seedPerAppThreadsAndReposts, upgradeMetricsDiversityAndTrimDms, seedStreaksAnd2026Parity, seedExpandedCommunity, seedRealSocialEmbeds, syncDownloadedLibraryToDb, DATA_DIR, UPLOADS_DIR, PROJECT_ROOT, uid } from './db.mjs';
 import { analyzePsychology, computeStaggeredDelaySeconds, computeUserEvaluation, domainLabel, patternLabel } from './psych.mjs';
 import { isBridgeEnabled, runOptionalBridge, testBridgeConnection, transcribeViaBridge } from './llm_bridge.mjs';
+import { runInteractiveFallbackTick, answerTakoQuestion } from './interactive_ai.mjs';
 import { DEFAULT_PERSONAS, DEFAULT_USER_PROFILE } from './personas.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -342,6 +343,75 @@ app.post('/api/embed/resolve', async (req, res) => {
   res.json({ ok: true, ...parsed, title, author_name });
 });
 
+const libraryStorage = multer.diskStorage({
+  destination: (req, _file, cb) => {
+    const appKey = ['tiktoxin', 'miragram', 'chatarsis', 'audio'].includes(String(req.body?.app || req.query?.app || '').toLowerCase())
+      ? String(req.body?.app || req.query?.app).toLowerCase()
+      : 'tiktoxin';
+    const dest = path.join(LIBRARY_ROOT, appKey);
+    fs.mkdirSync(dest, { recursive: true });
+    cb(null, dest);
+  },
+  filename: (_req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    const safeExt = ALLOWED_MEDIA_EXTS.has(ext) ? ext : '.mp4';
+    const base = path.basename(file.originalname || 'clip', ext).replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 36);
+    cb(null, `${base}_${Date.now().toString(36)}${safeExt}`);
+  },
+});
+const libraryUpload = multer({
+  storage: libraryStorage,
+  limits: { fileSize: 250 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    if (!ALLOWED_MEDIA_EXTS.has(ext)) return cb(new Error(`Tipe file ${ext || 'tidak dikenal'} tidak didukung.`));
+    cb(null, true);
+  },
+});
+
+app.post('/api/library/upload-backup', libraryUpload.single('file'), (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'File video/foto tidak ditemukan.' });
+  const appKey = ['tiktoxin', 'miragram', 'chatarsis'].includes(String(req.body?.app || req.query?.app || '').toLowerCase())
+    ? String(req.body?.app || req.query?.app).toLowerCase()
+    : 'tiktoxin';
+  const db = getDb();
+  const manifestPath = path.join(LIBRARY_ROOT, 'manifest.json');
+  let manifest = { updated_at: new Date().toISOString(), items: [], audio_tracks: [] };
+  if (fs.existsSync(manifestPath)) {
+    try { manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')); } catch {}
+  }
+  const f = req.file.filename;
+  const ext = path.extname(f).toLowerCase();
+  const isImg = ['.jpg', '.jpeg', '.png', '.webp'].includes(ext);
+  const title = String(req.body?.title || path.basename(req.file.originalname || f, ext).replace(/[-_]+/g, ' ')).trim().slice(0, 80);
+  const caption = String(req.body?.caption || title).trim();
+  const domain = String(req.body?.domain || 'daily_life').trim();
+  manifest.items = manifest.items || [];
+  manifest.items.push({
+    id: `local_${appKey.slice(0, 2)}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    app: appKey,
+    source_id: f,
+    bucket: 'local',
+    domain,
+    persona_id: 'realist',
+    filename: f,
+    media_type: isImg ? 'image' : 'video',
+    url: `/library/${appKey}/${f}`,
+    title,
+    caption,
+    hashtags: ['lokal', 'cadangan'],
+    music_title: isImg ? '' : 'Suara asli',
+    music_url: null,
+    aspect_ratio: 'auto',
+    bytes: req.file.size,
+  });
+  fs.mkdirSync(LIBRARY_ROOT, { recursive: true });
+  fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+  const synced = syncDownloadedLibraryToDb(db);
+  broadcast({ type: 'full_refresh' });
+  res.status(201).json({ ok: true, filename: f, url: `/library/${appKey}/${f}`, synced });
+});
+
 app.post('/api/library/import-local', (_req, res) => {
   const db = getDb();
   const manifestPath = path.join(LIBRARY_ROOT, 'manifest.json');
@@ -460,16 +530,16 @@ app.post('/api/reposts', (req, res) => {
     db.prepare('UPDATE stories SET reposts_count = reposts_count + 1, user_reposted = 1 WHERE id = ?').run(targetId);
   }
 
+  const rpQId = uid('mcpq');
+  const rpPayload = { repost_id: id, target_type: targetType, target_id: targetId, app: appKey, note };
   db.prepare(`
     INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at)
     VALUES (?, 'repost_created', ?, ?, NULL, ?, 'pending', ?)
-  `).run(
-    uid('mcpq'),
-    appKey,
-    id,
-    JSON.stringify({ repost_id: id, target_type: targetType, target_id: targetId, app: appKey, note }),
-    now
-  );
+  `).run(rpQId, appKey, id, JSON.stringify(rpPayload), now);
+
+  if (isBridgeEnabled(db)) {
+    runOptionalBridge(db, { id: rpQId, event_type: 'repost_created', app: appKey, target_id: id }, rpPayload, broadcast).catch(() => {});
+  }
 
   broadcast({ type: targetType === 'post' ? 'post_updated' : 'stories_updated', target_id: targetId });
   const pMap = getPersonaMap(db);
@@ -489,25 +559,25 @@ app.post('/api/reposts/:id/reply', (req, res) => {
     VALUES (?, ?, 'user', NULL, ?, ?)
   `).run(rid, rp.id, body, now);
 
+  const rprQId = uid('mcpq');
+  const rprPayload = {
+    repost_id: rp.id,
+    repost_author_persona_id: rp.author_persona_id,
+    repost_note: rp.note,
+    target_type: rp.target_type,
+    target_id: rp.target_id,
+    app: rp.app,
+    reply_id: rid,
+    user_reply: body,
+  };
   db.prepare(`
     INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at)
     VALUES (?, 'repost_reply', ?, ?, NULL, ?, 'pending', ?)
-  `).run(
-    uid('mcpq'),
-    rp.app,
-    rp.id,
-    JSON.stringify({
-      repost_id: rp.id,
-      repost_author_persona_id: rp.author_persona_id,
-      repost_note: rp.note,
-      target_type: rp.target_type,
-      target_id: rp.target_id,
-      app: rp.app,
-      reply_id: rid,
-      user_reply: body,
-    }),
-    now
-  );
+  `).run(rprQId, rp.app, rp.id, JSON.stringify(rprPayload), now);
+
+  if (isBridgeEnabled(db)) {
+    runOptionalBridge(db, { id: rprQId, event_type: 'repost_reply', app: rp.app, target_id: rp.id }, rprPayload, broadcast).catch(() => {});
+  }
 
   broadcast({ type: 'reposts_updated', repost_id: rp.id });
   const pMap = getPersonaMap(db);
@@ -641,6 +711,7 @@ function getOverviewState(db) {
     timing_mode: getSetting(db, 'timing_mode', 'realistic'),
     theme: getSetting(db, 'theme', 'dark'),
     chat_theme: getSetting(db, 'chat_theme', 'default'),
+    interactive_fallback: Boolean(getSetting(db, 'interactive_fallback', true)),
     spoiler_tags: getSetting(db, 'spoiler_tags', true),
     sound_enabled: getSetting(db, 'sound_enabled', false),
     onboarding_done: Boolean(getSetting(db, 'onboarding_done', false)),
@@ -723,6 +794,9 @@ app.patch('/api/settings', (req, res) => {
   }
   if (ALLOWED_CHAT_THEMES.includes(body.chat_theme)) {
     setSetting(db, 'chat_theme', body.chat_theme);
+  }
+  if (typeof body.interactive_fallback === 'boolean') {
+    setSetting(db, 'interactive_fallback', body.interactive_fallback);
   }
   if (typeof body.spoiler_tags === 'boolean') {
     setSetting(db, 'spoiler_tags', body.spoiler_tags);
@@ -906,7 +980,9 @@ app.get('/api/posts', (req, res) => {
   const db = getDb();
   const appFilter = req.query.app;
   const domainFilter = req.query.domain;
-  const limit = Math.min(100, Number(req.query.limit || 40));
+  const platform = String(req.query.platform || '').toLowerCase();
+  const source = String(req.query.source || 'all').toLowerCase();
+  const limit = Math.min(100, Number(req.query.limit || 60));
   const pMap = getPersonaMap(db);
 
   let sql = 'SELECT * FROM posts WHERE 1=1';
@@ -922,8 +998,33 @@ app.get('/api/posts', (req, res) => {
   sql += ' ORDER BY created_at DESC LIMIT ?';
   params.push(limit);
 
-  const rows = db.prepare(sql).all(...params);
+  let rows = db.prepare(sql).all(...params);
+  if (platform === 'android' || source === 'embed') {
+    rows = rows.filter((r) => {
+      const urls = safeParseJson(r.media_urls_json, []);
+      const first = String(urls[0] || '');
+      const isEmbed = /^https?:\/\/(www\.|m\.)?(tiktok\.com|instagram\.com)\//i.test(first);
+      if (isEmbed) return true;
+      if (platform === 'android' && r.author_type === 'user' && !/^\/(library|seed|media)\//i.test(first)) return true;
+      return false;
+    });
+  } else if (source === 'local') {
+    rows = rows.filter((r) => {
+      const urls = safeParseJson(r.media_urls_json, []);
+      const first = String(urls[0] || '');
+      return /^\/(library|media|seed)\//i.test(first);
+    });
+  }
+
   res.json({ posts: rows.map((r) => enrichPost(db, r, pMap)) });
+});
+
+app.post('/api/tako/ask', async (req, res) => {
+  const db = getDb();
+  const postId = String(req.body?.post_id || '').trim();
+  const question = String(req.body?.question || '').trim();
+  const out = await answerTakoQuestion(db, { post_id: postId, question });
+  res.json({ ok: true, ...out });
 });
 
 app.get('/api/posts/:id', (req, res) => {
@@ -1156,26 +1257,26 @@ app.post('/api/posts/:id/comments', (req, res) => {
   `).run(commentId, post.id, parentId, text, now, now, now);
 
   const analysis = analyzePsychology(text, { app: post.app, domain: post.domain });
+  const cQId = uid('mcpq');
+  const cPayload = {
+    post_id: post.id,
+    comment_id: commentId,
+    parent_id: parentId,
+    user_comment: text,
+    post_caption: post.caption,
+    domain: analysis.domain,
+    patterns: analysis.patterns,
+    ego_heat: analysis.ego_heat,
+    recommended_personas: analysis.recommended_cast.personas,
+  };
   db.prepare(`
     INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at)
     VALUES (?, 'user_comment', ?, ?, NULL, ?, 'pending', ?)
-  `).run(
-    uid('mcpq'),
-    post.app,
-    post.id,
-    JSON.stringify({
-      post_id: post.id,
-      comment_id: commentId,
-      parent_id: parentId,
-      user_comment: text,
-      post_caption: post.caption,
-      domain: analysis.domain,
-      patterns: analysis.patterns,
-      ego_heat: analysis.ego_heat,
-      recommended_personas: analysis.recommended_cast.personas,
-    }),
-    now
-  );
+  `).run(cQId, post.app, post.id, JSON.stringify(cPayload), now);
+
+  if (isBridgeEnabled(db)) {
+    runOptionalBridge(db, { id: cQId, event_type: 'user_comment', app: post.app, target_id: post.id }, cPayload, broadcast).catch(() => {});
+  }
 
   const updated = enrichPost(db, db.prepare('SELECT * FROM posts WHERE id = ?').get(post.id), getPersonaMap(db));
   broadcast({ type: 'post_updated', post: updated });
@@ -1250,26 +1351,26 @@ app.post('/api/stories', (req, res) => {
   // Also queue newly uploaded Story directly into mcp_queue so MCP immediately sees it!
   const analysis = analyzePsychology(text, { app: 'miragram', mediaType });
   const queueId = uid('mcpq');
+  const stPayload = {
+    story_id: id,
+    media_type: mediaType,
+    text,
+    caption: text,
+    media_url: mediaUrl,
+    music_title: musicTitle,
+    domain: analysis.domain,
+    patterns: analysis.patterns,
+    ego_heat: analysis.ego_heat,
+    recommended_personas: analysis.recommended_cast.personas,
+  };
   db.prepare(`
     INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at)
     VALUES (?, 'story_created', 'miragram', ?, NULL, ?, 'pending', ?)
-  `).run(
-    queueId,
-    id,
-    JSON.stringify({
-      story_id: id,
-      media_type: mediaType,
-      text,
-      caption: text,
-      media_url: mediaUrl,
-      music_title: musicTitle,
-      domain: analysis.domain,
-      patterns: analysis.patterns,
-      ego_heat: analysis.ego_heat,
-      recommended_personas: analysis.recommended_cast.personas,
-    }),
-    now
-  );
+  `).run(queueId, id, JSON.stringify(stPayload), now);
+
+  if (isBridgeEnabled(db)) {
+    runOptionalBridge(db, { id: queueId, event_type: 'story_created', app: 'miragram', target_id: id }, stPayload, broadcast).catch(() => {});
+  }
 
   broadcast({ type: 'stories_updated' });
   res.status(201).json({ story: db.prepare('SELECT * FROM stories WHERE id = ?').get(id), queue_id: queueId });
@@ -1454,16 +1555,17 @@ app.post('/api/stories/:id/reply', (req, res) => {
     ) VALUES (?, ?, 'user', NULL, ?, 'text', 'delivered', 'delivered', ?, ?, ?)
   `).run(msgId, thread.id, `[Balas Story: "${story.text.slice(0, 50)}"] ${text}`, now, now, now);
   bumpThreadActivityAndStreak(db, thread, now);
+  const srQId = uid('mcpq');
+  const srPayload = { story_id: story.id, story_text: story.text, reply: text, persona_id: targetPersona };
   db.prepare(`
     INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at)
     VALUES (?, 'story_reply', 'chatarsis', ?, ?, ?, 'pending', ?)
-  `).run(
-    uid('mcpq'),
-    msgId,
-    thread.id,
-    JSON.stringify({ story_id: story.id, story_text: story.text, reply: text, persona_id: targetPersona }),
-    now
-  );
+  `).run(srQId, msgId, thread.id, JSON.stringify(srPayload), now);
+
+  if (isBridgeEnabled(db)) {
+    runOptionalBridge(db, { id: srQId, event_type: 'story_reply', app: 'chatarsis', target_id: msgId, thread_id: thread.id }, srPayload, broadcast).catch(() => {});
+  }
+
   broadcast({ type: 'chat_updated', thread_id: thread.id });
   res.json({ ok: true, thread_id: thread.id });
 });
@@ -2019,6 +2121,7 @@ app.post('/api/reset-seed', (_req, res) => {
   upgradeMetricsDiversityAndTrimDms(db);
   seedStreaksAnd2026Parity(db);
   seedExpandedCommunity(db);
+  seedRealSocialEmbeds(db);
   syncDownloadedLibraryToDb(db);
   broadcast({ type: 'full_refresh' });
   res.json({ ok: true });
@@ -2272,7 +2375,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   getDb();
   setInterval(() => {
     try {
-      runDeliveryTick();
+      const db = getDb();
+      runInteractiveFallbackTick(db, broadcast);
+      runDeliveryTick(db);
     } catch (err) {
       console.error('[ticker]', err.message);
     }
