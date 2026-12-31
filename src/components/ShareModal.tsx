@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { X, Send, Check } from 'lucide-react';
+import { X, Send, Check, Repeat2 } from 'lucide-react';
 import { api } from '../lib/api';
 import type { ChatThread, Post } from '../lib/types';
 import { Avatar } from './Avatar';
@@ -16,11 +16,13 @@ export const ShareModal: React.FC<ShareModalProps> = ({ post, onClose, onShared,
   const [note, setNote] = useState('');
   const [sendingId, setSendingId] = useState<string | null>(null);
   const [sentIds, setSentIds] = useState<string[]>([]);
+  const [repostedStatus, setRepostedStatus] = useState(false);
 
   useEffect(() => {
     if (!post) return;
     setNote('');
     setSentIds([]);
+    setRepostedStatus(false);
     api<{ threads: ChatThread[] }>('/api/chats').then((d) => setThreads(d.threads)).catch(() => {});
   }, [post]);
 
@@ -74,7 +76,31 @@ export const ShareModal: React.FC<ShareModalProps> = ({ post, onClose, onShared,
               isDark ? 'border-white/12 bg-black/40 text-white' : 'border-zinc-300 bg-zinc-50 text-zinc-900'
             }`}
           />
-          <div className="max-h-64 space-y-1 overflow-y-auto pr-1">
+          <button
+            onClick={async () => {
+              setSendingId('status');
+              try {
+                await api(`/api/posts/${post.id}/repost-to-status`, {
+                  method: 'POST',
+                  body: JSON.stringify({ note: note.trim() }),
+                });
+                setRepostedStatus(true);
+              } finally {
+                setSendingId(null);
+              }
+            }}
+            disabled={repostedStatus || sendingId === 'status'}
+            className={`anim-btn-press flex w-full items-center justify-center gap-2 rounded-xl border py-2.5 text-xs font-bold transition ${
+              repostedStatus
+                ? 'border-[#21c063]/50 bg-[#21c063]/15 text-[#21c063]'
+                : isDark
+                  ? 'border-[#21c063]/40 bg-[#21c063]/12 text-[#21c063] hover:bg-[#21c063]/20'
+                  : 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+            }`}
+          >
+            {repostedStatus ? <><Check className="h-3.5 w-3.5" /> Direpost ke Status WhatsApp</> : <><Repeat2 className="h-3.5 w-3.5" /> Repost ke Status WhatsApp (Chatarsis)</>}
+          </button>
+          <div className="max-h-60 space-y-1 overflow-y-auto pr-1">
             {threads.map((t) => {
               const done = sentIds.includes(t.id);
               return (

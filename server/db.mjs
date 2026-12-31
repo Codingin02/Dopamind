@@ -352,6 +352,14 @@ function seedIfEmpty(db) {
   if (!storyCols.includes('caption')) db.exec(`ALTER TABLE stories ADD COLUMN caption TEXT NOT NULL DEFAULT '';`);
   if (!storyCols.includes('music_title')) db.exec(`ALTER TABLE stories ADD COLUMN music_title TEXT NOT NULL DEFAULT '';`);
   if (!storyCols.includes('music_url')) db.exec(`ALTER TABLE stories ADD COLUMN music_url TEXT;`);
+  if (!storyCols.includes('likes_count')) db.exec(`ALTER TABLE stories ADD COLUMN likes_count INTEGER NOT NULL DEFAULT 0;`);
+  if (!storyCols.includes('user_liked')) db.exec(`ALTER TABLE stories ADD COLUMN user_liked INTEGER NOT NULL DEFAULT 0;`);
+  if (!storyCols.includes('reposts_count')) db.exec(`ALTER TABLE stories ADD COLUMN reposts_count INTEGER NOT NULL DEFAULT 0;`);
+  if (!storyCols.includes('user_reposted')) db.exec(`ALTER TABLE stories ADD COLUMN user_reposted INTEGER NOT NULL DEFAULT 0;`);
+  if (!storyCols.includes('repost_of_id')) db.exec(`ALTER TABLE stories ADD COLUMN repost_of_id TEXT;`);
+
+  const threadCols = db.prepare(`PRAGMA table_info(chat_threads)`).all().map((c) => c.name);
+  if (!threadCols.includes('archived')) db.exec(`ALTER TABLE chat_threads ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;`);
 
   // Seed initial world on a fresh database BEFORE running v1->v2 thread migration
   const postCount = db.prepare('SELECT COUNT(*) as c FROM posts').get().c;
@@ -437,6 +445,111 @@ function seedIfEmpty(db) {
     seedAuthenticSocialPosts(db, now, min, hr);
     setSetting(db, 'seed_version', 9);
   }
+  // Always sync any locally downloaded videos in data/library/manifest.json into SQLite (idempotent INSERT OR IGNORE)
+  syncDownloadedLibraryToDb(db, now, min, hr);
+}
+
+export function syncDownloadedLibraryToDb(db, now = Date.now(), min = 60_000, hr = 3_600_000) {
+  const manifestPath = path.join(DATA_DIR, 'library', 'manifest.json');
+  if (!fs.existsSync(manifestPath)) return 0;
+  let manifest;
+  try {
+    manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  } catch {
+    return 0;
+  }
+  const items = Array.isArray(manifest?.items) ? manifest.items : [];
+  if (items.length === 0) return 0;
+
+  const insPost = db.prepare(`
+    INSERT OR IGNORE INTO posts (
+      id, app, author_type, author_persona_id, media_type, media_urls_json, aspect_ratio, bg_gradient,
+      title, caption, hashtags_json, music_title, music_url, domain, psych_patterns_json, ego_heat,
+      likes_count, user_liked, saved, reposts_count, user_reposted, shares_count,
+      views_count, target_views, mcp_status, is_seed, created_at
+    ) VALUES (?, ?, 'persona', ?, 'video', ?, 'auto', 'from-zinc-950 via-neutral-950 to-black', ?, ?, ?, ?, ?, ?, '[]', ?, ?, 0, 0, ?, 0, ?, ?, ?, 'seeded', 1, ?)
+  `);
+  const insStory = db.prepare(`
+    INSERT OR IGNORE INTO stories (
+      id, author_type, author_persona_id, media_type, media_url, text, caption, music_title, music_url,
+      bg_gradient, views_count, seen_by_user, likes_count, user_liked, reposts_count, user_reposted, expires_at, created_at
+    ) VALUES (?, 'persona', ?, 'video', ?, ?, ?, ?, ?, 'from-zinc-900 via-neutral-950 to-black', ?, 0, ?, 0, ?, 0, ?, ?)
+  `);
+  const insC = db.prepare(`
+    INSERT OR IGNORE INTO comments (
+      id, post_id, parent_id, author_type, persona_id, body, sentiment, psych_tag,
+      likes_count, user_liked, status, deliver_at, delivered_at, is_seed, created_at
+    ) VALUES (?, ?, NULL, 'persona', ?, ?, ?, '', ?, 0, 'delivered', ?, ?, 1, ?)
+  `);
+
+  const commentersByBucket = {
+    swimming: [
+      ['supporter', 'Ritme napas di air itu emang gak bisa dibohongi, konsisten pelan jauh lebih awet.', 'warm'],
+      ['gymbro', 'Bagus nih buat cardio low-impact biar sendi aman juga.', 'advice'],
+    ],
+    electrical_engineering: [
+      ['cold_strategist', 'Ukur dulu dari sumber daya sama ground, 80% error hardware biasanya mulai dari sana.', 'grounded'],
+      ['chill_comedian', 'minimal baunya bukan bau komponen kebakar jam 11 malem wkwk', 'sarcastic'],
+      ['rookie_honest', 'relate banget kak, simulasi aman pas nyolok adaptor langsung deg-degan 😭', 'warm'],
+    ],
+    psychology: [
+      ['quiet_reader', 'tenang itu sering datang setelah berhenti minta dimengerti semua orang', 'wise'],
+      ['empath', 'kadang badan cuma butuh tidur cukup sebelum kita menyimpulkan hal buruk.', 'melancholic'],
+    ],
+    sports: [
+      ['over_hustler', 'Mantap, yang penting tetap gerak meski lagi malas.', 'grounded'],
+      ['lazy_mager', 'salut sih, aku masih negosiasi sama bantal nih', 'neutral'],
+    ],
+    study_focus: [
+      ['wise_elder', 'Langkah kecil setiap hari mengalahkan maraton semalam sebelum ujian.', 'wise'],
+      ['psych_nerd', 'HP di luar jangkauan mata itu trik sederhana tapi paling efektif buat fokus.', 'advice'],
+    ],
+    daily_life: [
+      ['realist', 'semua orang juga lagi ngurusin hidupnya masing-masing, santai aja.', 'grounded'],
+      ['skeptic', 'jangan lupa istirahat, grafik gak bakal kabur kok.', 'sarcastic'],
+    ],
+  };
+
+  let synced = 0;
+  const personaIds = new Set(db.prepare('SELECT id FROM personas').all().map((p) => p.id));
+  items.forEach((it, idx) => {
+    const fileFull = path.join(DATA_DIR, 'library', it.app, path.basename(it.filename || ''));
+    if (!fs.existsSync(fileFull)) return;
+    const pid = personaIds.has(it.persona_id) ? it.persona_id : 'stoic';
+    const createdAt = now - (idx + 2) * 14 * min;
+    const likes = 14 + ((idx * 17) % 180);
+    const reposts = 2 + ((idx * 5) % 24);
+    const shares = 1 + ((idx * 3) % 16);
+    const views = 110 + ((idx * 53) % 1400);
+
+    if (it.app === 'tiktoxin' || it.app === 'miragram') {
+      const info = insPost.run(
+        it.id, it.app, pid, JSON.stringify([it.url]),
+        it.title || '', it.caption || '', JSON.stringify(it.hashtags || []),
+        it.music_title || 'Suara asli', it.music_url || null,
+        it.domain || 'daily_life', 28 + ((idx * 9) % 42),
+        likes, reposts, shares, views, views + 40, createdAt
+      );
+      if (info.changes > 0) {
+        const pool = commentersByBucket[it.bucket] || commentersByBucket.daily_life;
+        const pick = pool[idx % pool.length];
+        if (pick && personaIds.has(pick[0]) && pick[0] !== pid) {
+          const cts = createdAt + 4 * min;
+          insC.run(`${it.id}_c1`, it.id, pick[0], pick[1], pick[2], 3 + (idx % 19), cts, cts, cts);
+        }
+        synced++;
+      }
+    } else if (it.app === 'chatarsis') {
+      const info = insStory.run(
+        it.id, pid, it.url, it.caption || it.title || '', it.caption || it.title || '',
+        it.music_title || '', it.music_url || null,
+        24 + ((idx * 7) % 90), 2 + (idx % 14), idx % 4 === 0 ? 1 : 0,
+        now + 30 * hr, createdAt
+      );
+      if (info.changes > 0) synced++;
+    }
+  });
+  return synced;
 }
 
 export function seedAuthenticSocialPosts(db, now = Date.now(), min = 60_000, hr = 3_600_000) {

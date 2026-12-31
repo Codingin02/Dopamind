@@ -53,6 +53,12 @@ const meaningPost = analyzePsychology('Umur 27 bingung arah hidup, seumuranku ud
 assert.equal(meaningPost.domain, 'life_meaning', `Expected life_meaning, got ${meaningPost.domain}`);
 assert.ok(meaningPost.patterns.includes('comparison_envy'), 'Should flag comparison_envy');
 
+const eePost = analyzePsychology('Habis solder PCB dan debug ESP32 di lab elektro pakai osiloskop', { app: 'tiktoxin' });
+assert.equal(eePost.domain, 'electrical_engineering', `Expected electrical_engineering, got ${eePost.domain}`);
+
+const swimPost = analyzePsychology('Renang gaya bebas 1000m di kolam pagi ini biar kepala tenang', { app: 'miragram' });
+assert.equal(swimPost.domain, 'swimming', `Expected swimming, got ${swimPost.domain}`);
+
 // 2) Staggered randomized delay checks
 const mockPersona = { min_delay_sec: 120, max_delay_sec: 900 };
 assert.equal(computeStaggeredDelaySeconds(mockPersona, 'instant', 0), 1);
@@ -63,6 +69,10 @@ assert.ok(realDelay >= 25, `Unexpected realistic delay ${realDelay}`);
 
 // 3) DB schema, seed, and ticker delivery
 const db = getDb();
+const storyCols = db.prepare('PRAGMA table_info(stories)').all().map((c) => c.name);
+assert.ok(storyCols.includes('likes_count') && storyCols.includes('user_liked') && storyCols.includes('reposts_count') && storyCols.includes('repost_of_id'), 'Stories missing like/repost columns');
+const threadCols = db.prepare('PRAGMA table_info(chat_threads)').all().map((c) => c.name);
+assert.ok(threadCols.includes('archived'), 'chat_threads missing archived column');
 const personas = db.prepare('SELECT * FROM personas').all();
 assert.ok(personas.length >= 28, `Expected >=28 human personas, got ${personas.length}`);
 assert.ok(db.prepare(`SELECT 1 FROM posts WHERE id = 'seed_tt_lazy'`).get(), 'Missing lazy persona debate post');

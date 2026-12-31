@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   MessageSquare, CircleDashed, Users, Search, Smile, Send, Check, CheckCheck,
-  Pin, MoreVertical, Info, X, Plus, Reply, Film, Camera, Settings, Sun, Moon,
-  Clock, Radio, Video, Phone, Mic, Archive, Lock, ChevronDown,
+  Pin, MoreVertical, X, Plus, Reply, Film, Camera, Settings, Sun, Moon,
+  Clock, Radio, Video, Phone, Mic, Archive, Lock, ChevronDown, Repeat2, Forward,
 } from 'lucide-react';
 import { api, countdownLabel, formatClock, timeAgo, uploadMediaFile } from '../../lib/api';
 import type { AppKey, AppStateOverview, ChatMessage, ChatThread, Persona, Story } from '../../lib/types';
@@ -46,14 +46,16 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
   onNotify,
 }) => {
   const isDark = state.theme === 'dark';
-  const [paneTab, setPaneTab] = useState<'chats' | 'status'>('chats');
-  const [filter, setFilter] = useState<'all' | 'unread' | 'group' | 'direct'>('all');
+  const [paneTab, setPaneTab] = useState<'chats' | 'status' | 'calls' | 'channels'>('chats');
+  const [filter, setFilter] = useState<'all' | 'unread' | 'group' | 'direct' | 'archived'>('all');
   const [search, setSearch] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [scheduled, setScheduled] = useState<{ id: string; persona: Persona | null; deliver_at: number }[]>([]);
   const [pendingMcp, setPendingMcp] = useState(0);
   const [draft, setDraft] = useState('');
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
+  const [forwardMsg, setForwardMsg] = useState<ChatMessage | null>(null);
+  const [voiceNotes, setVoiceNotes] = useState<any[]>([]);
   const [showInfo, setShowInfo] = useState(false);
   const [showEmoji, setShowEmoji] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -62,7 +64,6 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
   const [showNewGroup, setShowNewGroup] = useState(false);
   const [groupTitle, setGroupTitle] = useState('');
   const [groupMembers, setGroupMembers] = useState<string[]>(['stoic', 'skeptic', 'realist']);
-  const [statusDraft, setStatusDraft] = useState('');
   const [selectedStoryId, setSelectedStoryId] = useState<string | null>(null);
   const [showStoryCreator, setShowStoryCreator] = useState(false);
   const [showSeenStories, setShowSeenStories] = useState(false);
@@ -96,11 +97,21 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length, selectedThread?.id]);
 
+  useEffect(() => {
+    if (paneTab !== 'calls') return;
+    api<{ voice_notes: any[] }>('/api/voice-notes').then((d) => setVoiceNotes(d.voice_notes || [])).catch(() => {});
+  }, [paneTab, threads]);
+
   const filteredThreads = useMemo(() => {
     let list = [...threads];
-    if (filter === 'unread') list = list.filter((t) => t.unread_count > 0);
-    if (filter === 'group') list = list.filter((t) => t.kind === 'group');
-    if (filter === 'direct') list = list.filter((t) => t.kind === 'direct');
+    if (filter === 'archived') {
+      list = list.filter((t) => Boolean(t.archived));
+    } else {
+      list = list.filter((t) => !t.archived);
+      if (filter === 'unread') list = list.filter((t) => t.unread_count > 0);
+      if (filter === 'group') list = list.filter((t) => t.kind === 'group');
+      if (filter === 'direct') list = list.filter((t) => t.kind === 'direct');
+    }
     if (search.trim()) {
       const q = search.toLowerCase();
       list = list.filter(
@@ -111,6 +122,8 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
     }
     return list;
   }, [threads, filter, search]);
+
+  const archivedCount = useMemo(() => threads.filter((t) => Boolean(t.archived)).length, [threads]);
 
   const visibleMessages = useMemo(() => {
     if (!chatSearch.trim()) return messages;
@@ -202,15 +215,25 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
     onSelectThread(res.thread.id);
   }
 
-  async function postStatus(e: React.FormEvent) {
-    e.preventDefault();
-    if (!statusDraft.trim()) return;
-    await api('/api/stories', {
+  async function toggleArchive(threadId: string) {
+    const res = await api<{ archived: boolean }>(`/api/chats/${threadId}/archive`, { method: 'POST' });
+    onRefreshChats();
+    onNotify?.(res.archived ? 'Obrolan dipindahkan ke Arsip.' : 'Obrolan dikeluarkan dari Arsip.');
+  }
+
+  async function forwardMessage(msgId: string, opts: { target_thread_id?: string; to_status?: boolean }) {
+    await api(`/api/messages/${msgId}/forward`, {
       method: 'POST',
-      body: JSON.stringify({ text: statusDraft.trim(), bg_gradient: 'from-emerald-950 via-teal-950 to-black' }),
+      body: JSON.stringify(opts),
     });
-    setStatusDraft('');
-    onRefreshStories();
+    setForwardMsg(null);
+    if (opts.to_status) {
+      onRefreshStories();
+      onNotify?.('Berhasil direpost ke Status WhatsApp.');
+    } else {
+      onRefreshChats();
+      onNotify?.('Pesan diteruskan.');
+    }
   }
 
   const findMessage = (id: string | null) => (id ? messages.find((m) => m.id === id) : null);
@@ -246,9 +269,11 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
             )}
           </button>
           <button
-            onClick={() => onNotify?.('Panggilan lokal belum aktif — pakai tombol mikrofon di chat untuk Voice Note id-ID.')}
-            title="Calls"
-            className="flex h-10 w-10 items-center justify-center rounded-full text-zinc-400 hover:bg-white/[0.06] hover:text-white"
+            onClick={() => setPaneTab('calls')}
+            title="Calls & Log Suara"
+            className={`flex h-10 w-10 items-center justify-center rounded-full transition ${
+              paneTab === 'calls' ? (isDark ? 'bg-[#2e2f2f] text-white' : 'bg-[#e7e5e2] text-zinc-900') : 'text-zinc-400 hover:bg-white/[0.06] hover:text-white'
+            }`}
           >
             <Phone className="h-[18px] w-[18px]" />
           </button>
@@ -262,9 +287,11 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
             <CircleDashed className="h-5 w-5" />
           </button>
           <button
-            onClick={() => setPaneTab('status')}
-            title="Channels"
-            className="flex h-10 w-10 items-center justify-center rounded-full text-zinc-400 hover:bg-white/[0.06] hover:text-white"
+            onClick={() => setPaneTab('channels')}
+            title="Saluran Topik"
+            className={`flex h-10 w-10 items-center justify-center rounded-full transition ${
+              paneTab === 'channels' ? (isDark ? 'bg-[#2e2f2f] text-white' : 'bg-[#e7e5e2] text-zinc-900') : 'text-zinc-400 hover:bg-white/[0.06] hover:text-white'
+            }`}
           >
             <Radio className="h-5 w-5" />
           </button>
@@ -393,11 +420,21 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
               ))}
             </div>
 
-            {/* Archived row (exact 2026 WhatsApp Web layout) */}
-            <div className="flex items-center gap-4 px-6 py-2 text-[14px] text-zinc-300">
-              <Archive className="h-4 w-4 text-zinc-400" />
-              <span className="font-medium">Archived</span>
-            </div>
+            {/* Clickable Archived row (real archived filter!) */}
+            <button
+              onClick={() => setFilter((f) => (f === 'archived' ? 'all' : 'archived'))}
+              className={`flex w-full items-center justify-between px-6 py-2 text-[14px] transition ${
+                filter === 'archived' ? 'text-[#21c063]' : isDark ? 'text-zinc-300 hover:bg-white/[0.04]' : 'text-zinc-700 hover:bg-zinc-100'
+              }`}
+            >
+              <span className="flex items-center gap-4">
+                <Archive className="h-4 w-4 text-zinc-400" />
+                <span className="font-medium">{filter === 'archived' ? 'Kembali ke Chats' : 'Archived'}</span>
+              </span>
+              {archivedCount > 0 && (
+                <span className="text-[11px] font-bold text-[#21c063]">{archivedCount}</span>
+              )}
+            </button>
 
             {/* Thread List (rounded row highlight matching 2026 WA Web) */}
             <div className="flex-1 overflow-y-auto px-2 pb-3 space-y-0.5">
@@ -463,6 +500,77 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
               })}
             </div>
           </>
+        ) : paneTab === 'calls' ? (
+          <div className="flex flex-1 flex-col overflow-hidden">
+            <div className="px-5 pt-4 pb-3 border-b border-white/[0.08]">
+              <h2 className="text-lg font-bold">Calls & Log Suara</h2>
+              <p className="text-[11px] text-zinc-500">Semua Voice Note (id-ID) yang tercatat lintas ruang chat.</p>
+            </div>
+            <div className="flex-1 overflow-y-auto px-3 py-3 space-y-2">
+              {voiceNotes.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-16 text-center px-4 space-y-3">
+                  <Mic className="h-8 w-8 text-zinc-500" />
+                  <p className="text-xs text-zinc-400">Belum ada rekaman suara. Klik ikon mikrofon di obrolan untuk mulai merekam.</p>
+                  <button
+                    onClick={() => { setPaneTab('chats'); setRecording(true); }}
+                    className="rounded-xl bg-[#21c063] px-4 py-2 text-xs font-bold text-black"
+                  >
+                    Rekam Voice Note
+                  </button>
+                </div>
+              ) : (
+                voiceNotes.map((vn) => (
+                  <div
+                    key={vn.id}
+                    className={`rounded-2xl border p-3 space-y-2 ${isDark ? 'border-white/10 bg-[#202222]' : 'border-zinc-200 bg-zinc-50'}`}
+                  >
+                    <button
+                      onClick={() => { onSelectThread(vn.thread_id); setPaneTab('chats'); }}
+                      className="flex w-full items-center gap-2.5 text-left"
+                    >
+                      <Avatar initials={vn.thread_initials} gradient={vn.thread_gradient} size="xs" />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs font-bold">{vn.thread_title}</p>
+                        <p className="text-[10px] text-zinc-400">{timeAgo(vn.created_at)} · {formatClock(vn.created_at)}</p>
+                      </div>
+                    </button>
+                    <VoiceNoteBubble url={vn.media_url} transcript={vn.body} compact />
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        ) : paneTab === 'channels' ? (
+          <div className="flex flex-1 flex-col overflow-hidden">
+            <div className="px-5 pt-4 pb-3 border-b border-white/[0.08]">
+              <h2 className="text-lg font-bold">Saluran Topik</h2>
+              <p className="text-[11px] text-zinc-500">Masuk cepat ke ruang diskusi & video sesuai bidang.</p>
+            </div>
+            <div className="flex-1 overflow-y-auto px-3 py-3 space-y-2">
+              {[
+                { title: 'Teknik Elektro & Lab', desc: 'PCB, mikrokontroler, kontrol, osiloskop & skripsi', action: () => { onSelectThread('thread_tech_hustle'); setPaneTab('chats'); }, badge: 'Grup' },
+                { title: 'Renang & Olahraga', desc: 'Pace, gaya bebas, gym, recovery & konsistensi', action: () => { onSelectThread('thread_sport_club'); setPaneTab('chats'); }, badge: 'Grup' },
+                { title: 'Psikologi & Batas Diri', desc: 'Overthinking, dopamin, ego & quarter-life', action: () => { onSelectThread('thread_life_circle'); setPaneTab('chats'); }, badge: 'Grup' },
+                { title: 'Meja Pasar & Risiko', desc: 'Saham, kripto, jurnal risiko & disiplin', action: () => { onSelectThread('thread_risk_desk'); setPaneTab('chats'); }, badge: 'Grup' },
+                { title: 'Video Teknik Elektro & Renang', desc: 'Tonton video HD & musik di TikToxin', action: () => onSwitchApp('tiktoxin'), badge: 'Video' },
+                { title: 'Feed Refleksi Miragram', desc: 'Foto, Reels, dan repost komunitas', action: () => onSwitchApp('miragram'), badge: 'Feed' },
+              ].map((ch) => (
+                <button
+                  key={ch.title}
+                  onClick={ch.action}
+                  className={`flex w-full items-center justify-between rounded-2xl border p-3.5 text-left transition ${isDark ? 'border-white/10 bg-[#202222] hover:bg-[#2a2d2d]' : 'border-zinc-200 bg-zinc-50 hover:bg-zinc-100'}`}
+                >
+                  <div className="min-w-0 pr-2">
+                    <p className="truncate text-xs font-bold">{ch.title}</p>
+                    <p className="mt-0.5 line-clamp-2 text-[11px] text-zinc-400">{ch.desc}</p>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-[#21c063]/15 px-2.5 py-0.5 text-[10px] font-bold text-[#21c063]">
+                    {ch.badge}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
         ) : (
           <div className="flex flex-1 flex-col overflow-hidden">
             <div className="flex items-center justify-between px-4 pt-4 pb-3">
@@ -512,7 +620,11 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-xs font-semibold">Statusku · {s.media_type === 'video' ? 'Video' : s.media_type === 'image' ? 'Foto' : 'Teks'}</p>
-                      <p className="truncate text-[11px] text-zinc-400">{s.caption || s.text}</p>
+                      <p className="truncate text-[11px] text-zinc-400">
+                        {s.caption || s.text}
+                        {(s.likes_count || 0) > 0 ? ` · ❤ ${s.likes_count}` : ''}
+                        {(s.reposts_count || 0) > 0 ? ` · ↻ ${s.reposts_count}` : ''}
+                      </p>
                     </div>
                   </button>
                 ))}
@@ -639,7 +751,11 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                 </div>
               </button>
               <div className="flex items-center gap-1">
-                <button className="inline-flex h-9 items-center gap-1 rounded-full px-3 text-zinc-300 hover:bg-white/[0.08]" title="Video / Voice call">
+                <button
+                  onClick={() => setRecording(true)}
+                  className="inline-flex h-9 items-center gap-1 rounded-full px-3 text-zinc-300 hover:bg-white/[0.08]"
+                  title="Mulai pesan suara (Voice Note id-ID)"
+                >
                   <Video className="h-[18px] w-[18px]" />
                   <ChevronDown className="h-3.5 w-3.5 opacity-70" />
                 </button>
@@ -776,10 +892,10 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                         </div>
                       )}
 
-                      {/* Hover actions */}
+                      {/* Hover actions: Reply, React, Forward/Repost */}
                       <div
                         className={`pointer-events-none absolute top-1 flex gap-1 opacity-0 transition group-hover:pointer-events-auto group-hover:opacity-100 ${
-                          isUser ? '-left-16' : '-right-16'
+                          isUser ? '-left-24' : '-right-24'
                         }`}
                       >
                         <button
@@ -795,6 +911,13 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                           title="Reaksi"
                         >
                           <Smile className="h-3 w-3" />
+                        </button>
+                        <button
+                          onClick={() => setForwardMsg(m)}
+                          className="rounded-full bg-black/60 p-1.5 text-zinc-300 hover:text-[#21c063]"
+                          title="Teruskan / Repost ke Status"
+                        >
+                          <Forward className="h-3 w-3" />
                         </button>
                       </div>
 
@@ -975,7 +1098,36 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
             <Avatar initials={selectedThread.initials} gradient={selectedThread.avatar_gradient} size="xl" />
             <p className="mt-3 text-base font-bold">{selectedThread.title}</p>
             <p className="mt-1 text-xs text-zinc-400">{selectedThread.description}</p>
+            <button
+              onClick={() => toggleArchive(selectedThread.id)}
+              className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-white/15 px-3.5 py-1.5 text-[11px] font-semibold hover:bg-white/[0.08]"
+            >
+              <Archive className="h-3.5 w-3.5" />
+              {selectedThread.archived ? 'Keluarkan dari Arsip' : 'Arsipkan Obrolan'}
+            </button>
           </div>
+          {(() => {
+            const mediaItems = messages.filter((m) => m.media_url && (m.media_type === 'image' || m.media_type === 'video'));
+            if (mediaItems.length === 0) return null;
+            return (
+              <div className="p-4 space-y-2 border-b border-white/10">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                  Media Bersama ({mediaItems.length})
+                </p>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {mediaItems.slice(0, 9).map((m) => (
+                    <div key={m.id} className="aspect-square overflow-hidden rounded-lg bg-black">
+                      {m.media_type === 'video' ? (
+                        <video src={`${m.media_url}#t=0.4`} preload="metadata" muted className="h-full w-full object-cover" />
+                      ) : (
+                        <img src={m.media_url!} alt="" className="h-full w-full object-cover" />
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
           {selectedThread.persona && (
             <div className="p-4 space-y-2 border-b border-white/10 text-xs">
               <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
@@ -1068,7 +1220,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
         </div>
       )}
 
-      {/* Unified Photo / Video / Music Story Viewer with Swipe-Up Reply */}
+      {/* Unified Photo / Video / Music Story Viewer with Like, Repost & Swipe-Up Reply */}
       {selectedStoryId && (
         <StoryViewerModal
           stories={stories}
@@ -1078,6 +1230,15 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
           onSeen={async (sid) => {
             await api(`/api/stories/${sid}/seen`, { method: 'POST' }).catch(() => {});
             onRefreshStories();
+          }}
+          onLike={async (sid) => {
+            await api(`/api/stories/${sid}/like`, { method: 'POST' }).catch(() => {});
+            onRefreshStories();
+          }}
+          onRepost={async (sid) => {
+            const res = await api<{ reposted: boolean }>(`/api/stories/${sid}/repost`, { method: 'POST' }).catch(() => ({ reposted: false }));
+            onRefreshStories();
+            onNotify?.(res.reposted ? 'Direpost ke Status saya.' : 'Repost status dibatalkan.');
           }}
           onReply={async (sid, body) => {
             const res = await api<{ thread_id: string }>(`/api/stories/${sid}/reply`, {
@@ -1100,6 +1261,49 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
         onClose={() => setShowStoryCreator(false)}
         onCreated={onRefreshStories}
       />
+
+      {/* Forward / Repost Message Modal */}
+      {forwardMsg && (
+        <div
+          onClick={() => setForwardMsg(null)}
+          className="anim-fade-in fixed inset-0 z-[75] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`anim-scale-in w-full max-w-sm overflow-hidden rounded-2xl border p-4 space-y-3 shadow-2xl ${
+              isDark ? 'border-white/12 bg-[#1d1f1f] text-white' : 'border-zinc-200 bg-white text-zinc-900'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold">Teruskan / Repost Pesan</h3>
+              <button onClick={() => setForwardMsg(null)}><X className="h-4 w-4 text-zinc-400" /></button>
+            </div>
+            <p className={`line-clamp-2 rounded-xl px-3 py-2 text-xs ${isDark ? 'bg-black/40 text-zinc-300' : 'bg-zinc-100 text-zinc-700'}`}>
+              {forwardMsg.body}
+            </p>
+            <button
+              onClick={() => forwardMessage(forwardMsg.id, { to_status: true })}
+              className="anim-btn-press flex w-full items-center justify-center gap-2 rounded-xl bg-[#21c063] py-2.5 text-xs font-bold text-black hover:brightness-110"
+            >
+              <Repeat2 className="h-3.5 w-3.5" /> Repost ke Status WhatsApp Saya
+            </button>
+            <div className="max-h-52 space-y-1 overflow-y-auto pt-1">
+              {threads.filter((t) => t.id !== selectedThread?.id).map((t) => (
+                <button
+                  key={t.id}
+                  onClick={() => forwardMessage(forwardMsg.id, { target_thread_id: t.id })}
+                  className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs ${
+                    isDark ? 'hover:bg-white/[0.06]' : 'hover:bg-zinc-100'
+                  }`}
+                >
+                  <Avatar initials={t.initials} gradient={t.avatar_gradient} size="xs" />
+                  <span className="truncate font-semibold">{t.title}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

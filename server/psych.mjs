@@ -19,6 +19,22 @@ const DOMAIN_RULES = [
     ],
   },
   {
+    domain: 'electrical_engineering',
+    keywords: [
+      'elektro', 'teknik elektro', 'rangkaian', 'pcb', 'arduino', 'esp32', 'mikrokontroler',
+      'osiloskop', 'solder', 'multimeter', 'sensor', 'iot', 'tegangan', 'arus', 'resistor',
+      'kapasitor', 'dioda', 'transistor', 'op-amp', 'matlab', 'proteus', 'kicad', 'elektronika',
+      'plc', 'robotik', 'robot', 'listrik', 'sinyal', 'kontrol', 'pid', 'praktikum', 'lab',
+    ],
+  },
+  {
+    domain: 'swimming',
+    keywords: [
+      'renang', 'berenang', 'kolam', 'swimming', 'pool', 'freestyle', 'gaya bebas', 'gaya dada',
+      'klorin', 'lap', 'kickboard', 'pull buoy', 'diving',
+    ],
+  },
+  {
     domain: 'sports_athletics',
     keywords: [
       'gym', 'workout', 'fitness', 'pr', 'bench', 'squat', 'deadlift', 'lari', 'run', 'pace',
@@ -374,6 +390,8 @@ export function domainLabel(domain) {
     finance_crypto: 'Kripto',
     stocks_trading: 'Saham & Trading',
     sports_athletics: 'Olahraga',
+    swimming: 'Renang',
+    electrical_engineering: 'Teknik Elektro',
     career_achievement: 'Karier & Bisnis',
     tech_ai: 'Teknologi & AI',
     lifestyle_spending: 'Gaya Hidup & Belanja',

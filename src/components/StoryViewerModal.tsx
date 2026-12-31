@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  X, Send, Music, Volume2, VolumeX, ChevronLeft, ChevronRight, ChevronUp, Eye, Check,
+  X, Send, Music, Volume2, VolumeX, ChevronLeft, ChevronRight, ChevronUp, Eye, Check, Heart, Repeat2,
 } from 'lucide-react';
 import type { Story, UserProfile } from '../lib/types';
 import { Avatar } from './Avatar';
@@ -12,6 +12,8 @@ interface StoryViewerModalProps {
   userProfile: UserProfile;
   onClose: () => void;
   onSeen: (storyId: string) => void;
+  onLike?: (storyId: string) => Promise<void> | void;
+  onRepost?: (storyId: string) => Promise<void> | void;
   onReply: (storyId: string, body: string) => Promise<void> | void;
 }
 
@@ -28,6 +30,8 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
   userProfile,
   onClose,
   onSeen,
+  onLike,
+  onRepost,
   onReply,
 }) => {
   const startIdx = Math.max(0, stories.findIndex((s) => s.id === initialStoryId));
@@ -265,8 +269,13 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
           </div>
         </div>
 
-        {/* Bottom Caption (always positioned at bottom — NOT over center of photo/video!) + Swipe-Up Reply */}
+        {/* Bottom Caption (always positioned at bottom — NOT over center of photo/video!) + Like + Repost + Swipe-Up Reply */}
         <div className="relative z-10 px-4 pb-4 space-y-2.5">
+          {story.repost_of_id && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-0.5 text-[10.5px] font-semibold text-[#25f4ee] backdrop-blur">
+              <Repeat2 className="h-3 w-3" /> Repost
+            </span>
+          )}
           {captionText && (
             <p className="rounded-xl bg-black/45 px-3.5 py-2 text-[13px] leading-snug text-white backdrop-blur-sm">
               {captionText}
@@ -274,18 +283,47 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
           )}
 
           {!replyOpen ? (
-            <div className="flex items-center justify-between gap-3">
-              <span className="inline-flex items-center gap-1.5 text-[11px] text-white/75">
-                <Eye className="h-3.5 w-3.5" /> {story.views_count} dilihat
-                <Check className="ml-1 h-3 w-3 text-[#25f4ee]" />
-                <span>Dibaca</span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1 text-[11px] text-white/75">
+                <Eye className="h-3.5 w-3.5" /> {story.views_count}
+                <Check className="ml-0.5 h-3 w-3 text-[#25f4ee]" />
               </span>
-              <button
-                onClick={() => setReplyOpen(true)}
-                className="anim-btn-press inline-flex items-center gap-1 rounded-full border border-white/25 bg-black/45 px-4 py-1.5 text-xs font-semibold text-white backdrop-blur hover:bg-white/20"
-              >
-                <ChevronUp className="h-3.5 w-3.5" /> Geser atas / Balas
-              </button>
+              <div className="flex items-center gap-1.5">
+                {onLike && (
+                  <button
+                    onClick={() => onLike(story.id)}
+                    className={`anim-btn-press inline-flex items-center gap-1 rounded-full border px-2.5 py-1.5 text-xs font-semibold backdrop-blur transition ${
+                      story.user_liked
+                        ? 'border-rose-400/50 bg-rose-500/25 text-rose-300'
+                        : 'border-white/20 bg-black/45 text-white hover:bg-white/20'
+                    }`}
+                    title="Sukai status"
+                  >
+                    <Heart className={`h-3.5 w-3.5 ${story.user_liked ? 'fill-rose-400 text-rose-400' : ''}`} />
+                    {(story.likes_count || 0) > 0 && <span className="tabular-nums">{story.likes_count}</span>}
+                  </button>
+                )}
+                {onRepost && (
+                  <button
+                    onClick={() => onRepost(story.id)}
+                    className={`anim-btn-press inline-flex items-center gap-1 rounded-full border px-2.5 py-1.5 text-xs font-semibold backdrop-blur transition ${
+                      story.user_reposted
+                        ? 'border-[#21c063]/60 bg-[#21c063]/25 text-[#21c063]'
+                        : 'border-white/20 bg-black/45 text-white hover:bg-white/20'
+                    }`}
+                    title="Repost ke status saya"
+                  >
+                    <Repeat2 className="h-3.5 w-3.5" />
+                    {(story.reposts_count || 0) > 0 && <span className="tabular-nums">{story.reposts_count}</span>}
+                  </button>
+                )}
+                <button
+                  onClick={() => setReplyOpen(true)}
+                  className="anim-btn-press inline-flex items-center gap-1 rounded-full border border-white/25 bg-black/45 px-3.5 py-1.5 text-xs font-semibold text-white backdrop-blur hover:bg-white/20"
+                >
+                  <ChevronUp className="h-3.5 w-3.5" /> Balas
+                </button>
+              </div>
             </div>
           ) : (
             <form onSubmit={submitReply} className="anim-slide-up flex items-center gap-2">

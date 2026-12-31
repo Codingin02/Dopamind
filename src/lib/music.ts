@@ -64,3 +64,15 @@ export function findMusicTrack(url?: string | null, title?: string | null): Musi
   }
   return null;
 }
+
+export async function fetchAllMusicTracks(): Promise<MusicTrack[]> {
+  try {
+    const res = await fetch('/api/library/stats');
+    const data = await res.json();
+    const extra: MusicTrack[] = Array.isArray(data?.audio_tracks) ? data.audio_tracks : [];
+    const seen = new Set(MUSIC_LIBRARY.map((m) => m.url));
+    return [...extra.filter((t) => t.url && !seen.has(t.url)), ...MUSIC_LIBRARY];
+  } catch {
+    return MUSIC_LIBRARY;
+  }
+}

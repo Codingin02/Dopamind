@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X, Upload, Music, Loader2, Film, Image as ImageIcon, Type } from 'lucide-react';
 import { api, uploadMediaFile } from '../lib/api';
-import { MUSIC_LIBRARY } from '../lib/music';
+import { MUSIC_LIBRARY, fetchAllMusicTracks, type MusicTrack } from '../lib/music';
 
 interface StoryCreatorModalProps {
   open: boolean;
@@ -36,6 +36,7 @@ export const StoryCreatorModal: React.FC<StoryCreatorModalProps> = ({
   const [bgGradient, setBgGradient] = useState(STORY_BGS[0].cls);
   const [musicTitle, setMusicTitle] = useState('');
   const [musicUrl, setMusicUrl] = useState<string | null>(null);
+  const [tracks, setTracks] = useState<MusicTrack[]>(MUSIC_LIBRARY);
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -45,6 +46,7 @@ export const StoryCreatorModal: React.FC<StoryCreatorModalProps> = ({
   useEffect(() => {
     if (!open) return;
     setError('');
+    fetchAllMusicTracks().then(setTracks).catch(() => {});
   }, [open]);
 
   useEffect(() => {
@@ -250,7 +252,7 @@ export const StoryCreatorModal: React.FC<StoryCreatorModalProps> = ({
               >
                 Tanpa lagu
               </button>
-              {MUSIC_LIBRARY.map((t) => {
+              {tracks.map((t) => {
                 const active = musicUrl === t.url;
                 return (
                   <button

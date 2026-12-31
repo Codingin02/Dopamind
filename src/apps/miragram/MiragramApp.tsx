@@ -740,9 +740,13 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                           <Heart className={`h-[24px] w-[24px] ${post.user_liked ? 'fill-[#ff3040] text-[#ff3040]' : ''}`} strokeWidth={1.8} />
                           {post.likes_count > 0 && <span className="text-[13.5px] font-semibold tabular-nums">{formatCount(post.likes_count)}</span>}
                         </button>
-                        <button onClick={() => setDetailPostId(post.id)} className="inline-flex items-center gap-1.5 transition hover:opacity-75">
+                        <button onClick={() => setDetailPostId(post.id)} className="inline-flex items-center gap-1.5 transition hover:opacity-75" title="Comment">
                           <MessageCircle className="h-[24px] w-[24px]" strokeWidth={1.8} />
                           {post.comments_count > 0 && <span className="text-[13.5px] font-semibold tabular-nums">{formatCount(post.comments_count)}</span>}
+                        </button>
+                        <button onClick={() => interact(post, 'repost')} className="inline-flex items-center gap-1.5 transition hover:opacity-75" title={post.user_reposted ? 'Batal Repost' : 'Repost'}>
+                          <Repeat2 className={`h-[24px] w-[24px] ${post.user_reposted ? 'text-[#21c063]' : ''}`} strokeWidth={1.9} />
+                          {post.reposts_count > 0 && <span className={`text-[13.5px] font-semibold tabular-nums ${post.user_reposted ? 'text-[#21c063]' : ''}`}>{formatCount(post.reposts_count)}</span>}
                         </button>
                         <button onClick={() => onSharePost(post)} className="inline-flex items-center gap-1.5 transition hover:opacity-75" title="Share to Chatarsis">
                           <Send className="h-[22px] w-[22px]" strokeWidth={1.8} />
@@ -900,10 +904,10 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
               </div>
             </div>
 
-            {/* Notes strip matching step_62_shot_1.png */}
+            {/* Notes strip populated with active persona stories */}
             <div className="flex gap-4 overflow-x-auto px-6 pb-4 no-scrollbar">
               <button
-                onClick={() => setShowAddStory(true)}
+                onClick={() => { setComposerKind('note'); setShowAddStory(true); }}
                 className="flex shrink-0 flex-col items-center gap-1.5"
               >
                 <div className="relative pt-4">
@@ -911,17 +915,42 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                     className="absolute top-0 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[10px] shadow"
                     style={{ backgroundColor: 'var(--ig-secondary-background)', color: 'var(--ig-secondary-text)' }}
                   >
-                    What&apos;s new...
+                    Tulis note...
                   </span>
                   <Avatar
                     initials={state.user_profile.avatar_initials}
                     gradient={state.user_profile.avatar_color}
                     size="lg"
-                    className="!h-[68px] !w-[68px]"
+                    className="!h-[64px] !w-[64px]"
                   />
                 </div>
                 <span className="text-[11px]" style={{ color: 'var(--ig-secondary-text)' }}>Your note</span>
               </button>
+              {stories.filter((s) => s.author_type === 'persona').slice(0, 6).map((s) => (
+                <button
+                  key={s.id}
+                  onClick={() => openStory(s)}
+                  className="flex shrink-0 flex-col items-center gap-1.5"
+                >
+                  <div className="relative pt-4">
+                    <span
+                      className="absolute top-0 left-1/2 max-w-[82px] -translate-x-1/2 truncate rounded-full px-2 py-0.5 text-[9.5px] shadow"
+                      style={{ backgroundColor: 'var(--ig-secondary-background)', color: 'var(--ig-primary-text)' }}
+                    >
+                      {(s.caption || s.text || '...').slice(0, 18)}
+                    </span>
+                    <Avatar
+                      initials={s.persona?.initials || 'DM'}
+                      gradient={s.persona?.avatar_gradient}
+                      size="lg"
+                      className="!h-[64px] !w-[64px]"
+                    />
+                  </div>
+                  <span className="w-16 truncate text-center text-[11px]" style={{ color: 'var(--ig-secondary-text)' }}>
+                    {s.persona?.display_name}
+                  </span>
+                </button>
+              ))}
             </div>
 
             <div className="flex items-center justify-between px-6 pb-2 text-[15px]">
@@ -989,13 +1018,13 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                     </div>
                   </div>
                   <div className="flex items-center gap-4">
-                    <button className="opacity-85 hover:opacity-100" title="Audio call">
+                    <button onClick={() => setDmRecording(true)} className="opacity-85 hover:opacity-100" title="Kirim Voice Note (id-ID)">
                       <Phone className="h-[22px] w-[22px]" strokeWidth={1.8} />
                     </button>
-                    <button className="opacity-85 hover:opacity-100" title="Video call">
+                    <button onClick={() => dmFileRef.current?.click()} className="opacity-85 hover:opacity-100" title="Kirim video / foto">
                       <Video className="h-[24px] w-[24px]" strokeWidth={1.8} />
                     </button>
-                    <button onClick={() => onSwitchApp('chatarsis')} className="opacity-85 hover:opacity-100" title="Conversation info">
+                    <button onClick={() => onSwitchApp('chatarsis')} className="opacity-85 hover:opacity-100" title="Buka di Chatarsis">
                       <Info className="h-[22px] w-[22px]" strokeWidth={1.8} />
                     </button>
                   </div>
@@ -1010,11 +1039,11 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                       {activeDmThread.persona?.handle || 'grup'} · Miragram
                     </p>
                     <button
-                      onClick={() => setSection('profile')}
+                      onClick={() => onSwitchApp('chatarsis')}
                       className="mt-2 h-[32px] rounded-xl px-4 text-[13px] font-semibold transition hover:brightness-110"
                       style={{ backgroundColor: 'var(--ig-secondary-background)' }}
                     >
-                      View profile
+                      Buka di Chatarsis
                     </button>
                   </div>
 
@@ -1408,7 +1437,13 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                     </span>
                   )}
                 </div>
-                <MoreHorizontal className="h-5 w-5 opacity-80" />
+                <button
+                  onClick={() => interact(detailPost, 'repost')}
+                  className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-semibold hover:bg-white/[0.08]"
+                  title="Repost"
+                >
+                  <Repeat2 className={`h-4 w-4 ${detailPost.user_reposted ? 'text-[#21c063]' : ''}`} />
+                </button>
               </div>
 
               {/* Scrollable Comments */}
@@ -1459,7 +1494,10 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                       <Heart className={`h-[24px] w-[24px] ${detailPost.user_liked ? 'fill-[#ff3040] text-[#ff3040]' : ''}`} strokeWidth={1.8} />
                     </button>
                     <MessageCircle className="h-[24px] w-[24px]" strokeWidth={1.8} />
-                    <button onClick={() => onSharePost(detailPost)}>
+                    <button onClick={() => interact(detailPost, 'repost')} title="Repost">
+                      <Repeat2 className={`h-[24px] w-[24px] ${detailPost.user_reposted ? 'text-[#21c063]' : ''}`} strokeWidth={1.9} />
+                    </button>
+                    <button onClick={() => onSharePost(detailPost)} title="Share / Repost ke Status WA">
                       <Send className="h-[22px] w-[22px]" strokeWidth={1.8} />
                     </button>
                   </div>
@@ -1515,6 +1553,14 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
           onClose={() => setActiveStoryId(null)}
           onSeen={async (sid) => {
             await api(`/api/stories/${sid}/seen`, { method: 'POST' }).catch(() => {});
+            onRefreshStories();
+          }}
+          onLike={async (sid) => {
+            await api(`/api/stories/${sid}/like`, { method: 'POST' }).catch(() => {});
+            onRefreshStories();
+          }}
+          onRepost={async (sid) => {
+            await api(`/api/stories/${sid}/repost`, { method: 'POST' }).catch(() => {});
             onRefreshStories();
           }}
           onReply={async (sid, body) => {

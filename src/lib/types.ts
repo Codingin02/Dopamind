@@ -134,6 +134,11 @@ export interface Story {
   bg_gradient: string;
   views_count: number;
   seen_by_user: number;
+  likes_count?: number;
+  user_liked?: number;
+  reposts_count?: number;
+  user_reposted?: number;
+  repost_of_id?: string | null;
   expires_at: number;
   created_at: number;
 }
@@ -149,6 +154,7 @@ export interface ChatThread {
   avatar_gradient: string;
   initials: string;
   pinned: number;
+  archived?: number;
   unread_count: number;
   last_message_at: number;
   last_message: {

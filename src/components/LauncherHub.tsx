@@ -1,7 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Home, LayoutGrid, Activity, Sparkles, Cpu, Settings, Search,
-  Play, ShieldCheck, Mic, Film, MessageCircle, Camera, Sun, Moon, ArrowRight, UserPen,
+  Play, ShieldCheck, Mic, Film, MessageCircle, Camera, Sun, Moon, ArrowRight, UserPen, HardDrive,
 } from 'lucide-react';
 import type { AppKey, AppStateOverview, ChatThread, NotificationItem, Post } from '../lib/types';
 import { DopamindLogo } from './DopamindLogo';
@@ -40,7 +40,17 @@ export const LauncherHub: React.FC<LauncherHubProps> = ({
   const [query, setQuery] = useState('');
   const [view, setView] = useState<'home' | 'library'>('home');
   const [libraryFilter, setLibraryFilter] = useState<'all' | 'tiktoxin' | 'miragram' | 'saved'>('all');
+  const [libStats, setLibStats] = useState<{
+    cap_per_app_bytes: number;
+    cap_total_bytes: number;
+    total_bytes: number;
+    apps: { tiktoxin: { bytes: number; files: number }; miragram: { bytes: number; files: number }; chatarsis: { bytes: number; files: number }; audio: { bytes: number; files: number } };
+  } | null>(null);
   const isDark = state.theme === 'dark';
+
+  useEffect(() => {
+    fetch('/api/library/stats').then((r) => r.json()).then(setLibStats).catch(() => {});
+  }, [view, tiktoxinPosts.length, miragramPosts.length]);
 
   const ttUnread = notifications.filter((n) => n.app === 'tiktoxin' && !n.read).length;
   const igUnread = notifications.filter((n) => n.app === 'miragram' && !n.read).length;
@@ -482,6 +492,39 @@ export const LauncherHub: React.FC<LauncherHubProps> = ({
                   ))}
                 </div>
               </div>
+
+              {libStats && (
+                <div className={`rounded-2xl border p-4 ${surfaceCls}`}>
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="inline-flex items-center gap-1.5 font-bold">
+                      <HardDrive className="h-4 w-4 text-[#25f4ee]" /> Penyimpanan Video Lokal (batas 3 GB / aplikasi, total 9 GB)
+                    </span>
+                    <span className={`font-semibold tabular-nums ${mutedText}`}>
+                      {(libStats.total_bytes / 1024 ** 2).toFixed(1)} MB / 9.0 GB · {libStats.apps.audio.files} lagu
+                    </span>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    {([
+                      { key: 'tiktoxin', label: 'TikToxin', bar: 'bg-[#fe2c55]', data: libStats.apps.tiktoxin },
+                      { key: 'miragram', label: 'Miragram', bar: 'bg-[#4a5df9]', data: libStats.apps.miragram },
+                      { key: 'chatarsis', label: 'Chatarsis Status', bar: 'bg-[#21c063]', data: libStats.apps.chatarsis },
+                    ] as const).map((row) => {
+                      const pct = Math.min(100, Math.max(row.data.bytes > 0 ? 2 : 0, (row.data.bytes / libStats.cap_per_app_bytes) * 100));
+                      return (
+                        <div key={row.key} className="space-y-1">
+                          <div className="flex justify-between text-[11px]">
+                            <span className="font-semibold">{row.label} ({row.data.files} video)</span>
+                            <span className={mutedText}>{(row.data.bytes / 1024 ** 2).toFixed(1)} MB / 3 GB</span>
+                          </div>
+                          <div className={`h-1.5 w-full overflow-hidden rounded-full ${isDark ? 'bg-white/10' : 'bg-zinc-200'}`}>
+                            <div className={`h-full rounded-full ${row.bar}`} style={{ width: `${pct}%` }} />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {recentFeed.length === 0 ? (
                 <div className={`rounded-2xl border border-dashed p-14 text-center text-sm ${mutedText} ${isDark ? 'border-white/15' : 'border-zinc-300'}`}>

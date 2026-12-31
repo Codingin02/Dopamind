@@ -4,7 +4,7 @@ import multer from 'multer';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getDb, getSetting, setSetting, seedSampleWorld, seedAutonomousDebates, seedMultiDomainWorld, upgradeSeedStoriesAndMusic, seedAuthenticSocialPosts, UPLOADS_DIR, PROJECT_ROOT, uid } from './db.mjs';
+import { getDb, getSetting, setSetting, seedSampleWorld, seedAutonomousDebates, seedMultiDomainWorld, upgradeSeedStoriesAndMusic, seedAuthenticSocialPosts, syncDownloadedLibraryToDb, DATA_DIR, UPLOADS_DIR, PROJECT_ROOT, uid } from './db.mjs';
 import { analyzePsychology, computeStaggeredDelaySeconds, computeUserEvaluation, domainLabel, patternLabel } from './psych.mjs';
 import { isBridgeEnabled, runOptionalBridge, testBridgeConnection, transcribeViaBridge } from './llm_bridge.mjs';
 import { DEFAULT_PERSONAS, DEFAULT_USER_PROFILE } from './personas.mjs';
@@ -151,6 +151,74 @@ app.get('/seed/:filename', (req, res) => {
   const full = path.join(PUBLIC_SEED_DIR, clean);
   if (!full.startsWith(PUBLIC_SEED_DIR)) return res.status(403).end();
   streamFileWithRange(req, res, full);
+});
+
+const LIBRARY_ROOT = path.join(DATA_DIR, 'library');
+const LIBRARY_ALLOWED_APPS = new Set(['tiktoxin', 'miragram', 'chatarsis', 'audio']);
+const MAX_APP_LIBRARY_BYTES = 3 * 1024 * 1024 * 1024;
+
+function folderSize(dirPath) {
+  if (!fs.existsSync(dirPath)) return { bytes: 0, files: 0 };
+  let bytes = 0;
+  let files = 0;
+  for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
+    const full = path.join(dirPath, entry.name);
+    if (entry.isFile() && !entry.name.startsWith('_raw_')) {
+      bytes += fs.statSync(full).size;
+      files++;
+    }
+  }
+  return { bytes, files };
+}
+
+app.get('/library/:app/:filename', (req, res) => {
+  const appKey = String(req.params.app || '').toLowerCase();
+  if (!LIBRARY_ALLOWED_APPS.has(appKey)) return res.status(403).end();
+  const clean = path.basename(req.params.filename);
+  const dir = path.join(LIBRARY_ROOT, appKey);
+  const full = path.join(dir, clean);
+  if (!full.startsWith(dir)) return res.status(403).end();
+  streamFileWithRange(req, res, full);
+});
+
+app.get('/api/library/stats', (_req, res) => {
+  const tt = folderSize(path.join(LIBRARY_ROOT, 'tiktoxin'));
+  const ig = folderSize(path.join(LIBRARY_ROOT, 'miragram'));
+  const wa = folderSize(path.join(LIBRARY_ROOT, 'chatarsis'));
+  const au = folderSize(path.join(LIBRARY_ROOT, 'audio'));
+  let audioTracks = [];
+  const manifestPath = path.join(LIBRARY_ROOT, 'manifest.json');
+  if (fs.existsSync(manifestPath)) {
+    try {
+      const m = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+      audioTracks = (m.audio_tracks || []).map((t) => ({
+        id: t.id,
+        title: t.title,
+        artist: t.artist,
+        mood: t.mood,
+        url: t.url,
+      }));
+    } catch {}
+  }
+  res.json({
+    cap_per_app_bytes: MAX_APP_LIBRARY_BYTES,
+    cap_total_bytes: MAX_APP_LIBRARY_BYTES * 3,
+    total_bytes: tt.bytes + ig.bytes + wa.bytes + au.bytes,
+    apps: {
+      tiktoxin: { ...tt, cap_bytes: MAX_APP_LIBRARY_BYTES },
+      miragram: { ...ig, cap_bytes: MAX_APP_LIBRARY_BYTES },
+      chatarsis: { ...wa, cap_bytes: MAX_APP_LIBRARY_BYTES },
+      audio: au,
+    },
+    audio_tracks: audioTracks,
+  });
+});
+
+app.post('/api/library/sync', (_req, res) => {
+  const db = getDb();
+  const synced = syncDownloadedLibraryToDb(db);
+  broadcast({ type: 'full_refresh' });
+  res.json({ ok: true, synced });
 });
 
 // Helper serializers
@@ -764,6 +832,96 @@ app.post('/api/stories/:id/seen', (req, res) => {
   res.json({ ok: true });
 });
 
+app.post('/api/stories/:id/like', (req, res) => {
+  const db = getDb();
+  const story = db.prepare('SELECT * FROM stories WHERE id = ?').get(req.params.id);
+  if (!story) return res.status(404).json({ error: 'Status tidak ditemukan' });
+  const next = story.user_liked ? 0 : 1;
+  const count = Math.max(0, (story.likes_count || 0) + (next ? 1 : -1));
+  db.prepare('UPDATE stories SET user_liked = ?, likes_count = ? WHERE id = ?').run(next, count, story.id);
+  broadcast({ type: 'stories_updated' });
+  res.json({ ok: true, story: db.prepare('SELECT * FROM stories WHERE id = ?').get(story.id) });
+});
+
+app.post('/api/stories/:id/repost', (req, res) => {
+  const db = getDb();
+  const story = db.prepare('SELECT * FROM stories WHERE id = ?').get(req.params.id);
+  if (!story) return res.status(404).json({ error: 'Status tidak ditemukan' });
+  const now = Date.now();
+  const already = db.prepare(`SELECT id FROM stories WHERE author_type = 'user' AND repost_of_id = ?`).get(story.id);
+  if (already) {
+    db.prepare('DELETE FROM stories WHERE id = ?').run(already.id);
+    db.prepare('UPDATE stories SET user_reposted = 0, reposts_count = MAX(0, reposts_count - 1) WHERE id = ?').run(story.id);
+    broadcast({ type: 'stories_updated' });
+    return res.json({ ok: true, reposted: false });
+  }
+  const origAuthor = story.author_persona_id
+    ? db.prepare('SELECT display_name FROM personas WHERE id = ?').get(story.author_persona_id)?.display_name
+    : null;
+  const note = String(req.body?.note || '').trim();
+  const baseCap = (story.caption || story.text || '').trim();
+  const cap = note || (origAuthor ? `Repost dari ${origAuthor}${baseCap ? ` — ${baseCap}` : ''}` : baseCap);
+  const newId = uid('st_rp');
+  db.prepare(`
+    INSERT INTO stories (
+      id, author_type, author_persona_id, media_type, media_url, text, caption, music_title, music_url,
+      bg_gradient, views_count, seen_by_user, likes_count, user_liked, reposts_count, user_reposted,
+      repost_of_id, expires_at, created_at
+    ) VALUES (?, 'user', NULL, ?, ?, ?, ?, ?, ?, ?, 1, 1, 0, 0, 0, 0, ?, ?, ?)
+  `).run(
+    newId,
+    story.media_type,
+    story.media_url,
+    cap,
+    cap,
+    story.music_title || '',
+    story.music_url || null,
+    story.bg_gradient || 'from-zinc-900 via-neutral-950 to-black',
+    story.id,
+    now + 24 * 3_600_000,
+    now
+  );
+  db.prepare('UPDATE stories SET user_reposted = 1, reposts_count = reposts_count + 1 WHERE id = ?').run(story.id);
+  broadcast({ type: 'stories_updated' });
+  res.json({ ok: true, reposted: true, story: db.prepare('SELECT * FROM stories WHERE id = ?').get(newId) });
+});
+
+app.post('/api/posts/:id/repost-to-status', (req, res) => {
+  const db = getDb();
+  const post = db.prepare('SELECT * FROM posts WHERE id = ?').get(req.params.id);
+  if (!post) return res.status(404).json({ error: 'Post tidak ditemukan' });
+  const now = Date.now();
+  const urls = safeParseJson(post.media_urls_json, []);
+  const note = String(req.body?.note || '').trim();
+  const baseCap = (post.title || post.caption || '').trim().slice(0, 180);
+  const cap = note || `Repost ${post.app === 'tiktoxin' ? 'TikToxin' : 'Miragram'}: ${baseCap}`;
+  const mediaType = urls[0] ? (post.media_type === 'video' ? 'video' : 'image') : 'text';
+  const id = uid('st_post');
+  db.prepare(`
+    INSERT INTO stories (
+      id, author_type, author_persona_id, media_type, media_url, text, caption, music_title, music_url,
+      bg_gradient, views_count, seen_by_user, likes_count, user_liked, reposts_count, user_reposted,
+      repost_of_id, expires_at, created_at
+    ) VALUES (?, 'user', NULL, ?, ?, ?, ?, ?, ?, ?, 1, 1, 0, 0, 0, 0, ?, ?, ?)
+  `).run(
+    id,
+    mediaType,
+    urls[0] || null,
+    cap,
+    cap,
+    post.music_title || '',
+    post.music_url || null,
+    post.bg_gradient || 'from-zinc-900 via-neutral-950 to-black',
+    post.id,
+    now + 24 * 3_600_000,
+    now
+  );
+  db.prepare('UPDATE posts SET reposts_count = reposts_count + 1, user_reposted = 1 WHERE id = ?').run(post.id);
+  broadcast({ type: 'stories_updated' });
+  broadcast({ type: 'post_updated', post_id: post.id });
+  res.status(201).json({ ok: true, story: db.prepare('SELECT * FROM stories WHERE id = ?').get(id) });
+});
+
 app.post('/api/stories/:id/reply', (req, res) => {
   const db = getDb();
   const story = db.prepare('SELECT * FROM stories WHERE id = ?').get(req.params.id);
@@ -1021,6 +1179,67 @@ app.post('/api/messages/:id/react', (req, res) => {
   res.json({ reactions: next });
 });
 
+app.post('/api/messages/:id/forward', (req, res) => {
+  const db = getDb();
+  const m = db.prepare('SELECT * FROM chat_messages WHERE id = ?').get(req.params.id);
+  if (!m) return res.status(404).json({ error: 'Pesan tidak ditemukan' });
+  const now = Date.now();
+  if (req.body?.to_status) {
+    const sid = uid('st_fwd');
+    const cap = String(req.body?.note || m.body || '').trim();
+    const mtype = m.media_url && (m.media_type === 'image' || m.media_type === 'video') ? m.media_type : 'text';
+    db.prepare(`
+      INSERT INTO stories (
+        id, author_type, author_persona_id, media_type, media_url, text, caption, music_title, music_url,
+        bg_gradient, views_count, seen_by_user, likes_count, user_liked, reposts_count, user_reposted,
+        repost_of_id, expires_at, created_at
+      ) VALUES (?, 'user', NULL, ?, ?, ?, ?, '', NULL, 'from-emerald-950 via-teal-950 to-black', 1, 1, 0, 0, 0, 0, ?, ?, ?)
+    `).run(sid, mtype, mtype === 'text' ? null : m.media_url, cap, cap, m.id, now + 24 * 3_600_000, now);
+    broadcast({ type: 'stories_updated' });
+    return res.status(201).json({ ok: true, story_id: sid });
+  }
+  const targetThreadId = req.body?.target_thread_id;
+  const thread = db.prepare('SELECT * FROM chat_threads WHERE id = ?').get(targetThreadId);
+  if (!thread) return res.status(404).json({ error: 'Thread tujuan tidak ditemukan' });
+  const newMsgId = uid('msg');
+  const text = m.media_type === 'sticker' ? m.body : `[Diteruskan] ${m.body}`;
+  db.prepare(`
+    INSERT INTO chat_messages (
+      id, thread_id, sender_type, persona_id, body, media_type, media_url, ref_post_id,
+      reactions_json, psych_tag, tick_status, status, deliver_at, delivered_at, created_at
+    ) VALUES (?, ?, 'user', NULL, ?, ?, ?, ?, '[]', '', 'delivered', 'delivered', ?, ?, ?)
+  `).run(newMsgId, thread.id, text, m.media_type, m.media_url, m.ref_post_id, now, now, now);
+  db.prepare('UPDATE chat_threads SET last_message_at = ? WHERE id = ?').run(now, thread.id);
+  broadcast({ type: 'chat_updated', thread_id: thread.id });
+  res.status(201).json({ ok: true, message_id: newMsgId, thread_id: thread.id });
+});
+
+app.post('/api/chats/:threadId/archive', (req, res) => {
+  const db = getDb();
+  const t = db.prepare('SELECT * FROM chat_threads WHERE id = ?').get(req.params.threadId);
+  if (!t) return res.status(404).json({ error: 'Thread tidak ditemukan' });
+  const next = t.archived ? 0 : 1;
+  db.prepare('UPDATE chat_threads SET archived = ? WHERE id = ?').run(next, t.id);
+  broadcast({ type: 'chat_updated', thread_id: t.id });
+  res.json({ ok: true, archived: Boolean(next) });
+});
+
+app.get('/api/voice-notes', (_req, res) => {
+  const db = getDb();
+  const pMap = getPersonaMap(db);
+  const rows = db.prepare(`
+    SELECT m.*, t.title as thread_title, t.avatar_gradient as thread_gradient, t.initials as thread_initials
+    FROM chat_messages m
+    JOIN chat_threads t ON t.id = m.thread_id
+    WHERE m.media_type = 'audio' AND m.status = 'delivered'
+    ORDER BY m.created_at DESC LIMIT 40
+  `).all().map((m) => ({
+    ...m,
+    persona: m.persona_id ? pMap[m.persona_id] || null : null,
+  }));
+  res.json({ voice_notes: rows });
+});
+
 // Notifications
 app.get('/api/notifications', (_req, res) => {
   const db = getDb();
@@ -1163,6 +1382,7 @@ app.post('/api/reset-seed', (_req, res) => {
   seedMultiDomainWorld(db);
   upgradeSeedStoriesAndMusic(db);
   seedAuthenticSocialPosts(db);
+  syncDownloadedLibraryToDb(db);
   broadcast({ type: 'full_refresh' });
   res.json({ ok: true });
 });

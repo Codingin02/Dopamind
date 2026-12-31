@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { X, Upload, Film, Image as ImageIcon, Type, Sparkles, Loader2, ShieldAlert, Music } from 'lucide-react';
 import { api, uploadMediaFile } from '../lib/api';
-import { MUSIC_LIBRARY } from '../lib/music';
+import { MUSIC_LIBRARY, fetchAllMusicTracks, type MusicTrack } from '../lib/music';
 import type { Post } from '../lib/types';
 
 interface UploadModalProps {
@@ -22,9 +22,11 @@ const GRADIENTS = [
 
 const DOMAINS = [
   { id: 'auto', label: 'Deteksi Otomatis' },
+  { id: 'electrical_engineering', label: 'Teknik Elektro' },
+  { id: 'swimming', label: 'Renang' },
+  { id: 'sports_athletics', label: 'Olahraga' },
   { id: 'finance_crypto', label: 'Kripto' },
   { id: 'stocks_trading', label: 'Saham & Trading' },
-  { id: 'sports_athletics', label: 'Olahraga' },
   { id: 'career_achievement', label: 'Karier & Bisnis' },
   { id: 'tech_ai', label: 'Teknologi & AI' },
   { id: 'lifestyle_spending', label: 'Gaya Hidup & Belanja' },
@@ -61,6 +63,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onCl
   const [caption, setCaption] = useState('');
   const [musicTitle, setMusicTitle] = useState('');
   const [musicUrl, setMusicUrl] = useState<string | null>(null);
+  const [tracks, setTracks] = useState<MusicTrack[]>(MUSIC_LIBRARY);
   const [domain, setDomain] = useState('auto');
   const [bgGradient, setBgGradient] = useState(GRADIENTS[0].cls);
   const [mediaUrls, setMediaUrls] = useState<string[]>([]);
@@ -75,6 +78,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onCl
     if (open) {
       setApp(defaultApp);
       setError('');
+      fetchAllMusicTracks().then(setTracks).catch(() => {});
     }
   }, [open, defaultApp]);
 
@@ -434,7 +438,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onCl
               >
                 Tanpa lagu
               </button>
-              {MUSIC_LIBRARY.map((t) => (
+              {tracks.map((t) => (
                 <button
                   key={t.id}
                   type="button"

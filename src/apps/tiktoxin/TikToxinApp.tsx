@@ -841,6 +841,19 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                   </button>
 
                   <button
+                    onClick={() => interact(currentPost, 'repost')}
+                    className="group flex flex-col items-center gap-0.5 text-white drop-shadow-md"
+                    title={currentPost.user_reposted ? 'Batal Repost' : 'Repost'}
+                  >
+                    <Repeat2
+                      className={`h-[26px] w-[26px] transition group-hover:scale-110 ${
+                        currentPost.user_reposted ? 'text-[#25f4ee]' : 'text-white'
+                      }`}
+                    />
+                    <span className="text-[12px] font-bold tabular-nums">{formatCount(currentPost.reposts_count)}</span>
+                  </button>
+
+                  <button
                     onClick={() => interact(currentPost, 'save')}
                     className="group flex flex-col items-center gap-0.5 text-white drop-shadow-md"
                     title="Save"
@@ -850,7 +863,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                         currentPost.saved ? 'fill-[#face15] text-[#face15]' : 'fill-white text-white'
                       }`}
                     />
-                    <span className="text-[12px] font-bold tabular-nums">{currentPost.saved ? 'Saved' : formatCount(currentPost.reposts_count)}</span>
+                    <span className="text-[11px] font-bold">{currentPost.saved ? 'Saved' : 'Save'}</span>
                   </button>
 
                   <button
@@ -1228,9 +1241,11 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
           <div className="mb-5 flex flex-wrap items-center gap-2">
             {[
               { id: 'all', label: 'All' },
+              { id: 'electrical_engineering', label: 'Teknik Elektro' },
+              { id: 'swimming', label: 'Renang' },
+              { id: 'sports_athletics', label: 'Olahraga' },
               { id: 'finance_crypto', label: 'Kripto' },
               { id: 'stocks_trading', label: 'Saham & Trading' },
-              { id: 'sports_athletics', label: 'Olahraga' },
               { id: 'career_achievement', label: 'Karier & Bisnis' },
               { id: 'tech_ai', label: 'Teknologi & AI' },
               { id: 'lifestyle_spending', label: 'Gaya Hidup' },
@@ -1620,6 +1635,14 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
           onClose={() => setActiveStoryId(null)}
           onSeen={async (sid) => {
             await api(`/api/stories/${sid}/seen`, { method: 'POST' }).catch(() => {});
+            onRefreshStories();
+          }}
+          onLike={async (sid) => {
+            await api(`/api/stories/${sid}/like`, { method: 'POST' }).catch(() => {});
+            onRefreshStories();
+          }}
+          onRepost={async (sid) => {
+            await api(`/api/stories/${sid}/repost`, { method: 'POST' }).catch(() => {});
             onRefreshStories();
           }}
           onReply={async (sid, body) => {
