@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { api, countdownLabel, formatClock, formatCount, heatColor, heatLabel, timeAgo, uploadMediaFile } from '../../lib/api';
 import { useIsMobile } from '../../lib/platform';
-import type { AppKey, AppStateOverview, ChatMessage, ChatThread, NotificationItem, Persona, Post, Story } from '../../lib/types';
+import type { AppKey, AppStateOverview, ChatMessage, ChatThread, NotificationItem, Persona, Post, PostComment, Story } from '../../lib/types';
 import { Avatar, PersonaTag, StreakBadge } from '../../components/Avatar';
 import { MediaPicker, StickerBubble } from '../../components/MediaPickers';
 import { DopamindLogo } from '../../components/DopamindLogo';
@@ -75,6 +75,8 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
   const [detailPostId, setDetailPostId] = useState<string | null>(null);
   const [activeStoryId, setActiveStoryId] = useState<string | null>(null);
   const [modalComment, setModalComment] = useState('');
+  const [replyTo, setReplyTo] = useState<PostComment | null>(null);
+  const modalCommentInputRef = React.useRef<HTMLInputElement>(null);
   const [popHeartId, setPopHeartId] = useState<string | null>(null);
   const [expandedCaps, setExpandedCaps] = useState<Record<string, boolean>>({});
   const [carouselIdx, setCarouselIdx] = useState<Record<string, number>>({});
@@ -158,6 +160,10 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
   }, [section, activeDmThread?.id, activeDmThread?.last_message?.id, isMobile, mobileDmRoom]);
 
   React.useEffect(() => {
+    setReplyTo(null);
+  }, [detailPostId]);
+
+  React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       if (detailPostId) setDetailPostId(null);
@@ -214,14 +220,38 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
     onRefreshPosts();
   }
 
+  function startReplyToComment(comment: PostComment, postId?: string) {
+    if (postId && detailPostId !== postId) {
+      setDetailPostId(postId);
+    }
+    setReplyTo(comment);
+    window.setTimeout(() => modalCommentInputRef.current?.focus(), 80);
+  }
+
+  async function likeComment(commentId: string) {
+    await api(`/api/comments/${commentId}/like`, { method: 'POST' });
+    onRefreshPosts();
+  }
+
   async function submitModalComment(e: React.FormEvent) {
     e.preventDefault();
     if (!detailPost || !modalComment.trim()) return;
+    const rawBody = modalComment.trim();
+    const targetHandle = replyTo ? (replyTo.persona?.handle || state.user_profile.handle) : '';
+    const finalBody =
+      replyTo && replyTo.parent_id && targetHandle && !rawBody.startsWith('@')
+        ? `@${targetHandle} ${rawBody}`
+        : rawBody;
     await api(`/api/posts/${detailPost.id}/comments`, {
       method: 'POST',
-      body: JSON.stringify({ body: modalComment.trim() }),
+      body: JSON.stringify({
+        body: finalBody,
+        parent_id: replyTo ? (replyTo.parent_id || replyTo.id) : null,
+        reply_to_comment_id: replyTo?.id || null,
+      }),
     });
     setModalComment('');
+    setReplyTo(null);
     onRefreshPosts();
   }
 
@@ -891,6 +921,36 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                         </span>
                       )}
                     </div>
+
+                    {post.comments.filter((c) => !c.parent_id).length > 0 && (
+                      <div className="mt-1.5 space-y-1 px-0.5">
+                        {post.comments
+                          .filter((c) => !c.parent_id)
+                          .slice(0, 2)
+                          .map((c) => (
+                            <div key={c.id} className="flex items-start justify-between gap-2 text-[13px] leading-snug">
+                              <p className="min-w-0 flex-1 line-clamp-2">
+                                <button
+                                  type="button"
+                                  onClick={() => c.persona_id && onOpenPersonaProfile?.(c.persona_id)}
+                                  className="mr-1.5 font-semibold hover:underline"
+                                >
+                                  {c.persona?.handle || state.user_profile.handle}
+                                </button>
+                                <span>{c.body}</span>
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => startReplyToComment(c, post.id)}
+                                className="shrink-0 text-[11.5px] font-semibold opacity-70 transition hover:opacity-100"
+                                style={{ color: 'var(--ig-secondary-text)' }}
+                              >
+                                Balas
+                              </button>
+                            </div>
+                          ))}
+                      </div>
+                    )}
                   </article>
                 );
               })}
@@ -1663,34 +1723,75 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                   </div>
                 </div>
 
-                {detailPost.comments.map((c) => (
-                  <div key={c.id} className="flex items-start gap-3 text-[13.5px]">
-                    <button type="button" onClick={() => c.persona_id && onOpenPersonaProfile?.(c.persona_id)}>
-                      <Avatar
-                        initials={c.persona?.initials || state.user_profile.avatar_initials}
-                        gradient={c.persona?.avatar_gradient}
-                        size="xs"
-                        className="!h-[32px] !w-[32px]"
-                      />
-                    </button>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => c.persona_id && onOpenPersonaProfile?.(c.persona_id)}
-                          className="font-bold hover:underline"
-                        >
-                          {c.persona?.handle || state.user_profile.handle}
-                        </button>
-                        <PersonaTag persona={c.persona} psychTag={c.psych_tag} showSpoiler={state.spoiler_tags} />
+                {(() => {
+                  const idSet = new Set(detailPost.comments.map((x) => x.id));
+                  const rootComments = detailPost.comments.filter((c) => !c.parent_id || !idSet.has(c.parent_id));
+                  const repliesByParent: Record<string, PostComment[]> = {};
+                  for (const c of detailPost.comments) {
+                    if (c.parent_id && idSet.has(c.parent_id)) {
+                      if (!repliesByParent[c.parent_id]) repliesByParent[c.parent_id] = [];
+                      repliesByParent[c.parent_id].push(c);
+                    }
+                  }
+                  const renderCommentRow = (c: PostComment, isReply = false) => (
+                    <div key={c.id} className="flex items-start gap-3 text-[13.5px]">
+                      <button type="button" onClick={() => c.persona_id && onOpenPersonaProfile?.(c.persona_id)}>
+                        <Avatar
+                          initials={c.persona?.initials || state.user_profile.avatar_initials}
+                          gradient={c.persona?.avatar_gradient}
+                          size="xs"
+                          className={isReply ? '!h-[26px] !w-[26px]' : '!h-[32px] !w-[32px]'}
+                        />
+                      </button>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => c.persona_id && onOpenPersonaProfile?.(c.persona_id)}
+                            className="font-bold hover:underline"
+                          >
+                            {c.persona?.handle || state.user_profile.handle}
+                          </button>
+                          <PersonaTag persona={c.persona} psychTag={c.psych_tag} showSpoiler={state.spoiler_tags} />
+                        </div>
+                        <p className="mt-0.5 leading-snug">{c.body}</p>
+                        <div className="mt-1 flex items-center gap-3 text-[11px]" style={{ color: 'var(--ig-tertiary-text)' }}>
+                          <span>{timeAgo(c.created_at)}</span>
+                          {c.likes_count > 0 && <span>{formatCount(c.likes_count)} suka</span>}
+                          <button
+                            type="button"
+                            onClick={() => startReplyToComment(c)}
+                            className="font-semibold hover:opacity-100"
+                            style={{ color: 'var(--ig-secondary-text)' }}
+                          >
+                            Balas
+                          </button>
+                        </div>
                       </div>
-                      <p className="mt-0.5 leading-snug">{c.body}</p>
-                      <p className="mt-1 text-[11px]" style={{ color: 'var(--ig-tertiary-text)' }}>
-                        {timeAgo(c.created_at)}
-                      </p>
+                      <button
+                        type="button"
+                        onClick={() => likeComment(c.id)}
+                        className="mt-1 shrink-0 p-1 opacity-75 transition hover:opacity-100"
+                        title="Sukai komentar"
+                      >
+                        <Heart className={`h-3.5 w-3.5 ${c.user_liked ? 'fill-[#ff3040] text-[#ff3040]' : ''}`} />
+                      </button>
                     </div>
-                  </div>
-                ))}
+                  );
+                  return rootComments.map((c) => {
+                    const replies = repliesByParent[c.id] || [];
+                    return (
+                      <div key={c.id} className="space-y-2.5">
+                        {renderCommentRow(c, false)}
+                        {replies.length > 0 && (
+                          <div className="ml-10 space-y-2.5 border-l border-white/10 pl-3">
+                            {replies.map((r) => renderCommentRow(r, true))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  });
+                })()}
               </div>
 
               {/* Bottom Actions + Likes + Add a comment */}
@@ -1725,6 +1826,25 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                 </p>
               </div>
 
+              {replyTo && (
+                <div
+                  className="flex items-center justify-between border-t px-4 py-1.5 text-[11.5px]"
+                  style={{ borderColor: 'var(--ig-separator)', color: 'var(--ig-secondary-text)' }}
+                >
+                  <span className="truncate">
+                    Membalas <strong className="font-semibold">@{replyTo.persona?.handle || state.user_profile.handle}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setReplyTo(null)}
+                    className="ml-2 inline-flex items-center gap-0.5 font-semibold hover:opacity-80"
+                    style={{ color: 'var(--ig-link)' }}
+                  >
+                    <X className="h-3.5 w-3.5" /> Batal
+                  </button>
+                </div>
+              )}
+
               <form
                 onSubmit={submitModalComment}
                 className="relative flex items-center gap-3 border-t px-4 py-3"
@@ -1739,9 +1859,10 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                   <Smile className="h-5 w-5" />
                 </button>
                 <input
+                  ref={modalCommentInputRef}
                   value={modalComment}
                   onChange={(e) => setModalComment(e.target.value)}
-                  placeholder="Add a comment..."
+                  placeholder={replyTo ? `Balas @${replyTo.persona?.handle || state.user_profile.handle}...` : 'Add a comment...'}
                   className="flex-1 bg-transparent text-[13.5px] outline-none placeholder-[#8e8e8e]"
                 />
                 <button

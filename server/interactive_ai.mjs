@@ -316,9 +316,12 @@ export function runInteractiveFallbackTick(db, broadcast, opts = {}) {
     } else if (et === 'user_comment' && q.target_id) {
       const post = db.prepare('SELECT * FROM posts WHERE id = ?').get(q.target_id);
       if (post) {
-        const recIds = Array.isArray(payload.recommended_personas) && payload.recommended_personas.length
+        const baseRec = Array.isArray(payload.recommended_personas) && payload.recommended_personas.length
           ? payload.recommended_personas
           : ['realist', 'skeptic'];
+        const recIds = payload.reply_to_persona_id
+          ? [payload.reply_to_persona_id, ...baseRec.filter((id) => id !== payload.reply_to_persona_id)]
+          : baseRec;
         const chosen = recIds.map((id) => pMap[id]).filter(Boolean).slice(0, 2);
         if (chosen.length === 0 && pMap.realist) chosen.push(pMap.realist);
         const existing = db.prepare('SELECT body FROM comments WHERE post_id = ?').all(post.id).map((r) => r.body);
@@ -343,7 +346,7 @@ export function runInteractiveFallbackTick(db, broadcast, opts = {}) {
           `).run(
             uid('c'),
             post.id,
-            payload.comment_id || null,
+            payload.parent_id || payload.comment_id || null,
             persona.id,
             body,
             persona.id === 'skeptic' || persona.id === 'sarcastic_roaster' ? 'sarcastic' : 'grounded',

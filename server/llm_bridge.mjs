@@ -13,6 +13,46 @@ export const OMNIROUTE_DEFAULT_BASE = 'http://127.0.0.1:20128/v1';
 export const OMNIROUTE_DEFAULT_MODEL = 'antigravity/gemini-3.1-flash-lite';
 export const OMNIROUTE_FALLBACK_MODEL = 'kilocode/openrouter/free';
 
+let _omniServerEnvCache = { mtimeMs: -1, key: '' };
+
+function readLocalOmniRouteServerEnvKey() {
+  const envPath = path.join(
+    process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'),
+    'OmniRoute',
+    'server.env'
+  );
+  try {
+    if (!fs.existsSync(envPath)) return '';
+    const stat = fs.statSync(envPath);
+    if (stat.mtimeMs === _omniServerEnvCache.mtimeMs) return _omniServerEnvCache.key;
+    const raw = fs.readFileSync(envPath, 'utf8');
+    let found = '';
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const m = trimmed.match(/^(OMNIROUTE_API_KEY|ROUTER_API_KEY)\s*=\s*(.*)$/);
+      if (!m) continue;
+      const val = m[2].trim().replace(/^["']|["']$/g, '').trim();
+      if (m[1] === 'OMNIROUTE_API_KEY' && val) {
+        found = val;
+        break;
+      }
+      if (!found && val) found = val;
+    }
+    _omniServerEnvCache = { mtimeMs: stat.mtimeMs, key: found };
+    return found;
+  } catch {
+    return '';
+  }
+}
+
+export function hasLocalOmniRouteAuth() {
+  return Boolean(
+    (process.env.OMNIROUTE_API_KEY || process.env.ROUTER_API_KEY || '').trim() ||
+    readLocalOmniRouteServerEnvKey()
+  );
+}
+
 function resolveBridgeApiKey(cfg) {
   const explicit = typeof cfg?.api_key === 'string' ? cfg.api_key.trim() : '';
   if (explicit && explicit !== '••••••••') {
@@ -20,7 +60,9 @@ function resolveBridgeApiKey(cfg) {
   }
   if ((cfg?.provider || 'omniroute') === 'omniroute') {
     const envVal = (process.env.OMNIROUTE_API_KEY || process.env.ROUTER_API_KEY || '').trim();
-    return { key: envVal, fromEnv: Boolean(envVal) };
+    if (envVal) return { key: envVal, fromEnv: true };
+    const fileVal = readLocalOmniRouteServerEnvKey();
+    return { key: fileVal, fromEnv: Boolean(fileVal) };
   }
   return { key: '', fromEnv: false };
 }
@@ -76,7 +118,7 @@ export function detectLocalOmniRoute() {
     installed_path,
     configured_base_url,
     configured_model,
-    env_auth_ready: Boolean((process.env.OMNIROUTE_API_KEY || process.env.ROUTER_API_KEY || '').trim()),
+    env_auth_ready: hasLocalOmniRouteAuth(),
   };
 }
 
@@ -512,7 +554,9 @@ export async function runOptionalBridge(db, queueEvent, context, notifyFn) {
           ? `Balas menggunakan 1-2 persona dari member_ids: ${context.member_ids.join(', ')}.`
           : queueEvent.event_type === 'story_created' || queueEvent.event_type === 'repost_reply'
             ? 'Berikan 1-2 reaksi singkat yang natural.'
-            : 'Berikan 2-4 reaksi manusia Indonesia yang beragam dan realistis.';
+            : queueEvent.event_type === 'user_comment' && context?.reply_to_persona_id
+              ? `Pengguna membalas komentar milik persona_id "${context.reply_to_persona_id}". Prioritaskan "${context.reply_to_persona_id}" untuk membalas balik secara natural dalam 1-2 kalimat.`
+              : 'Berikan 2-4 reaksi manusia Indonesia yang beragam dan realistis.';
 
     const systemPrompt = [
       'Kamu adalah sekumpulan manusia biasa Indonesia di media sosial (TikToxin, Chatarsis, Miragram).',
@@ -749,7 +793,7 @@ export async function runOptionalBridge(db, queueEvent, context, notifyFn) {
         insertedCount++;
         notifyRepostId = rpId;
       } else if ((r.kind === 'comment' || r.kind === 'reply') && r.body && queueEvent.target_id) {
-        const parentId = queueEvent.event_type === 'user_comment' ? (context?.comment_id || null) : null;
+        const parentId = queueEvent.event_type === 'user_comment' ? (context?.parent_id || context?.comment_id || null) : null;
         db.prepare(`
           INSERT INTO comments (
             id, post_id, parent_id, author_type, persona_id, body, sentiment, psych_tag,

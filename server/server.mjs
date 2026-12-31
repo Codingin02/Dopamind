@@ -7,7 +7,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getDb, getSetting, setSetting, seedSampleWorld, seedAutonomousDebates, seedMultiDomainWorld, upgradeSeedStoriesAndMusic, seedAuthenticSocialPosts, seedPerAppThreadsAndReposts, upgradeMetricsDiversityAndTrimDms, seedStreaksAnd2026Parity, seedExpandedCommunity, seedRealSocialEmbeds, syncDownloadedLibraryToDb, DATA_DIR, UPLOADS_DIR, PROJECT_ROOT, uid } from './db.mjs';
 import { analyzePsychology, computeStaggeredDelaySeconds, computeUserEvaluation, domainLabel, patternLabel } from './psych.mjs';
-import { detectLocalOmniRoute, isBridgeEnabled, launchLocalOmniRoute, OMNIROUTE_DEFAULT_BASE, OMNIROUTE_DEFAULT_MODEL, runOptionalBridge, testBridgeConnection, transcribeViaBridge } from './llm_bridge.mjs';
+import { detectLocalOmniRoute, hasLocalOmniRouteAuth, isBridgeEnabled, launchLocalOmniRoute, OMNIROUTE_DEFAULT_BASE, OMNIROUTE_DEFAULT_MODEL, runOptionalBridge, testBridgeConnection, transcribeViaBridge } from './llm_bridge.mjs';
+import { isValidTikTokId, streamTikTokVideo } from './tiktok_stream.mjs';
 import { runInteractiveFallbackTick, answerTakoQuestion } from './interactive_ai.mjs';
 import { DEFAULT_PERSONAS, DEFAULT_USER_PROFILE } from './personas.mjs';
 
@@ -758,7 +759,7 @@ function getOverviewState(db) {
         model: OMNIROUTE_DEFAULT_MODEL,
         api_key: '',
       });
-      const envAuth = cfg.provider === 'omniroute' && Boolean((process.env.OMNIROUTE_API_KEY || process.env.ROUTER_API_KEY || '').trim());
+      const envAuth = cfg.provider === 'omniroute' && hasLocalOmniRouteAuth();
       return {
         ...cfg,
         api_key: cfg.api_key ? '••••••••' : '',
@@ -1347,7 +1348,12 @@ app.post('/api/posts/:id/comments', (req, res) => {
   if (!post) return res.status(404).json({ error: 'Post tidak ditemukan' });
   const text = String(req.body?.body || '').trim();
   const parentId = req.body?.parent_id || null;
+  const replyToCommentId = req.body?.reply_to_comment_id || parentId || null;
   if (!text) return res.status(400).json({ error: 'Komentar kosong' });
+
+  const repliedComment = replyToCommentId
+    ? db.prepare('SELECT id, persona_id, body FROM comments WHERE id = ? AND post_id = ?').get(replyToCommentId, post.id)
+    : null;
 
   const now = Date.now();
   const commentId = uid('c');
@@ -1359,17 +1365,24 @@ app.post('/api/posts/:id/comments', (req, res) => {
   `).run(commentId, post.id, parentId, text, now, now, now);
 
   const analysis = analyzePsychology(text, { app: post.app, domain: post.domain });
+  const baseRec = analysis.recommended_cast.personas || [];
+  const recommendedPersonas = repliedComment?.persona_id
+    ? [repliedComment.persona_id, ...baseRec.filter((id) => id !== repliedComment.persona_id)]
+    : baseRec;
   const cQId = uid('mcpq');
   const cPayload = {
     post_id: post.id,
     comment_id: commentId,
     parent_id: parentId,
+    reply_to_comment_id: repliedComment?.id || null,
+    reply_to_persona_id: repliedComment?.persona_id || null,
+    reply_to_body: repliedComment?.body || null,
     user_comment: text,
     post_caption: post.caption,
     domain: analysis.domain,
     patterns: analysis.patterns,
     ego_heat: analysis.ego_heat,
-    recommended_personas: analysis.recommended_cast.personas,
+    recommended_personas: recommendedPersonas,
   };
   db.prepare(`
     INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at)
@@ -1395,6 +1408,28 @@ app.post('/api/comments/:id/like', (req, res) => {
   const updated = enrichPost(db, db.prepare('SELECT * FROM posts WHERE id = ?').get(c.post_id), getPersonaMap(db));
   broadcast({ type: 'post_updated', post: updated });
   res.json({ post: updated });
+});
+
+// Direct inline TikTok video stream proxy (supports Range requests on Laptop & Android LAN)
+app.get('/api/tiktok/stream/:videoId', async (req, res) => {
+  const videoId = String(req.params.videoId || '').trim();
+  if (!isValidTikTokId(videoId)) {
+    return res.status(400).json({ error: 'ID video TikTok tidak valid.' });
+  }
+  let rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+  if (!rawUrl) {
+    try {
+      const db = getDb();
+      const row = db
+        .prepare(`SELECT media_urls_json FROM posts WHERE media_urls_json LIKE ? LIMIT 1`)
+        .get(`%${videoId}%`);
+      if (row?.media_urls_json) {
+        const arr = JSON.parse(row.media_urls_json);
+        rawUrl = Array.isArray(arr) ? String(arr.find((u) => String(u).includes(videoId)) || '') : '';
+      }
+    } catch {}
+  }
+  await streamTikTokVideo(req, res, { videoId, rawUrl });
 });
 
 // Stories (Miragram & Chatarsis Status)

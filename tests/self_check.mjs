@@ -319,6 +319,19 @@ assert.equal(offTest.error_code, 'ECONNREFUSED', `Expected ECONNREFUSED, got ${J
 assert.ok(offTest.error && offTest.error.includes('29999'), 'Expected descriptive port error message');
 assert.ok(!/env_key|sk-|api_key/i.test(JSON.stringify(detectLocalOmniRoute())), 'detectLocalOmniRoute must not expose secrets');
 
+// Verify TikTok direct stream proxy helpers & safety checks
+const { isValidTikTokId, buildCanonicalTikTokUrl, isSafePublicHttpsUrl } = await import('../server/tiktok_stream.mjs');
+assert.equal(isValidTikTokId('7600204827045530901'), true);
+assert.equal(isValidTikTokId('abc123'), false);
+assert.equal(buildCanonicalTikTokUrl('7600204827045530901', 'https://www.tiktok.com/@iot_kita/video/7600204827045530901'), 'https://www.tiktok.com/@iot_kita/video/7600204827045530901');
+assert.equal(isSafePublicHttpsUrl('https://v16m.tiktokcdn.com/video.mp4'), true);
+assert.equal(isSafePublicHttpsUrl('http://127.0.0.1:20128/v1'), false);
+assert.equal(isSafePublicHttpsUrl('https://192.168.1.2/video.mp4'), false);
+const embedPlayerSrc = fs.readFileSync(path.resolve('src/components/EmbedPlayer.tsx'), 'utf8');
+assert.ok(embedPlayerSrc.includes('/api/tiktok/stream/'), 'EmbedPlayer must stream TikTok videos inline via local proxy');
+const miragramSrc = fs.readFileSync(path.resolve('src/apps/miragram/MiragramApp.tsx'), 'utf8');
+assert.ok(miragramSrc.includes('startReplyToComment') && miragramSrc.includes('parent_id:'), 'MiragramApp must support threaded comment replies (Balas)');
+
 // Verify all 4 transparent brand logo PNGs exist in public/logos/
 for (const brand of ['dopamind', 'tiktoxin', 'chatarsis', 'miragram']) {
   const lp = path.resolve('public', 'logos', `${brand}.png`);
