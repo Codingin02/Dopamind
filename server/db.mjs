@@ -3,8 +3,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { DEFAULT_PERSONAS, DEFAULT_USER_PROFILE } from './personas.mjs';
-import { seedRealSocialEmbeds } from './real_embeds.mjs';
-export { seedRealSocialEmbeds };
+import { seedRealSocialEmbeds, migrateStoriesToDirectMedia } from './real_embeds.mjs';
+export { seedRealSocialEmbeds, migrateStoriesToDirectMedia };
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const PROJECT_ROOT = path.resolve(__dirname, '..');
@@ -568,6 +568,10 @@ function seedIfEmpty(db) {
   if (getSetting(db, 'seed_version', 1) < 15) {
     db.prepare(`UPDATE posts SET aspect_ratio = 'auto' WHERE id LIKE 'seed_real_ig_%' AND aspect_ratio = '9:16'`).run();
     setSetting(db, 'seed_version', 15);
+  }
+  if (getSetting(db, 'seed_version', 1) < 16) {
+    migrateStoriesToDirectMedia(db);
+    setSetting(db, 'seed_version', 16);
   }
   // Always sync any locally downloaded videos in data/library/manifest.json into SQLite (idempotent INSERT OR IGNORE)
   syncDownloadedLibraryToDb(db, now, min, hr);

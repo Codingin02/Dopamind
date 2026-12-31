@@ -863,6 +863,32 @@ const REAL_INSTAGRAM_ITEMS = [
   },
 ];
 
+export const DIRECT_STORY_UPGRADES = [
+  ['seed_st_real_tt_ee', 'elektro_senior', 'video', '/seed/tiktoxin-quiet.mp4', 'Jangan ketuker pin 3.3V sama 5V pas buru-buru demo lab!', 'Lampu Kota 23:00 — Midnight Synth', '/seed/audio/city-synth.mp3', 142, 24, 5, 0, 12],
+  ['seed_st_real_tt_stoic', 'stoic', 'video', '/seed/story-city-night.mp4', 'Tenang itu keterampilan yang dilatih pas lagi ramai.', 'Lo-fi Malam — Dopamind Sessions', '/seed/audio/lofi-malam.mp3', 189, 31, 8, 1, 9],
+  ['seed_st_real_ig_swim', 'swim_coach', 'video', '/seed/story-rain-mood.mp4', 'Posisi kaki huruf W di gaya dada biar dorongan ringan.', 'Tempo 124 (Drive) — Run Club Loop', '/seed/audio/gym-drive.mp3', 118, 19, 3, 0, 7],
+  ['seed_st_real_ig_finance', 'advisor', 'video', '/seed/tiktoxin-market.mp4', 'Checklist 4 filter sebelum masuk posisi saham.', 'Catatan Tenang — Study Tape', '/seed/audio/focus-beat.mp3', 164, 27, 6, 1, 4],
+];
+
+export function migrateStoriesToDirectMedia(db) {
+  const upd = db.prepare(`
+    UPDATE stories
+    SET media_type = ?, media_url = ?, music_title = ?, music_url = ?
+    WHERE id = ?
+  `);
+  for (const [sid, _pid, mtype, url, _cap, mt, murl] of DIRECT_STORY_UPGRADES) {
+    upd.run(mtype, url, mt, murl, sid);
+  }
+  db.prepare(`
+    UPDATE stories
+    SET media_type = 'video',
+        media_url = '/seed/story-city-night.mp4',
+        music_title = 'Lo-fi Malam — Dopamind Sessions',
+        music_url = '/seed/audio/lofi-malam.mp3'
+    WHERE id LIKE 'seed_st_%' AND media_url LIKE 'http%'
+  `).run();
+}
+
 export function seedRealSocialEmbeds(db, now = Date.now(), min = 60_000, hr = 3_600_000) {
   const personaIds = new Set(db.prepare('SELECT id FROM personas').all().map((p) => p.id));
   // Ensure seeded Instagram embeds use 'auto' natural uncropped aspect ratio on existing DBs
@@ -988,23 +1014,17 @@ export function seedRealSocialEmbeds(db, now = Date.now(), min = 60_000, hr = 3_
     }
   });
 
-  // 4 Real Embed Stories so Stories strip also plays genuine TikTok/Instagram content!
+  // 4 Direct local video+audio stories (Stories never use external TikTok/IG link embeds; links stay in feed posts only)
   const insStory = db.prepare(`
     INSERT OR IGNORE INTO stories (
       id, author_type, author_persona_id, media_type, media_url, text, caption, music_title, music_url,
       bg_gradient, views_count, seen_by_user, likes_count, user_liked, reposts_count, user_reposted,
       close_friends, expires_at, created_at
-    ) VALUES (?, 'persona', ?, 'video', ?, ?, ?, ?, NULL, 'from-zinc-950 via-neutral-950 to-black', ?, 0, ?, 0, ?, 0, ?, ?, ?)
+    ) VALUES (?, 'persona', ?, ?, ?, ?, ?, ?, ?, 'from-zinc-950 via-neutral-950 to-black', ?, 0, ?, 0, ?, 0, ?, ?, ?)
   `);
-  const realStories = [
-    ['seed_st_real_tt_ee', 'elektro_senior', 'https://www.tiktok.com/@circzy/video/7703832609276775700', 'Jangan ketuker pin 3.3V sama 5V pas buru-buru demo lab!', 'Suara asli — @circzy', 142, 24, 5, 0, 12],
-    ['seed_st_real_tt_stoic', 'stoic', 'https://www.tiktok.com/@detikberisi/video/7597394979597602055', 'Tenang itu keterampilan yang dilatih pas lagi ramai.', 'Suara asli — @detikberisi', 189, 31, 8, 1, 9],
-    ['seed_st_real_ig_swim', 'swim_coach', 'https://www.instagram.com/p/DazyTKVRPsz/', 'Posisi kaki huruf W di gaya dada biar dorongan ringan.', 'Audio asli — @zonarenang.id', 118, 19, 3, 0, 7],
-    ['seed_st_real_ig_finance', 'advisor', 'https://www.instagram.com/p/DZKuD0qvuf1/', 'Checklist 4 filter sebelum masuk posisi saham.', 'Audio asli — @erlyneeee_', 164, 27, 6, 1, 4],
-  ];
-  for (const [sid, pid, url, cap, mt, views, likes, rps, cf, offsetMin] of realStories) {
+  for (const [sid, pid, mtype, url, cap, mt, murl, views, likes, rps, cf, offsetMin] of DIRECT_STORY_UPGRADES) {
     if (!personaIds.has(pid)) continue;
-    insStory.run(sid, pid, url, cap, cap, mt, views, likes, rps, cf, now + 24 * hr, now - offsetMin * min);
+    insStory.run(sid, pid, mtype, url, cap, cap, mt, murl, views, likes, rps, cf, now + 24 * hr, now - offsetMin * min);
   }
 
   // 2 Quote Reposts on real embeds

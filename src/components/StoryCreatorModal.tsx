@@ -1,10 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, Upload, Music, Loader2, Film, Image as ImageIcon, Type, Link2 } from 'lucide-react';
+import { X, Upload, Music, Loader2, Film, Image as ImageIcon, Type } from 'lucide-react';
 import { api, uploadMediaFile } from '../lib/api';
 import { MUSIC_LIBRARY, fetchAllMusicTracks, type MusicTrack } from '../lib/music';
-import { parseSocialEmbed } from '../lib/embed';
-import { isAndroidClient, openAndroidServerSettings, readClipboardSafe } from '../lib/platform';
-import { EmbedPlayer } from './EmbedPlayer';
 
 interface StoryCreatorModalProps {
   open: boolean;
@@ -22,8 +19,8 @@ const STORY_BGS = [
 ];
 
 /**
- * Shared Photo / Video / Text Story & Status creator with bottom caption
- * and royalty-free local music soundtrack picker (or custom local audio upload).
+ * Shared Photo / Video / Text Story & Status creator with device upload (Desktop & Android),
+ * bottom caption, and royalty-free local music soundtrack picker (or custom local audio upload).
  */
 export const StoryCreatorModal: React.FC<StoryCreatorModalProps> = ({
   open,
@@ -32,10 +29,7 @@ export const StoryCreatorModal: React.FC<StoryCreatorModalProps> = ({
   onClose,
   onCreated,
 }) => {
-  const androidMode = isAndroidClient();
-  const [mode, setMode] = useState<'link' | 'media' | 'text'>('link');
-  const [linkInput, setLinkInput] = useState('');
-  const [resolving, setResolving] = useState(false);
+  const [mode, setMode] = useState<'media' | 'text'>('media');
   const [mediaUrl, setMediaUrl] = useState<string | null>(null);
   const [mediaType, setMediaType] = useState<'image' | 'video' | 'text'>('image');
   const [caption, setCaption] = useState('');
@@ -48,14 +42,17 @@ export const StoryCreatorModal: React.FC<StoryCreatorModalProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
+  const audioFileRef = useRef<HTMLInputElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      audioRef.current?.pause();
+      return;
+    }
     setError('');
-    if (androidMode && mode === 'media') setMode('link');
     fetchAllMusicTracks().then(setTracks).catch(() => {});
-  }, [open, androidMode]);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -87,40 +84,10 @@ export const StoryCreatorModal: React.FC<StoryCreatorModalProps> = ({
     }
   }
 
-  async function resolveLink(raw?: string) {
-    const target = (raw ?? linkInput).trim();
-    if (!target) return;
-    setResolving(true);
-    setError('');
-    try {
-      const res = await api<any>('/api/embed/resolve', {
-        method: 'POST',
-        body: JSON.stringify({ url: target }),
-      });
-      setMediaUrl(res.canonical_url);
-      setMediaType('video');
-      if (!caption.trim() && res.title) setCaption(res.title);
-    } catch (err: any) {
-      const local = parseSocialEmbed(target);
-      if (local) {
-        setMediaUrl(local.originalUrl);
-        setMediaType('video');
-      } else {
-        setError(err?.message || 'Link TikTok/Instagram tidak valid.');
-      }
-    } finally {
-      setResolving(false);
-    }
-  }
-
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (mode === 'link' && !mediaUrl) {
-      setError('Tempel & muat link TikTok/IG dulu.');
-      return;
-    }
-    if (mode === 'media' && !mediaUrl && !caption.trim()) {
-      setError('Pilih foto/video atau tulis caption status.');
+    if (mode === 'media' && !mediaUrl) {
+      setError('Pilih foto atau video dari perangkat terlebih dahulu.');
       return;
     }
     if (mode === 'text' && !caption.trim()) {
@@ -133,7 +100,7 @@ export const StoryCreatorModal: React.FC<StoryCreatorModalProps> = ({
       await api('/api/stories', {
         method: 'POST',
         body: JSON.stringify({
-          media_type: mode === 'text' ? 'text' : mode === 'link' ? 'video' : mediaUrl ? mediaType : 'text',
+          media_type: mode === 'text' ? 'text' : mediaType,
           media_url: mode === 'text' ? null : mediaUrl,
           text: caption.trim(),
           caption: caption.trim(),
@@ -143,8 +110,8 @@ export const StoryCreatorModal: React.FC<StoryCreatorModalProps> = ({
           close_friends: closeFriends,
         }),
       });
+      audioRef.current?.pause();
       setMediaUrl(null);
-      setLinkInput('');
       setCaption('');
       setMusicTitle('');
       setMusicUrl(null);
@@ -178,28 +145,17 @@ export const StoryCreatorModal: React.FC<StoryCreatorModalProps> = ({
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => { setMode('link'); setMediaUrl(null); }}
+              onClick={() => setMode('media')}
               className={`anim-btn-press flex flex-1 items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-semibold ${
-                mode === 'link' ? 'border-[#25f4ee] bg-[#25f4ee]/15 text-[#25f4ee]' : isDark ? 'border-white/10 text-zinc-400' : 'border-zinc-300 text-zinc-600'
+                mode === 'media' ? 'border-[#21c063] bg-[#21c063]/15 text-[#21c063]' : isDark ? 'border-white/10 text-zinc-400' : 'border-zinc-300 text-zinc-600'
               }`}
             >
-              <Link2 className="h-3.5 w-3.5" /> Link TikTok/IG
+              <Film className="h-3.5 w-3.5" /> <ImageIcon className="h-3.5 w-3.5" /> Foto / Video
             </button>
-            {!androidMode && (
-              <button
-                type="button"
-                onClick={() => setMode('media')}
-                className={`anim-btn-press flex flex-1 items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-semibold ${
-                  mode === 'media' ? 'border-[#21c063] bg-[#21c063]/15 text-[#21c063]' : isDark ? 'border-white/10 text-zinc-400' : 'border-zinc-300 text-zinc-600'
-                }`}
-              >
-                <Film className="h-3.5 w-3.5" /> <ImageIcon className="h-3.5 w-3.5" /> Lokal
-              </button>
-            )}
             <button
               type="button"
               onClick={() => setMode('text')}
-              className={`anim-btn-press flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold ${
+              className={`anim-btn-press flex flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold ${
                 mode === 'text' ? 'border-[#21c063] bg-[#21c063]/15 text-[#21c063]' : isDark ? 'border-white/10 text-zinc-400' : 'border-zinc-300 text-zinc-600'
               }`}
             >
@@ -210,63 +166,31 @@ export const StoryCreatorModal: React.FC<StoryCreatorModalProps> = ({
           <input
             ref={fileRef}
             type="file"
-            accept="image/*,video/*,audio/*"
+            accept="image/*,video/*"
             className="hidden"
-            onChange={(e) => handleFile(e.target.files?.[0])}
+            onChange={(e) => {
+              handleFile(e.target.files?.[0]);
+              e.target.value = '';
+            }}
+          />
+          <input
+            ref={audioFileRef}
+            type="file"
+            accept="audio/*"
+            className="hidden"
+            onChange={(e) => {
+              handleFile(e.target.files?.[0]);
+              e.target.value = '';
+            }}
           />
 
-          {mode === 'link' ? (
-            <div className="space-y-2.5">
-              <div className="flex gap-2">
-                <input
-                  value={linkInput}
-                  onChange={(e) => setLinkInput(e.target.value)}
-                  placeholder="Tempel link TikTok / IG Reel..."
-                  className={`flex-1 rounded-xl border px-3 py-2 text-xs outline-none focus:border-[#25f4ee] ${
-                    isDark ? 'border-white/12 bg-black/40 text-white' : 'border-zinc-300 bg-zinc-50 text-zinc-900'
-                  }`}
-                />
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const clip = await readClipboardSafe();
-                    if (clip?.trim()) { setLinkInput(clip.trim()); resolveLink(clip.trim()); }
-                  }}
-                  className="rounded-xl border border-white/15 px-2.5 py-2 text-[11px] font-semibold text-zinc-300 hover:bg-white/10"
-                >
-                  Tempel
-                </button>
-                <button
-                  type="button"
-                  onClick={() => resolveLink()}
-                  disabled={resolving || !linkInput.trim()}
-                  className="rounded-xl bg-[#25f4ee] px-3.5 py-2 text-xs font-bold text-black disabled:opacity-40"
-                >
-                  {resolving ? '...' : 'Muat'}
-                </button>
-              </div>
-              {androidMode && (
-                <div className="flex items-center justify-between rounded-xl border border-cyan-500/25 bg-cyan-500/10 px-3 py-1.5 text-[11px] text-cyan-200">
-                  <span>Opsi B aktif · Terhubung ke Server Laptop</span>
-                  <button type="button" onClick={() => openAndroidServerSettings()} className="font-bold underline">Ganti Server</button>
-                </div>
-              )}
-              {(() => {
-                const em = parseSocialEmbed(mediaUrl);
-                return em ? (
-                  <div className="h-[260px] overflow-hidden rounded-2xl border border-white/12 bg-black">
-                    <EmbedPlayer embed={em} />
-                  </div>
-                ) : null;
-              })()}
-            </div>
-          ) : mode === 'media' ? (
+          {mode === 'media' ? (
             mediaUrl ? (
               <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-black">
                 {mediaType === 'video' ? (
-                  <video src={mediaUrl} controls muted className="max-h-[260px] w-full object-contain" />
+                  <video src={mediaUrl} controls playsInline muted className="max-h-[260px] w-full bg-black object-contain" />
                 ) : (
-                  <img src={mediaUrl} alt="" className="max-h-[260px] w-full object-contain" />
+                  <img src={mediaUrl} alt="" className="max-h-[260px] w-full bg-black object-contain" />
                 )}
                 <button
                   type="button"
@@ -285,8 +209,8 @@ export const StoryCreatorModal: React.FC<StoryCreatorModalProps> = ({
                 }`}
               >
                 {uploading ? <Loader2 className="mb-2 h-7 w-7 animate-spin text-[#21c063]" /> : <Upload className="mb-2 h-7 w-7 text-zinc-400" />}
-                <p className="text-xs font-bold">Pilih Foto atau Video (9:16, 1:1, atau landscape)</p>
-                <p className="mt-1 text-[11px] text-zinc-500">JPG, PNG, WebP, MP4, WebM — lokal di perangkat</p>
+                <p className="text-xs font-bold">Pilih Foto atau Video dari Perangkat</p>
+                <p className="mt-1 text-[11px] text-zinc-500">MP4, WebM, JPG, PNG, WebP — langsung diputar di Story/Status</p>
               </button>
             )
           ) : (
@@ -331,20 +255,22 @@ export const StoryCreatorModal: React.FC<StoryCreatorModalProps> = ({
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-400">
                 <Music className="h-3.5 w-3.5 text-[#25f4ee]" /> Pilih Lagu / Suasana
               </span>
-              {!androidMode && (
-                <button
-                  type="button"
-                  onClick={() => fileRef.current?.click()}
-                  className="text-[11px] font-semibold text-[#25f4ee] hover:underline"
-                >
-                  + MP3 sendiri
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => audioFileRef.current?.click()}
+                className="text-[11px] font-semibold text-[#25f4ee] hover:underline"
+              >
+                + MP3 sendiri
+              </button>
             </div>
             <div className="flex flex-wrap gap-1.5">
               <button
                 type="button"
-                onClick={() => { setMusicTitle(''); setMusicUrl(null); }}
+                onClick={() => {
+                  audioRef.current?.pause();
+                  setMusicTitle('');
+                  setMusicUrl(null);
+                }}
                 className={`rounded-full border px-3 py-1 text-[11px] font-semibold ${
                   !musicUrl ? 'border-[#21c063] bg-[#21c063]/15 text-[#21c063]' : 'border-white/12 text-zinc-400'
                 }`}

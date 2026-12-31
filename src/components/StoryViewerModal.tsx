@@ -1,12 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  X, Send, Music, Volume2, VolumeX, ChevronLeft, ChevronRight, ChevronUp, Eye, Check, Heart, Repeat2, Trash2,
+  X, Send, Music, Volume2, VolumeX, ChevronLeft, ChevronRight, ChevronUp, Eye, Check, Heart, Repeat2, Trash2, Play,
 } from 'lucide-react';
 import type { Story, UserProfile } from '../lib/types';
 import { Avatar } from './Avatar';
 import { timeAgo } from '../lib/api';
-import { parseSocialEmbed } from '../lib/embed';
-import { EmbedPlayer } from './EmbedPlayer';
 
 interface StoryViewerModalProps {
   stories: Story[];
@@ -21,8 +19,9 @@ interface StoryViewerModalProps {
 }
 
 /**
- * Full-bleed 9:16 Story/Status viewer shared across Chatarsis, Miragram, and TikToxin.
- * - Photo & video full-bleed with bottom caption strip (never centered over media!)
+ * Direct native 9:16 Story/Status viewer shared across Chatarsis, Miragram, and TikToxin.
+ * - Plays local / uploaded photo & video directly with object-contain framing (zero cropping, zero link embeds)
+ * - Tap canvas to pause/resume video & soundtrack in sync
  * - Real looping soundtrack player with mute toggle & animated equalizer bars
  * - Swipe-up (drag / touch / wheel up) & visible bottom bar to comment/reply directly
  * - Auto-marks seen on open so unread ring disappears
@@ -41,12 +40,16 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
   const startIdx = Math.max(0, stories.findIndex((s) => s.id === initialStoryId));
   const [idx, setIdx] = useState(startIdx);
   const [muted, setMuted] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [mediaFailed, setMediaFailed] = useState(false);
   const [replyOpen, setReplyOpen] = useState(false);
   const [replyText, setReplyText] = useState('');
   const [sending, setSending] = useState(false);
   const [dragY, setDragY] = useState(0);
   const dragStartRef = useRef<number | null>(null);
+  const dragMovedRef = useRef(false);
   const audioRef = useRef<HTMLAudioElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const seenSentRef = useRef<Set<string>>(new Set());
 
@@ -60,6 +63,8 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
     }
     setReplyText('');
     setReplyOpen(false);
+    setPaused(false);
+    setMediaFailed(false);
   }, [story?.id]);
 
   // Play attached soundtrack cleanly when story changes
@@ -73,12 +78,26 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
     a.src = story.music_url;
     a.volume = 0.45;
     a.muted = muted;
-    a.play().catch(() => {});
+    if (!paused) {
+      a.play().catch(() => {});
+    }
   }, [story?.id, story?.music_url]);
 
   useEffect(() => {
     if (audioRef.current) audioRef.current.muted = muted;
   }, [muted]);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    const a = audioRef.current;
+    if (paused) {
+      v?.pause();
+      a?.pause();
+    } else {
+      v?.play().catch(() => {});
+      if (story?.music_url) a?.play().catch(() => {});
+    }
+  }, [paused, story?.music_url]);
 
   useEffect(() => {
     if (replyOpen) {
@@ -96,6 +115,10 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
       if (e.key === 'ArrowRight') setIdx((i) => Math.min(stories.length - 1, i + 1));
       if (e.key === 'ArrowLeft') setIdx((i) => Math.max(0, i - 1));
       if (e.key === 'ArrowUp') setReplyOpen(true);
+      if (e.key === ' ') {
+        e.preventDefault();
+        setPaused((p) => !p);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -103,11 +126,11 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
 
   if (!story) return null;
 
-  const isVideo = story.media_type === 'video' && Boolean(story.media_url);
-  const isImage = story.media_type === 'image' && Boolean(story.media_url);
+  const isVideo = story.media_type === 'video' && Boolean(story.media_url) && !mediaFailed;
+  const isImage = story.media_type === 'image' && Boolean(story.media_url) && !mediaFailed;
   const hasMedia = isVideo || isImage;
   const captionText = (story.caption || (hasMedia ? story.text : '') || '').trim();
-  const centerCardText = !hasMedia ? story.text : '';
+  const centerCardText = !hasMedia ? (story.caption || story.text || '') : '';
   const authorName = story.author_type === 'user' ? userProfile.display_name : story.persona?.display_name || 'Pengguna';
   const authorHandle = story.author_type === 'user' ? userProfile.handle : story.persona?.handle || '';
 
@@ -127,17 +150,26 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
   function handlePointerDown(e: React.PointerEvent) {
     if ((e.target as HTMLElement)?.closest('button,input,form,audio')) return;
     dragStartRef.current = e.clientY;
+    dragMovedRef.current = false;
   }
   function handlePointerMove(e: React.PointerEvent) {
     if (dragStartRef.current === null) return;
     const dy = e.clientY - dragStartRef.current;
+    if (Math.abs(dy) > 8) dragMovedRef.current = true;
     if (dy < 0) setDragY(Math.max(-90, dy));
   }
-  function handlePointerUp() {
+  function handlePointerUp(e: React.PointerEvent) {
     if (dragStartRef.current !== null && dragY <= -42) {
       setReplyOpen(true);
+    } else if (
+      dragStartRef.current !== null &&
+      !dragMovedRef.current &&
+      !(e.target as HTMLElement)?.closest('button,input,form,audio')
+    ) {
+      setPaused((p) => !p);
     }
     dragStartRef.current = null;
+    dragMovedRef.current = false;
     setDragY(0);
   }
 
@@ -175,34 +207,43 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
         style={{ transform: dragY ? `translateY(${dragY * 0.25}px)` : undefined }}
         className="anim-scale-in relative flex aspect-[9/16] h-[88vh] max-h-[820px] w-[min(460px,92vw)] flex-col justify-between overflow-hidden rounded-2xl border border-white/15 bg-black shadow-2xl select-none transition-transform duration-150"
       >
-        {/* Full-bleed Photo / Video / Official Social Embed Layer */}
+        {/* Direct Native Photo / Video / Text Card Layer */}
         <div className="absolute inset-0 overflow-hidden bg-black">
-          {(() => {
-            const embed = parseSocialEmbed(story.media_url);
-            if (embed) return <EmbedPlayer embed={embed} mode="story" />;
-            return isVideo ? (
-              <video
-                key={story.media_url}
-                src={story.media_url!}
-                autoPlay
-                loop
-                muted={muted}
-                playsInline
-                className="h-full w-full object-cover"
-              />
-            ) : isImage ? (
-              <img
-                key={story.media_url}
-                src={story.media_url!}
-                alt={captionText || authorName}
-                className="h-full w-full object-cover"
-              />
-            ) : (
-              <div className={`flex h-full w-full items-center justify-center bg-gradient-to-br p-8 text-center ${story.bg_gradient}`}>
-                <p className="whitespace-pre-line text-xl font-bold leading-snug text-white">{centerCardText}</p>
+          {isVideo ? (
+            <video
+              ref={videoRef}
+              key={story.media_url}
+              src={story.media_url!}
+              autoPlay
+              loop
+              muted={muted}
+              playsInline
+              onError={() => setMediaFailed(true)}
+              className="h-full w-full bg-black object-contain"
+            />
+          ) : isImage ? (
+            <img
+              key={story.media_url}
+              src={story.media_url!}
+              alt={captionText || authorName}
+              onError={() => setMediaFailed(true)}
+              className="h-full w-full bg-black object-contain"
+            />
+          ) : (
+            <div className={`flex h-full w-full items-center justify-center bg-gradient-to-br p-8 text-center ${story.bg_gradient}`}>
+              <p className="whitespace-pre-line text-xl font-bold leading-snug text-white">{centerCardText}</p>
+            </div>
+          )}
+
+          {/* Centered Pause/Play feedback indicator */}
+          {paused && hasMedia && (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm">
+                <Play className="ml-1 h-8 w-8 fill-white" />
               </div>
-            );
-          })()}
+            </div>
+          )}
+
           {/* Top & Bottom subtle readability gradients leaving center 100% clear */}
           <div className="pointer-events-none absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-black/75 via-black/30 to-transparent" />
           <div className="pointer-events-none absolute inset-x-0 bottom-0 h-48 bg-gradient-to-t from-black/88 via-black/45 to-transparent" />
@@ -247,7 +288,7 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
                   <p className="inline-flex max-w-[200px] items-center gap-1.5 truncate text-[11px] font-medium text-white/90">
                     <Music className="h-3 w-3 shrink-0 text-[#25f4ee]" />
                     <span className="truncate">{story.music_title}</span>
-                    {!muted && story.music_url && (
+                    {!muted && !paused && story.music_url && (
                       <span className="inline-flex items-end gap-[2px] h-2.5">
                         <span className="w-[2px] h-2 bg-[#25f4ee] animate-pulse" />
                         <span className="w-[2px] h-2.5 bg-[#25f4ee] animate-pulse" style={{ animationDelay: '0.15s' }} />

@@ -101,7 +101,17 @@ const realTtCount = db.prepare(`SELECT COUNT(*) as c FROM posts WHERE app = 'tik
 const realIgCount = db.prepare(`SELECT COUNT(*) as c FROM posts WHERE app = 'miragram' AND media_urls_json LIKE '%instagram.com%'`).get().c;
 assert.ok(realTtCount >= 27, `Expected >=27 real TikTok embeds, got ${realTtCount}`);
 assert.ok(realIgCount >= 16, `Expected >=16 real IG embeds, got ${realIgCount}`);
-assert.ok(db.prepare(`SELECT 1 FROM stories WHERE id = 'seed_st_real_tt_ee'`).get(), 'Missing real TikTok embed story');
+for (const sid of ['seed_st_real_tt_ee', 'seed_st_real_tt_stoic', 'seed_st_real_ig_swim', 'seed_st_real_ig_finance']) {
+  const st = db.prepare(`SELECT media_url FROM stories WHERE id = ?`).get(sid);
+  assert.ok(st && String(st.media_url).startsWith('/seed/'), `Expected direct local /seed/ media for story ${sid}, got ${st?.media_url}`);
+}
+const externalStories = db.prepare(`SELECT COUNT(*) as c FROM stories WHERE media_url LIKE 'http%'`).get().c;
+assert.equal(externalStories, 0, `Expected 0 external link stories, got ${externalStories}`);
+const storyCreatorSrc = fs.readFileSync(path.resolve('src/components/StoryCreatorModal.tsx'), 'utf8');
+assert.ok(!storyCreatorSrc.includes('Link TikTok/IG'), 'StoryCreatorModal must not include Link TikTok/IG tab');
+assert.ok(storyCreatorSrc.includes("useState<'media' | 'text'>('media')"), 'StoryCreatorModal must default to device media mode');
+const storyViewerSrc = fs.readFileSync(path.resolve('src/components/StoryViewerModal.tsx'), 'utf8');
+assert.ok(!storyViewerSrc.includes('EmbedPlayer'), 'StoryViewerModal must not render EmbedPlayer iframes');
 assert.ok(db.prepare(`SELECT 1 FROM reposts WHERE id = 'rp_seed_real_ee_esp32'`).get(), 'Missing real embed quote repost');
 assert.ok(db.prepare(`SELECT 1 FROM posts WHERE id = 'seed_tt_lazy'`).get(), 'Missing lazy persona debate post');
 assert.ok(db.prepare(`SELECT 1 FROM posts WHERE id = 'seed_ig_lazygenius'`).get(), 'Missing lazy-genius debate post');

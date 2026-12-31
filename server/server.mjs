@@ -1400,15 +1400,17 @@ app.get('/api/stories', (_req, res) => {
 app.post('/api/stories', (req, res) => {
   const db = getDb();
   const text = String(req.body?.caption || req.body?.text || '').trim();
-  const mediaUrl = req.body?.media_url || null;
-  const isEmbed = Boolean(mediaUrl && parseEmbedServer(mediaUrl));
-  const mediaType = isEmbed
-    ? 'video'
-    : ['video', 'image', 'text'].includes(req.body?.media_type)
-      ? req.body.media_type
-      : mediaUrl
-        ? inferMediaType(mediaUrl)
-        : 'text';
+  const mediaUrl = req.body?.media_url ? String(req.body.media_url).trim() : null;
+  if (mediaUrl && (/^https?:\/\//i.test(mediaUrl) || parseEmbedServer(mediaUrl))) {
+    return res.status(400).json({
+      error: 'Story hanya mendukung upload foto/video langsung dari perangkat atau teks (link TikTok/IG khusus untuk konten feed).',
+    });
+  }
+  const mediaType = ['video', 'image', 'text'].includes(req.body?.media_type)
+    ? req.body.media_type
+    : mediaUrl
+      ? inferMediaType(mediaUrl)
+      : 'text';
   const musicTitle = String(req.body?.music_title || '').trim();
   const musicUrl = req.body?.music_url || null;
   const closeFriends = req.body?.close_friends ? 1 : 0;
