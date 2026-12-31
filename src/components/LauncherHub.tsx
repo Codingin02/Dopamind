@@ -16,6 +16,7 @@ interface LauncherHubProps {
   notifications: NotificationItem[];
   onLaunchApp: (app: AppKey, threadId?: string) => void;
   onOpenCommand: (tab?: 'mcp' | 'telemetry' | 'personas' | 'settings') => void;
+  onOpenUpload?: () => void;
   onOpenProfileEdit: () => void;
   onOpenWrapped: () => void;
   onToggleTheme: () => void;
@@ -33,6 +34,7 @@ export const LauncherHub: React.FC<LauncherHubProps> = ({
   notifications,
   onLaunchApp,
   onOpenCommand,
+  onOpenUpload,
   onOpenProfileEdit,
   onOpenWrapped,
   onToggleTheme,
@@ -497,10 +499,18 @@ export const LauncherHub: React.FC<LauncherHubProps> = ({
                 <div className={`rounded-2xl border p-4 ${surfaceCls}`}>
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="inline-flex items-center gap-1.5 font-bold">
-                      <HardDrive className="h-4 w-4 text-[#25f4ee]" /> Penyimpanan Video Lokal (batas 3 GB / aplikasi, total 9 GB)
+                      <HardDrive className="h-4 w-4 text-[#25f4ee]" /> Opsi B: Embed TikTok/IG (utama) · Opsi A: File Lokal Offline (cadangan, 3 GB/app)
                     </span>
                     <span className={`inline-flex items-center gap-2 font-semibold tabular-nums ${mutedText}`}>
-                      <span>{(libStats.total_bytes / 1024 ** 2).toFixed(1)} MB / 9.0 GB · {libStats.apps.audio.files} lagu</span>
+                      <span>{(libStats.total_bytes / 1024 ** 2).toFixed(1)} MB / 9.0 GB</span>
+                      {onOpenUpload && (
+                        <button
+                          onClick={onOpenUpload}
+                          className="rounded-lg bg-[#25f4ee] px-2.5 py-0.5 text-[10px] font-bold text-black hover:brightness-110"
+                        >
+                          + Link TikTok/IG
+                        </button>
+                      )}
                       <button
                         onClick={async () => {
                           await fetch('/api/library/import-local', { method: 'POST' }).catch(() => {});

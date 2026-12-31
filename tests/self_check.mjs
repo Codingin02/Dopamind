@@ -221,6 +221,17 @@ assert.equal(OMNIROUTE_DEFAULT_BASE, 'http://127.0.0.1:20128/v1');
 const offTest = await testBridgeConnection({ provider: 'omniroute', endpoint: 'http://127.0.0.1:1/v1' });
 assert.equal(offTest.ok, false);
 
+// Verify official TikTok / Instagram embed parser (Opsi B)
+const { parseSocialEmbed } = await import('../src/lib/embed.ts');
+const ttEm = parseSocialEmbed('https://www.tiktok.com/@scout2015/video/6718335390845095173');
+assert.equal(ttEm?.provider, 'tiktok');
+assert.equal(ttEm?.id, '6718335390845095173');
+assert.ok(ttEm?.embedUrl.startsWith('https://www.tiktok.com/player/v1/6718335390845095173'));
+const igEm = parseSocialEmbed('https://www.instagram.com/reel/CxYz123_ab/');
+assert.equal(igEm?.provider, 'instagram');
+assert.equal(igEm?.embedUrl, 'https://www.instagram.com/reel/CxYz123_ab/embed');
+assert.equal(parseSocialEmbed('https://evil.example.com/video/123'), null);
+
 await client.close();
 db.close();
 fs.rmSync(tmpDir, { recursive: true, force: true });

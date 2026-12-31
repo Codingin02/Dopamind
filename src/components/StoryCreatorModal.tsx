@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, Upload, Music, Loader2, Film, Image as ImageIcon, Type } from 'lucide-react';
+import { X, Upload, Music, Loader2, Film, Image as ImageIcon, Type, Link2 } from 'lucide-react';
 import { api, uploadMediaFile } from '../lib/api';
 import { MUSIC_LIBRARY, fetchAllMusicTracks, type MusicTrack } from '../lib/music';
+import { parseSocialEmbed } from '../lib/embed';
+import { EmbedPlayer } from './EmbedPlayer';
 
 interface StoryCreatorModalProps {
   open: boolean;
@@ -29,7 +31,9 @@ export const StoryCreatorModal: React.FC<StoryCreatorModalProps> = ({
   onClose,
   onCreated,
 }) => {
-  const [mode, setMode] = useState<'media' | 'text'>('media');
+  const [mode, setMode] = useState<'link' | 'media' | 'text'>('link');
+  const [linkInput, setLinkInput] = useState('');
+  const [resolving, setResolving] = useState(false);
   const [mediaUrl, setMediaUrl] = useState<string | null>(null);
   const [mediaType, setMediaType] = useState<'image' | 'video' | 'text'>('image');
   const [caption, setCaption] = useState('');
@@ -79,8 +83,38 @@ export const StoryCreatorModal: React.FC<StoryCreatorModalProps> = ({
     }
   }
 
+  async function resolveLink(raw?: string) {
+    const target = (raw ?? linkInput).trim();
+    if (!target) return;
+    setResolving(true);
+    setError('');
+    try {
+      const res = await api<any>('/api/embed/resolve', {
+        method: 'POST',
+        body: JSON.stringify({ url: target }),
+      });
+      setMediaUrl(res.canonical_url);
+      setMediaType('video');
+      if (!caption.trim() && res.title) setCaption(res.title);
+    } catch (err: any) {
+      const local = parseSocialEmbed(target);
+      if (local) {
+        setMediaUrl(local.originalUrl);
+        setMediaType('video');
+      } else {
+        setError(err?.message || 'Link TikTok/Instagram tidak valid.');
+      }
+    } finally {
+      setResolving(false);
+    }
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (mode === 'link' && !mediaUrl) {
+      setError('Tempel & muat link TikTok/IG dulu.');
+      return;
+    }
     if (mode === 'media' && !mediaUrl && !caption.trim()) {
       setError('Pilih foto/video atau tulis caption status.');
       return;
@@ -95,8 +129,8 @@ export const StoryCreatorModal: React.FC<StoryCreatorModalProps> = ({
       await api('/api/stories', {
         method: 'POST',
         body: JSON.stringify({
-          media_type: mode === 'media' && mediaUrl ? mediaType : 'text',
-          media_url: mode === 'media' ? mediaUrl : null,
+          media_type: mode === 'text' ? 'text' : mode === 'link' ? 'video' : mediaUrl ? mediaType : 'text',
+          media_url: mode === 'text' ? null : mediaUrl,
           text: caption.trim(),
           caption: caption.trim(),
           bg_gradient: bgGradient,
@@ -105,6 +139,7 @@ export const StoryCreatorModal: React.FC<StoryCreatorModalProps> = ({
         }),
       });
       setMediaUrl(null);
+      setLinkInput('');
       setCaption('');
       setMusicTitle('');
       setMusicUrl(null);
@@ -137,21 +172,30 @@ export const StoryCreatorModal: React.FC<StoryCreatorModalProps> = ({
           <div className="flex gap-2">
             <button
               type="button"
+              onClick={() => { setMode('link'); setMediaUrl(null); }}
+              className={`anim-btn-press flex flex-1 items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-semibold ${
+                mode === 'link' ? 'border-[#25f4ee] bg-[#25f4ee]/15 text-[#25f4ee]' : isDark ? 'border-white/10 text-zinc-400' : 'border-zinc-300 text-zinc-600'
+              }`}
+            >
+              <Link2 className="h-3.5 w-3.5" /> Link TikTok/IG
+            </button>
+            <button
+              type="button"
               onClick={() => setMode('media')}
-              className={`anim-btn-press flex flex-1 items-center justify-center gap-2 rounded-xl border py-2 text-xs font-semibold ${
+              className={`anim-btn-press flex flex-1 items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-semibold ${
                 mode === 'media' ? 'border-[#21c063] bg-[#21c063]/15 text-[#21c063]' : isDark ? 'border-white/10 text-zinc-400' : 'border-zinc-300 text-zinc-600'
               }`}
             >
-              <Film className="h-4 w-4" /> <ImageIcon className="h-4 w-4" /> Foto / Video
+              <Film className="h-3.5 w-3.5" /> <ImageIcon className="h-3.5 w-3.5" /> Lokal
             </button>
             <button
               type="button"
               onClick={() => setMode('text')}
-              className={`anim-btn-press flex flex-1 items-center justify-center gap-2 rounded-xl border py-2 text-xs font-semibold ${
+              className={`anim-btn-press flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold ${
                 mode === 'text' ? 'border-[#21c063] bg-[#21c063]/15 text-[#21c063]' : isDark ? 'border-white/10 text-zinc-400' : 'border-zinc-300 text-zinc-600'
               }`}
             >
-              <Type className="h-4 w-4" /> Status Teks
+              <Type className="h-3.5 w-3.5" /> Teks
             </button>
           </div>
 
@@ -163,7 +207,36 @@ export const StoryCreatorModal: React.FC<StoryCreatorModalProps> = ({
             onChange={(e) => handleFile(e.target.files?.[0])}
           />
 
-          {mode === 'media' ? (
+          {mode === 'link' ? (
+            <div className="space-y-2.5">
+              <div className="flex gap-2">
+                <input
+                  value={linkInput}
+                  onChange={(e) => setLinkInput(e.target.value)}
+                  placeholder="Tempel link TikTok / IG Reel..."
+                  className={`flex-1 rounded-xl border px-3 py-2 text-xs outline-none focus:border-[#25f4ee] ${
+                    isDark ? 'border-white/12 bg-black/40 text-white' : 'border-zinc-300 bg-zinc-50 text-zinc-900'
+                  }`}
+                />
+                <button
+                  type="button"
+                  onClick={() => resolveLink()}
+                  disabled={resolving || !linkInput.trim()}
+                  className="rounded-xl bg-[#25f4ee] px-3.5 py-2 text-xs font-bold text-black disabled:opacity-40"
+                >
+                  {resolving ? '...' : 'Muat'}
+                </button>
+              </div>
+              {(() => {
+                const em = parseSocialEmbed(mediaUrl);
+                return em ? (
+                  <div className="h-[260px] overflow-hidden rounded-2xl border border-white/12 bg-black">
+                    <EmbedPlayer embed={em} />
+                  </div>
+                ) : null;
+              })()}
+            </div>
+          ) : mode === 'media' ? (
             mediaUrl ? (
               <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-black">
                 {mediaType === 'video' ? (

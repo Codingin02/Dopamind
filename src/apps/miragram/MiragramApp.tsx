@@ -13,6 +13,8 @@ import { DopamindLogo } from '../../components/DopamindLogo';
 import { VoiceNoteBubble, VoiceRecorderBar, type VoiceNotePayload } from '../../components/VoiceRecorder';
 import { StoryViewerModal } from '../../components/StoryViewerModal';
 import { StoryCreatorModal } from '../../components/StoryCreatorModal';
+import { parseSocialEmbed } from '../../lib/embed';
+import { EmbedPlayer } from '../../components/EmbedPlayer';
 
 interface MiragramAppProps {
   posts: Post[];
@@ -681,52 +683,56 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                       }`}
                       style={{ borderColor: 'var(--ig-separator)' }}
                     >
-                      {post.media_type === 'video' && media ? (
-                        <video
-                          src={media}
-                          controls
-                          loop
-                          playsInline
-                          className={
-                            !post.aspect_ratio || post.aspect_ratio === 'auto'
-                              ? 'max-h-[585px] w-full object-contain bg-black'
-                              : 'h-full w-full object-cover'
-                          }
-                        />
-                      ) : (post.media_type === 'image' || post.media_type === 'carousel') && media ? (
-                        <div className="relative flex w-full items-center justify-center">
-                          <img
+                      {(() => {
+                        const embed = parseSocialEmbed(media);
+                        if (embed) return <div className="h-[585px] w-full"><EmbedPlayer embed={embed} /></div>;
+                        return post.media_type === 'video' && media ? (
+                          <video
                             src={media}
-                            alt={post.title}
+                            controls
+                            loop
+                            playsInline
                             className={
                               !post.aspect_ratio || post.aspect_ratio === 'auto'
                                 ? 'max-h-[585px] w-full object-contain bg-black'
                                 : 'h-full w-full object-cover'
                             }
                           />
-                          {post.media_urls.length > 1 && (
-                            <>
-                              <button
-                                onClick={() => setCarouselIdx((p) => ({ ...p, [post.id]: Math.max(0, (p[post.id] || 0) - 1) }))}
-                                className="absolute top-1/2 left-2 -translate-y-1/2 rounded-full bg-black/60 p-1 text-white"
-                              >
-                                <ChevronLeft className="h-4 w-4" />
-                              </button>
-                              <button
-                                onClick={() => setCarouselIdx((p) => ({ ...p, [post.id]: Math.min(post.media_urls.length - 1, (p[post.id] || 0) + 1) }))}
-                                className="absolute top-1/2 right-2 -translate-y-1/2 rounded-full bg-black/60 p-1 text-white"
-                              >
-                                <ChevronRight className="h-4 w-4" />
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      ) : (
-                        <div className={`flex aspect-square w-full flex-col items-center justify-center bg-gradient-to-br p-10 text-center ${post.bg_gradient}`}>
-                          {post.title && <h3 className="text-2xl font-bold text-white">{post.title}</h3>}
-                          <p className="mt-3 text-sm leading-relaxed text-zinc-200">{post.caption}</p>
-                        </div>
-                      )}
+                        ) : (post.media_type === 'image' || post.media_type === 'carousel') && media ? (
+                          <div className="relative flex w-full items-center justify-center">
+                            <img
+                              src={media}
+                              alt={post.title}
+                              className={
+                                !post.aspect_ratio || post.aspect_ratio === 'auto'
+                                  ? 'max-h-[585px] w-full object-contain bg-black'
+                                  : 'h-full w-full object-cover'
+                              }
+                            />
+                            {post.media_urls.length > 1 && (
+                              <>
+                                <button
+                                  onClick={() => setCarouselIdx((p) => ({ ...p, [post.id]: Math.max(0, (p[post.id] || 0) - 1) }))}
+                                  className="absolute top-1/2 left-2 -translate-y-1/2 rounded-full bg-black/60 p-1 text-white"
+                                >
+                                  <ChevronLeft className="h-4 w-4" />
+                                </button>
+                                <button
+                                  onClick={() => setCarouselIdx((p) => ({ ...p, [post.id]: Math.min(post.media_urls.length - 1, (p[post.id] || 0) + 1) }))}
+                                  className="absolute top-1/2 right-2 -translate-y-1/2 rounded-full bg-black/60 p-1 text-white"
+                                >
+                                  <ChevronRight className="h-4 w-4" />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        ) : (
+                          <div className={`flex aspect-square w-full flex-col items-center justify-center bg-gradient-to-br p-10 text-center ${post.bg_gradient}`}>
+                            {post.title && <h3 className="text-2xl font-bold text-white">{post.title}</h3>}
+                            <p className="mt-3 text-sm leading-relaxed text-zinc-200">{post.caption}</p>
+                          </div>
+                        );
+                      })()}
 
                       {popHeartId === post.id && (
                         <div className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
@@ -1331,13 +1337,19 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                     onClick={() => setDetailPostId(p.id)}
                     className={`anim-card-lift aspect-square overflow-hidden rounded-2xl bg-gradient-to-br ${p.bg_gradient}`}
                   >
-                    {p.media_type === 'image' && p.media_urls[0] ? (
-                      <img src={p.media_urls[0]} alt="" className="h-full w-full object-cover" />
-                    ) : (
-                      <div className="flex h-full items-center justify-center p-4 text-center">
-                        <p className="line-clamp-4 text-xs font-semibold text-white">{p.title || p.caption}</p>
-                      </div>
-                    )}
+                    {(() => {
+                      const em = parseSocialEmbed(p.media_urls[0]);
+                      if (em) return <EmbedPlayer embed={em} compact />;
+                      return p.media_type === 'image' && p.media_urls[0] ? (
+                        <img src={p.media_urls[0]} alt="" className="h-full w-full object-cover" />
+                      ) : p.media_type === 'video' && p.media_urls[0] ? (
+                        <video src={`${p.media_urls[0]}#t=0.4`} preload="metadata" muted playsInline className="h-full w-full object-cover" />
+                      ) : (
+                        <div className="flex h-full items-center justify-center p-4 text-center">
+                          <p className="line-clamp-4 text-xs font-semibold text-white">{p.title || p.caption}</p>
+                        </div>
+                      );
+                    })()}
                   </button>
                 ))}
               </div>
@@ -1409,16 +1421,20 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
           >
             {/* Left Media Pane */}
             <div className={`flex flex-1 items-center justify-center bg-black`}>
-              {detailPost.media_type === 'image' && detailPost.media_urls[0] ? (
-                <img src={detailPost.media_urls[0]} alt="" className="max-h-full max-w-full object-contain" />
-              ) : detailPost.media_type === 'video' && detailPost.media_urls[0] ? (
-                <video src={detailPost.media_urls[0]} controls autoPlay className="max-h-full max-w-full" />
-              ) : (
-                <div className={`flex h-full w-full flex-col items-center justify-center bg-gradient-to-br p-10 text-center ${detailPost.bg_gradient}`}>
-                  <h3 className="text-2xl font-bold text-white">{detailPost.title}</h3>
-                  <p className="mt-3 max-w-md text-sm text-zinc-200">{detailPost.caption}</p>
-                </div>
-              )}
+              {(() => {
+                const em = parseSocialEmbed(detailPost.media_urls[0]);
+                if (em) return <EmbedPlayer embed={em} />;
+                return detailPost.media_type === 'image' && detailPost.media_urls[0] ? (
+                  <img src={detailPost.media_urls[0]} alt="" className="max-h-full max-w-full object-contain" />
+                ) : detailPost.media_type === 'video' && detailPost.media_urls[0] ? (
+                  <video src={detailPost.media_urls[0]} controls autoPlay className="max-h-full max-w-full" />
+                ) : (
+                  <div className={`flex h-full w-full flex-col items-center justify-center bg-gradient-to-br p-10 text-center ${detailPost.bg_gradient}`}>
+                    <h3 className="text-2xl font-bold text-white">{detailPost.title}</h3>
+                    <p className="mt-3 max-w-md text-sm text-zinc-200">{detailPost.caption}</p>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Right Elevated Detail & Comment Pane (#212328) */}

@@ -5,6 +5,8 @@ import {
 import type { Story, UserProfile } from '../lib/types';
 import { Avatar } from './Avatar';
 import { timeAgo } from '../lib/api';
+import { parseSocialEmbed } from '../lib/embed';
+import { EmbedPlayer } from './EmbedPlayer';
 
 interface StoryViewerModalProps {
   stories: Story[];
@@ -171,30 +173,34 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
         style={{ transform: dragY ? `translateY(${dragY * 0.25}px)` : undefined }}
         className="anim-scale-in relative flex aspect-[9/16] h-[88vh] max-h-[820px] w-[min(460px,92vw)] flex-col justify-between overflow-hidden rounded-2xl border border-white/15 bg-black shadow-2xl select-none transition-transform duration-150"
       >
-        {/* Full-bleed Photo / Video Layer */}
+        {/* Full-bleed Photo / Video / Official Social Embed Layer */}
         <div className="absolute inset-0 overflow-hidden bg-black">
-          {isVideo ? (
-            <video
-              key={story.media_url}
-              src={story.media_url!}
-              autoPlay
-              loop
-              muted={muted}
-              playsInline
-              className="h-full w-full object-cover"
-            />
-          ) : isImage ? (
-            <img
-              key={story.media_url}
-              src={story.media_url!}
-              alt={captionText || authorName}
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            <div className={`flex h-full w-full items-center justify-center bg-gradient-to-br p-8 text-center ${story.bg_gradient}`}>
-              <p className="whitespace-pre-line text-xl font-bold leading-snug text-white">{centerCardText}</p>
-            </div>
-          )}
+          {(() => {
+            const embed = parseSocialEmbed(story.media_url);
+            if (embed) return <EmbedPlayer embed={embed} />;
+            return isVideo ? (
+              <video
+                key={story.media_url}
+                src={story.media_url!}
+                autoPlay
+                loop
+                muted={muted}
+                playsInline
+                className="h-full w-full object-cover"
+              />
+            ) : isImage ? (
+              <img
+                key={story.media_url}
+                src={story.media_url!}
+                alt={captionText || authorName}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <div className={`flex h-full w-full items-center justify-center bg-gradient-to-br p-8 text-center ${story.bg_gradient}`}>
+                <p className="whitespace-pre-line text-xl font-bold leading-snug text-white">{centerCardText}</p>
+              </div>
+            );
+          })()}
           {/* Top & Bottom subtle readability gradients leaving center 100% clear */}
           <div className="pointer-events-none absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-black/75 via-black/30 to-transparent" />
           <div className="pointer-events-none absolute inset-x-0 bottom-0 h-48 bg-gradient-to-t from-black/88 via-black/45 to-transparent" />

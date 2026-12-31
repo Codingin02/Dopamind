@@ -14,6 +14,8 @@ import { DopamindLogo } from '../../components/DopamindLogo';
 import { VoiceNoteBubble, VoiceRecorderBar, type VoiceNotePayload } from '../../components/VoiceRecorder';
 import { StoryViewerModal } from '../../components/StoryViewerModal';
 import { StoryCreatorModal } from '../../components/StoryCreatorModal';
+import { parseSocialEmbed } from '../../lib/embed';
+import { EmbedPlayer } from '../../components/EmbedPlayer';
 
 interface TikToxinAppProps {
   posts: Post[];
@@ -627,49 +629,53 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                   const mediaFit = ar === 'auto' ? 'h-full w-full cursor-pointer object-contain' : 'h-full w-full cursor-pointer object-cover';
                   return (
                     <div className={`relative flex items-center justify-center overflow-hidden ${ratioCls} ${ar !== 'auto' ? 'bg-black shadow-2xl' : ''}`}>
-                      {currentPost.media_type === 'video' && currentPost.media_urls[0] ? (
-                        <video
-                          ref={videoRef}
-                          key={currentPost.media_urls[0]}
-                          src={currentPost.media_urls[0]}
-                          autoPlay
-                          loop={!autoScroll}
-                          muted={muted}
-                          playsInline
-                          preload="auto"
-                          onClick={togglePlay}
-                          onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
-                          onTimeUpdate={(e) => setCurTime(e.currentTarget.currentTime || 0)}
-                          onEnded={() => {
-                            if (autoScroll && activeIndex < filteredPosts.length - 1) {
-                              setActiveIndex((i) => i + 1);
-                            }
-                          }}
-                          className={mediaFit}
-                        />
-                      ) : currentPost.media_type === 'image' && currentPost.media_urls[0] ? (
-                        <img
-                          src={currentPost.media_urls[0]}
-                          alt={currentPost.title}
-                          className={ar === 'auto' ? 'max-h-full max-w-full object-contain' : 'h-full w-full object-cover'}
-                        />
-                      ) : (
-                        <div
-                          className={`flex aspect-[9/16] h-full max-w-full flex-col items-center justify-center bg-gradient-to-br p-8 text-center ${
-                            currentPost.bg_gradient || 'from-zinc-900 via-neutral-950 to-black'
-                          }`}
-                        >
-                          <span className="mb-3 text-[11px] font-semibold uppercase tracking-[0.22em] text-white/55">
-                            {currentPost.domain_label}
-                          </span>
-                          {currentPost.title && (
-                            <h2 className="text-2xl font-extrabold leading-tight tracking-tight text-white">
-                              {currentPost.title}
-                            </h2>
-                          )}
-                          <p className="mt-4 text-[15px] leading-relaxed text-white/90">{currentPost.caption}</p>
-                        </div>
-                      )}
+                      {(() => {
+                        const embed = parseSocialEmbed(currentPost.media_urls[0]);
+                        if (embed) return <EmbedPlayer embed={embed} />;
+                        return currentPost.media_type === 'video' && currentPost.media_urls[0] ? (
+                          <video
+                            ref={videoRef}
+                            key={currentPost.media_urls[0]}
+                            src={currentPost.media_urls[0]}
+                            autoPlay
+                            loop={!autoScroll}
+                            muted={muted}
+                            playsInline
+                            preload="auto"
+                            onClick={togglePlay}
+                            onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
+                            onTimeUpdate={(e) => setCurTime(e.currentTarget.currentTime || 0)}
+                            onEnded={() => {
+                              if (autoScroll && activeIndex < filteredPosts.length - 1) {
+                                setActiveIndex((i) => i + 1);
+                              }
+                            }}
+                            className={mediaFit}
+                          />
+                        ) : currentPost.media_type === 'image' && currentPost.media_urls[0] ? (
+                          <img
+                            src={currentPost.media_urls[0]}
+                            alt={currentPost.title}
+                            className={ar === 'auto' ? 'max-h-full max-w-full object-contain' : 'h-full w-full object-cover'}
+                          />
+                        ) : (
+                          <div
+                            className={`flex aspect-[9/16] h-full max-w-full flex-col items-center justify-center bg-gradient-to-br p-8 text-center ${
+                              currentPost.bg_gradient || 'from-zinc-900 via-neutral-950 to-black'
+                            }`}
+                          >
+                            <span className="mb-3 text-[11px] font-semibold uppercase tracking-[0.22em] text-white/55">
+                              {currentPost.domain_label}
+                            </span>
+                            {currentPost.title && (
+                              <h2 className="text-2xl font-extrabold leading-tight tracking-tight text-white">
+                                {currentPost.title}
+                              </h2>
+                            )}
+                            <p className="mt-4 text-[15px] leading-relaxed text-white/90">{currentPost.caption}</p>
+                          </div>
+                        );
+                      })()}
 
                       {paused && currentPost.media_type === 'video' && (
                         <button
@@ -1286,15 +1292,19 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                 className="group space-y-2 text-left"
               >
                 <div className="relative aspect-[3/4] overflow-hidden rounded-2xl bg-[#161618]">
-                  {p.media_type === 'video' && p.media_urls[0] ? (
-                    <video src={`${p.media_urls[0]}#t=0.4`} preload="metadata" muted playsInline className="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
-                  ) : p.media_type === 'image' && p.media_urls[0] ? (
-                    <img src={p.media_urls[0]} alt="" className="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
-                  ) : (
-                    <div className={`flex h-full w-full items-center justify-center bg-gradient-to-br p-4 text-center ${p.bg_gradient}`}>
-                      <p className="text-sm font-bold text-white">{p.title || p.caption}</p>
-                    </div>
-                  )}
+                  {(() => {
+                    const em = parseSocialEmbed(p.media_urls[0]);
+                    if (em) return <EmbedPlayer embed={em} compact />;
+                    return p.media_type === 'video' && p.media_urls[0] ? (
+                      <video src={`${p.media_urls[0]}#t=0.4`} preload="metadata" muted playsInline className="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
+                    ) : p.media_type === 'image' && p.media_urls[0] ? (
+                      <img src={p.media_urls[0]} alt="" className="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
+                    ) : (
+                      <div className={`flex h-full w-full items-center justify-center bg-gradient-to-br p-4 text-center ${p.bg_gradient}`}>
+                        <p className="text-sm font-bold text-white">{p.title || p.caption}</p>
+                      </div>
+                    );
+                  })()}
                   <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 text-[12px] font-bold text-white drop-shadow">
                     <Heart className="h-3.5 w-3.5" /> {formatCount(p.likes_count)}
                   </span>
@@ -1611,15 +1621,19 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                     }}
                     className="relative aspect-[3/4] overflow-hidden rounded-2xl bg-[#161618]"
                   >
-                    {p.media_type === 'video' && p.media_urls[0] ? (
-                      <video src={`${p.media_urls[0]}#t=0.4`} preload="metadata" muted playsInline className="h-full w-full object-cover" />
-                    ) : p.media_type === 'image' && p.media_urls[0] ? (
-                      <img src={p.media_urls[0]} alt="" className="h-full w-full object-cover" />
-                    ) : (
-                      <div className={`flex h-full items-center justify-center bg-gradient-to-br p-3 text-center ${p.bg_gradient}`}>
-                        <p className="line-clamp-4 text-xs font-bold text-white">{p.title || p.caption}</p>
-                      </div>
-                    )}
+                    {(() => {
+                      const em = parseSocialEmbed(p.media_urls[0]);
+                      if (em) return <EmbedPlayer embed={em} compact />;
+                      return p.media_type === 'video' && p.media_urls[0] ? (
+                        <video src={`${p.media_urls[0]}#t=0.4`} preload="metadata" muted playsInline className="h-full w-full object-cover" />
+                      ) : p.media_type === 'image' && p.media_urls[0] ? (
+                        <img src={p.media_urls[0]} alt="" className="h-full w-full object-cover" />
+                      ) : (
+                        <div className={`flex h-full items-center justify-center bg-gradient-to-br p-3 text-center ${p.bg_gradient}`}>
+                          <p className="line-clamp-4 text-xs font-bold text-white">{p.title || p.caption}</p>
+                        </div>
+                      );
+                    })()}
                     <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 text-[11px] font-bold text-white drop-shadow">
                       <Play className="h-3 w-3 fill-white" /> {p.views_count}
                     </span>

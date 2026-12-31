@@ -221,6 +221,86 @@ app.post('/api/library/sync', (_req, res) => {
   res.json({ ok: true, synced });
 });
 
+const EMBED_ALLOWED_HOSTS = new Set([
+  'tiktok.com', 'www.tiktok.com', 'm.tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com',
+  'instagram.com', 'www.instagram.com',
+]);
+
+function parseEmbedServer(rawUrl) {
+  let u;
+  try { u = new URL(String(rawUrl || '').trim()); } catch { return null; }
+  if (!/^https?:$/i.test(u.protocol)) return null;
+  const host = u.hostname.replace(/^www\./i, '').replace(/^m\./i, '').toLowerCase();
+  if (host === 'tiktok.com') {
+    const m = u.pathname.match(/\/video\/(\d+)/) || u.pathname.match(/\/player\/v1\/(\d+)/) || u.pathname.match(/\/embed\/v2\/(\d+)/);
+    if (m?.[1]) {
+      return {
+        provider: 'tiktok',
+        id: m[1],
+        embed_url: `https://www.tiktok.com/player/v1/${m[1]}?music_info=1&description=1&rel=0`,
+        canonical_url: u.toString(),
+      };
+    }
+  }
+  if (host === 'instagram.com') {
+    const m = u.pathname.match(/^\/(reel|reels|p|tv)\/([A-Za-z0-9_-]+)/);
+    if (m?.[2]) {
+      const kind = m[1] === 'p' ? 'p' : 'reel';
+      return {
+        provider: 'instagram',
+        id: m[2],
+        embed_url: `https://www.instagram.com/${kind}/${m[2]}/embed`,
+        canonical_url: `https://www.instagram.com/${kind}/${m[2]}/`,
+      };
+    }
+  }
+  return null;
+}
+
+// Official TikTok / Instagram link resolver (strict allowlist; never fetches arbitrary URLs)
+app.post('/api/embed/resolve', async (req, res) => {
+  const rawUrl = String(req.body?.url || '').trim();
+  let u;
+  try { u = new URL(rawUrl); } catch { return res.status(400).json({ error: 'Format link tidak valid.' }); }
+  if (!/^https?:$/i.test(u.protocol) || !EMBED_ALLOWED_HOSTS.has(u.hostname.toLowerCase())) {
+    return res.status(400).json({ error: 'Hanya mendukung link TikTok (tiktok.com / vt.tiktok.com) dan Instagram (instagram.com).' });
+  }
+
+  let resolvedUrl = u.toString();
+  if (u.hostname.toLowerCase() === 'vt.tiktok.com' || u.hostname.toLowerCase() === 'vm.tiktok.com') {
+    try {
+      const head = await fetch(resolvedUrl, { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(5000) });
+      const loc = head.headers.get('location');
+      if (loc) {
+        const nextUrl = new URL(loc, resolvedUrl);
+        if (EMBED_ALLOWED_HOSTS.has(nextUrl.hostname.toLowerCase())) resolvedUrl = nextUrl.toString();
+      }
+    } catch {}
+  }
+
+  const parsed = parseEmbedServer(resolvedUrl);
+  if (!parsed) {
+    return res.status(400).json({ error: 'Link video/reel TikTok atau Instagram tidak dikenali. Pastikan link mengarah ke satu video/postingan.' });
+  }
+
+  let title = '';
+  let author_name = '';
+  if (parsed.provider === 'tiktok') {
+    try {
+      const oe = await fetch(`https://www.tiktok.com/oembed?url=${encodeURIComponent(parsed.canonical_url)}`, {
+        signal: AbortSignal.timeout(5000),
+      });
+      if (oe.ok) {
+        const info = await oe.json();
+        title = String(info.title || '').slice(0, 140);
+        author_name = String(info.author_name || '').slice(0, 60);
+      }
+    } catch {}
+  }
+
+  res.json({ ok: true, ...parsed, title, author_name });
+});
+
 app.post('/api/library/import-local', (_req, res) => {
   const db = getDb();
   const manifestPath = path.join(LIBRARY_ROOT, 'manifest.json');
@@ -229,7 +309,27 @@ app.post('/api/library/import-local', (_req, res) => {
     try { manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')); } catch {}
   }
   const known = new Set((manifest.items || []).map((i) => `${i.app}/${i.filename}`));
+  const knownAudio = new Set((manifest.audio_tracks || []).map((a) => a.url));
   let added = 0;
+  const audioDir = path.join(LIBRARY_ROOT, 'audio');
+  if (fs.existsSync(audioDir)) {
+    for (const f of fs.readdirSync(audioDir)) {
+      const ext = path.extname(f).toLowerCase();
+      if (!['.mp3', '.wav', '.m4a', '.ogg'].includes(ext)) continue;
+      const url = `/library/audio/${f}`;
+      if (knownAudio.has(url)) continue;
+      manifest.audio_tracks = manifest.audio_tracks || [];
+      manifest.audio_tracks.push({
+        id: `local_au_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        title: path.basename(f, ext).replace(/[-_]+/g, ' '),
+        artist: 'Lokal',
+        mood: 'File Lokal',
+        url,
+      });
+      knownAudio.add(url);
+      added++;
+    }
+  }
   for (const appKey of ['tiktoxin', 'miragram', 'chatarsis']) {
     const dir = path.join(LIBRARY_ROOT, appKey);
     if (!fs.existsSync(dir)) continue;
@@ -672,13 +772,16 @@ app.post('/api/posts', async (req, res) => {
   const caption = String(body.caption || '').trim();
   const title = String(body.title || '').trim();
   const mediaUrls = Array.isArray(body.media_urls) ? body.media_urls.filter(Boolean) : [];
-  const mediaType = ['video', 'image', 'text', 'carousel'].includes(body.media_type)
-    ? body.media_type
-    : mediaUrls.length > 1
-      ? 'carousel'
-      : mediaUrls.length === 1
-        ? inferMediaType(mediaUrls[0])
-        : 'text';
+  const hasEmbed = mediaUrls.length === 1 && Boolean(parseEmbedServer(mediaUrls[0]));
+  const mediaType = hasEmbed
+    ? 'video'
+    : ['video', 'image', 'text', 'carousel'].includes(body.media_type)
+      ? body.media_type
+      : mediaUrls.length > 1
+        ? 'carousel'
+        : mediaUrls.length === 1
+          ? inferMediaType(mediaUrls[0])
+          : 'text';
 
   if (!caption && !title && mediaUrls.length === 0) {
     return res.status(400).json({ error: 'Isi caption, judul, atau lampirkan foto/video.' });
@@ -938,11 +1041,14 @@ app.post('/api/stories', (req, res) => {
   const db = getDb();
   const text = String(req.body?.caption || req.body?.text || '').trim();
   const mediaUrl = req.body?.media_url || null;
-  const mediaType = ['video', 'image', 'text'].includes(req.body?.media_type)
-    ? req.body.media_type
-    : mediaUrl
-      ? inferMediaType(mediaUrl)
-      : 'text';
+  const isEmbed = Boolean(mediaUrl && parseEmbedServer(mediaUrl));
+  const mediaType = isEmbed
+    ? 'video'
+    : ['video', 'image', 'text'].includes(req.body?.media_type)
+      ? req.body.media_type
+      : mediaUrl
+        ? inferMediaType(mediaUrl)
+        : 'text';
   const musicTitle = String(req.body?.music_title || '').trim();
   const musicUrl = req.body?.music_url || null;
   if (!text && !mediaUrl) return res.status(400).json({ error: 'Isi teks atau media story.' });

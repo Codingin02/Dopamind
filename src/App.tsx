@@ -180,6 +180,7 @@ export const App: React.FC = () => {
               setActiveApp(app);
             }}
             onOpenCommand={(tab = 'mcp') => { setCommandTab(tab); setCommandOpen(true); }}
+            onOpenUpload={() => { setUploadApp('tiktoxin'); setUploadOpen(true); }}
             onOpenProfileEdit={() => { setProfileModalMode('edit'); setProfileModalOpen(true); }}
             onOpenWrapped={() => setWrappedOpen(true)}
             onToggleTheme={toggleTheme}

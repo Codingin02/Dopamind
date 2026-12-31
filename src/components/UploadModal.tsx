@@ -1,7 +1,9 @@
 import React, { useRef, useState } from 'react';
-import { X, Upload, Film, Image as ImageIcon, Type, Sparkles, Loader2, ShieldAlert, Music } from 'lucide-react';
+import { X, Upload, Film, Image as ImageIcon, Type, Sparkles, Loader2, ShieldAlert, Music, Link2 } from 'lucide-react';
 import { api, uploadMediaFile } from '../lib/api';
 import { MUSIC_LIBRARY, fetchAllMusicTracks, type MusicTrack } from '../lib/music';
+import { parseSocialEmbed } from '../lib/embed';
+import { EmbedPlayer } from './EmbedPlayer';
 import type { Post } from '../lib/types';
 
 interface UploadModalProps {
@@ -57,7 +59,10 @@ const ASPECT_CSS: Record<string, string> = {
 
 export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onClose, onCreated, theme }) => {
   const [app, setApp] = useState<'tiktoxin' | 'miragram'>(defaultApp);
-  const [mode, setMode] = useState<'media' | 'text'>('media');
+  const [mode, setMode] = useState<'link' | 'media' | 'text'>('link');
+  const [linkInput, setLinkInput] = useState('');
+  const [resolving, setResolving] = useState(false);
+  const [resolvedEmbed, setResolvedEmbed] = useState<{ embed_url: string; canonical_url: string; provider: 'tiktok' | 'instagram'; id: string; title?: string; author_name?: string } | null>(null);
   const [aspectRatio, setAspectRatio] = useState<'auto' | '1:1' | '4:5' | '9:16' | '16:9'>('auto');
   const [title, setTitle] = useState('');
   const [caption, setCaption] = useState('');
@@ -116,16 +121,51 @@ export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onCl
     }
   }
 
+  async function resolveLink(raw?: string) {
+    const target = (raw ?? linkInput).trim();
+    if (!target) return;
+    setResolving(true);
+    setError('');
+    try {
+      const res = await api<any>('/api/embed/resolve', {
+        method: 'POST',
+        body: JSON.stringify({ url: target }),
+      });
+      setResolvedEmbed(res);
+      setMediaUrls([res.canonical_url]);
+      setMediaType('video');
+      if (!title.trim() && res.author_name) setTitle(`@${res.author_name}`);
+      if (!caption.trim() && res.title) setCaption(res.title);
+    } catch (err: any) {
+      const local = parseSocialEmbed(target);
+      if (local) {
+        setResolvedEmbed({ embed_url: local.embedUrl, canonical_url: local.originalUrl, provider: local.provider, id: local.id });
+        setMediaUrls([local.originalUrl]);
+        setMediaType('video');
+      } else {
+        setResolvedEmbed(null);
+        setError(err?.message || 'Link TikTok/Instagram tidak valid.');
+      }
+    } finally {
+      setResolving(false);
+    }
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!caption.trim() && !title.trim() && mediaUrls.length === 0) {
+    if (mode === 'link' && !resolvedEmbed) {
+      setError('Tempel dan muat link TikTok/Instagram dulu (atau pindah ke tab File Lokal Offline).');
+      return;
+    }
+    if (mode !== 'link' && !caption.trim() && !title.trim() && mediaUrls.length === 0) {
       setError('Tulis status/caption atau unggah foto/video terlebih dahulu.');
       return;
     }
     setSubmitting(true);
     setError('');
     try {
-      const finalType = mode === 'text' || mediaUrls.length === 0 ? 'text' : mediaType;
+      const finalUrls = mode === 'text' ? [] : mode === 'link' && resolvedEmbed ? [resolvedEmbed.canonical_url] : mediaUrls;
+      const finalType = mode === 'text' || finalUrls.length === 0 ? 'text' : mode === 'link' ? 'video' : mediaType;
       const res = await api<{ post: Post }>('/api/posts', {
         method: 'POST',
         body: JSON.stringify({
@@ -136,7 +176,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onCl
           music_title: musicTitle.trim() || undefined,
           music_url: musicUrl || undefined,
           media_type: finalType,
-          media_urls: mode === 'text' ? [] : mediaUrls,
+          media_urls: finalUrls,
           aspect_ratio: aspectRatio,
           bg_gradient: bgGradient,
           request_agent_review: requestReview,
@@ -147,6 +187,8 @@ export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onCl
       setMusicTitle('');
       setMusicUrl(null);
       setMediaUrls([]);
+      setLinkInput('');
+      setResolvedEmbed(null);
       setMediaType('text');
       setAspectRatio('auto');
       onCreated(res.post);
@@ -199,44 +241,103 @@ export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onCl
         </div>
 
         <form onSubmit={handleSubmit} className="overflow-y-auto p-5 space-y-4">
-          {/* Mode selector */}
+          {/* Primary: Opsi B (Official TikTok/IG Link Embed) | Backup: Opsi A (Local Offline File) | Text */}
           <div className="flex gap-2">
             <button
               type="button"
+              onClick={() => setMode('link')}
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl border py-2.5 text-xs font-semibold transition ${
+                mode === 'link'
+                  ? 'border-[#25f4ee]/70 bg-[#25f4ee]/12 text-[#25f4ee]'
+                  : isDark
+                    ? 'border-white/10 text-zinc-400 hover:bg-white/5'
+                    : 'border-zinc-200 text-zinc-600 hover:bg-zinc-50'
+              }`}
+            >
+              <Link2 className="h-4 w-4" />
+              Link TikTok / IG
+            </button>
+            <button
+              type="button"
               onClick={() => setMode('media')}
-              className={`flex flex-1 items-center justify-center gap-2 rounded-xl border py-2.5 text-sm font-medium transition ${
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl border py-2.5 text-xs font-semibold transition ${
                 mode === 'media'
                   ? isDark
-                    ? 'border-cyan-400/60 bg-cyan-500/10 text-cyan-300'
+                    ? 'border-emerald-400/60 bg-emerald-500/10 text-emerald-300'
                     : 'border-zinc-900 bg-zinc-900 text-white'
                   : isDark
                     ? 'border-white/10 text-zinc-400 hover:bg-white/5'
                     : 'border-zinc-200 text-zinc-600 hover:bg-zinc-50'
               }`}
             >
-              <Film className="h-4 w-4" />
-              <ImageIcon className="h-4 w-4" />
-              Foto / Video
+              <Film className="h-3.5 w-3.5" />
+              <ImageIcon className="h-3.5 w-3.5" />
+              File Lokal
             </button>
             <button
               type="button"
               onClick={() => setMode('text')}
-              className={`flex flex-1 items-center justify-center gap-2 rounded-xl border py-2.5 text-sm font-medium transition ${
+              className={`flex items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-xs font-semibold transition ${
                 mode === 'text'
                   ? isDark
-                    ? 'border-cyan-400/60 bg-cyan-500/10 text-cyan-300'
+                    ? 'border-white/30 bg-white/10 text-white'
                     : 'border-zinc-900 bg-zinc-900 text-white'
                   : isDark
                     ? 'border-white/10 text-zinc-400 hover:bg-white/5'
                     : 'border-zinc-200 text-zinc-600 hover:bg-zinc-50'
               }`}
             >
-              <Type className="h-4 w-4" />
-              Kartu Status / Pikiran
+              <Type className="h-3.5 w-3.5" />
+              Teks
             </button>
           </div>
 
-          {mode === 'media' ? (
+          {mode === 'link' ? (
+            <div className="space-y-3">
+              <div className="flex gap-2">
+                <input
+                  value={linkInput}
+                  onChange={(e) => setLinkInput(e.target.value)}
+                  onPaste={(e) => {
+                    const pasted = e.clipboardData.getData('text');
+                    if (/tiktok\.com|instagram\.com/i.test(pasted)) {
+                      window.setTimeout(() => resolveLink(pasted), 60);
+                    }
+                  }}
+                  placeholder="Tempel link video TikTok / vt.tiktok.com / Instagram Reel atau Post..."
+                  className={`flex-1 rounded-xl border px-3.5 py-2.5 text-xs outline-none focus:border-[#25f4ee] ${
+                    isDark ? 'border-white/12 bg-black/45 text-white' : 'border-zinc-300 bg-zinc-50 text-zinc-900'
+                  }`}
+                />
+                <button
+                  type="button"
+                  onClick={() => resolveLink()}
+                  disabled={resolving || !linkInput.trim()}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#25f4ee] px-4 py-2 text-xs font-bold text-black disabled:opacity-45"
+                >
+                  {resolving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Link2 className="h-3.5 w-3.5" />}
+                  Muat
+                </button>
+              </div>
+              {resolvedEmbed ? (
+                <div className="h-[360px] w-full overflow-hidden rounded-2xl border border-white/12 bg-black">
+                  <EmbedPlayer
+                    embed={{
+                      provider: resolvedEmbed.provider,
+                      id: resolvedEmbed.id,
+                      embedUrl: resolvedEmbed.embed_url,
+                      originalUrl: resolvedEmbed.canonical_url,
+                    }}
+                  />
+                </div>
+              ) : (
+                <p className={`rounded-xl border border-dashed px-4 py-3 text-[11px] leading-relaxed ${isDark ? 'border-white/15 text-zinc-400' : 'border-zinc-300 text-zinc-600'}`}>
+                  <strong>Utama (Opsi B):</strong> Menampilkan video TikTok & IG asli via embed resmi (lengkap watermark, kreator asli & lagu viral asli, hemat disk).<br />
+                  <strong>Cadangan Offline (Opsi A):</strong> Pilih tab <strong>File Lokal</strong> atau taruh MP4/foto ke <code>data/library/{app}/</code> lalu klik <em>Impor File Lokal</em> di Koleksi.
+                </p>
+              )}
+            </div>
+          ) : mode === 'media' ? (
             <div>
               <input
                 ref={fileRef}

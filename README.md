@@ -44,10 +44,9 @@ Klik ganda **[Setup.bat](Setup.bat)** untuk memasang dependensi wajib (Node.js +
 Setelah itu, klik ganda **[Dopamind.bat](Dopamind.bat)** kapan saja — berjalan ringan sebagai aplikasi web lokal di jendela Edge/Chrome `--app` (tanpa bloat `.exe` / Electron ganda).
 
 Fitur tambahan:
-- **Pustaka Video & Musik Lokal (opsional, maks 3 GB/aplikasi / 9 GB total)**:
-  - Klip HD 720p + musik bebas royalti (Mixkit Free License): `node scripts/download_media_library.mjs`
-  - Video kuliah **15–70 menit** nyata (MIT OCW `CC BY-NC-SA` Teknik Elektro, Listrik & Magnetisme, Psikologi, Kognitif via Archive.org, resumable `.part`): `node scripts/download_longform_library.mjs --gb-per-app 2.9`
-  - Tombol **Impor File Lokal** di **LauncherHub → Koleksi** untuk mengimpor file video/foto pribadi di `data/library/<app>/`. Semua disimpan lokal (dikecualikan dari Git).
+- **Konten Video Asli (Utama — Opsi B) & Cadangan Offline (Opsi A)**:
+  - **Opsi B (Utama — Link Embed Resmi):** Tempel link video TikTok (`tiktok.com` / `vt.tiktok.com`) atau Instagram Reels/Post (`instagram.com`) di **Upload Modal** atau **Story Creator** untuk memutar konten asli lewat player embed resmi (`tiktok.com/player/v1/...`, `instagram.com/.../embed`) lengkap dengan watermark, kreator asli, dan audio viral aslinya tanpa memenuhi disk.
+  - **Opsi A (Cadangan Offline — File Lokal):** Simpan video/foto/audio pilihan sendiri (mis. lewat tombol resmi *Save video* TikTok) ke `data/library/{tiktoxin,miragram,chatarsis,audio}/`, lalu klik **Impor File Lokal** di **LauncherHub → Koleksi** (maks 3 GB/app, total 9 GB, seluruhnya dikecualikan dari Git).
 - **Quote Repost & Balasan Repost** di TikToxin, Miragram, dan Chatarsis Status (tulis kata-kata saat repost + balas/sukai repostan orang).
 - **Percakapan Terpisah per Aplikasi & Gaya Chat Manusia**: Chatarsis WA (`thread_*`), Miragram IG DM (`ig_thread_*`), dan TikToxin DM (`tt_thread_*`) memiliki histori independen, dilengkapi `chat_style` beragam (`long_writer`, `bubble_spammer`, `slow_replier`, `moody_cryptic`, `fast_typer`) dan tool MCP `dopamind_create_repost`.
 - **28 akun manusia Indonesia bervariasi** (termasuk yang bijak, FOMO, malas, malas-tapi-jago, hustler, people pleaser, overthinker, senior, pemula, flexer halus) lintas **15+ topik hidup** lengkap dengan debat antar-warga & tool MCP `dopamind_create_agent_dialogue`.
