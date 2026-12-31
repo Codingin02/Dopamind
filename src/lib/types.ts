@@ -158,6 +158,8 @@ export interface ChatThread {
   } | null;
   typing_persona: Persona | null;
   scheduled_count: number;
+  is_online?: boolean;
+  last_seen_at?: number | null;
 }
 
 export interface ChatMessage {

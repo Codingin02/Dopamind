@@ -984,7 +984,13 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                     <div className="leading-tight">
                       <p className="text-[15px] font-semibold">{activeDmThread.title}</p>
                       <p className="text-[12px]" style={{ color: 'var(--ig-secondary-text)' }}>
-                        {activeDmThread.typing_persona ? 'Typing...' : activeDmThread.persona?.handle || 'Active now'}
+                        {activeDmThread.typing_persona
+                          ? 'Sedang mengetik...'
+                          : activeDmThread.is_online
+                            ? 'Active now'
+                            : activeDmThread.last_seen_at
+                              ? `Active ${timeAgo(activeDmThread.last_seen_at)} ago`
+                              : activeDmThread.persona?.handle || 'Offline'}
                       </p>
                     </div>
                   </div>
@@ -1066,6 +1072,27 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                       </div>
                     );
                   })}
+
+                  {activeDmThread.typing_persona && (
+                    <div className="anim-slide-up flex items-end gap-2 justify-start pt-1">
+                      <Avatar
+                        initials={activeDmThread.typing_persona.initials}
+                        gradient={activeDmThread.typing_persona.avatar_gradient}
+                        size="xs"
+                        className="!h-7 !w-7 !text-[9px]"
+                      />
+                      <div
+                        className="rounded-2xl px-4 py-3"
+                        style={{ backgroundColor: 'var(--ig-secondary-background)', color: 'var(--ig-secondary-text)' }}
+                      >
+                        <span className="inline-flex items-center gap-1">
+                          <span className="typing-dot" />
+                          <span className="typing-dot" />
+                          <span className="typing-dot" />
+                        </span>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Instagram DM composer pill with Voice Note (id-ID), Emoji & Animated Sticker picker */}

@@ -114,8 +114,9 @@ export const App: React.FC = () => {
           if (msg.changed > 0) {
             refreshAll();
             if (soundEnabledRef.current) playSoftTick();
-          } else if (msg.post_ids?.length) {
-            refreshPosts();
+          } else {
+            if (msg.post_ids?.length) refreshPosts();
+            if (msg.thread_ids?.length) refreshChats();
           }
         } else if (
           ['post_created', 'post_updated', 'post_deleted', 'chat_updated', 'mcp_batch_submitted', 'full_refresh', 'state_updated', 'personas_updated', 'notifications_updated', 'stories_updated'].includes(msg.type)

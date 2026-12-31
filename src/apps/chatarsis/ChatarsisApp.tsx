@@ -429,8 +429,8 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                       <div className="mt-0.5 flex items-center justify-between gap-2">
                         <p className="truncate text-[13px] text-zinc-400">
                           {t.typing_persona ? (
-                            <span className="font-medium text-[#21c063]">
-                              {t.typing_persona.display_name} typing...
+                            <span className="inline-flex items-center gap-1 font-medium text-[#21c063]">
+                              {t.typing_persona.display_name} mengetik...
                             </span>
                           ) : t.last_message ? (
                             <>
@@ -529,15 +529,24 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                   <p className="truncate text-[15.5px] font-semibold">{selectedThread.title}</p>
                   <p className={`truncate text-[12px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
                     {selectedThread.typing_persona ? (
-                      <span className="font-medium text-[#21c063]">
-                        {selectedThread.kind === 'group' ? `${selectedThread.typing_persona.display_name} ` : ''}typing...
+                      <span className="inline-flex items-center gap-1.5 font-medium text-[#21c063]">
+                        {selectedThread.kind === 'group' ? `${selectedThread.typing_persona.display_name} ` : ''}sedang mengetik
+                        <span className="inline-flex items-center gap-0.5 pt-0.5">
+                          <span className="typing-dot !h-[4px] !w-[4px]" />
+                          <span className="typing-dot !h-[4px] !w-[4px]" />
+                          <span className="typing-dot !h-[4px] !w-[4px]" />
+                        </span>
                       </span>
                     ) : selectedThread.kind === 'group' ? (
                       selectedThread.member_ids
                         .map((id) => personas.find((p) => p.id === id)?.display_name || id)
                         .join(', ')
+                    ) : selectedThread.is_online ? (
+                      <span className="text-[#21c063]">online</span>
+                    ) : selectedThread.last_seen_at ? (
+                      `terakhir dilihat ${formatClock(selectedThread.last_seen_at)}`
                     ) : (
-                      'online'
+                      'offline'
                     )}
                   </p>
                 </div>
@@ -723,6 +732,35 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                   </div>
                 );
               })}
+
+              {/* Live animated typing indicator bubble (real WhatsApp style!) */}
+              {selectedThread.typing_persona && (
+                <div className="anim-slide-up flex items-end gap-1.5 justify-start pt-1">
+                  {selectedThread.kind === 'group' && (
+                    <Avatar
+                      initials={selectedThread.typing_persona.initials}
+                      gradient={selectedThread.typing_persona.avatar_gradient}
+                      size="xs"
+                    />
+                  )}
+                  <div
+                    className={`rounded-2xl px-4 py-3 shadow-sm ${
+                      isDark ? 'bg-[#242626] text-zinc-300' : 'bg-white text-zinc-600'
+                    }`}
+                  >
+                    {selectedThread.kind === 'group' && (
+                      <p className="mb-1 text-[10.5px] font-bold" style={{ color: selectedThread.typing_persona.accent_color }}>
+                        {selectedThread.typing_persona.display_name}
+                      </p>
+                    )}
+                    <span className="inline-flex items-center gap-1">
+                      <span className="typing-dot" />
+                      <span className="typing-dot" />
+                      <span className="typing-dot" />
+                    </span>
+                  </div>
+                </div>
+              )}
 
               {/* Scheduled countdown only visible when spoiler_tags (developer/debug view) is enabled */}
               {state.spoiler_tags && scheduled.length > 0 && (

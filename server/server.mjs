@@ -804,9 +804,23 @@ app.get('/api/chats', (_req, res) => {
           ? { ...last, persona: last.persona_id ? pMap[last.persona_id] || null : null }
           : null,
         typing_persona:
-          typing && typing.deliver_at - Date.now() < 18_000
+          typing && typing.deliver_at - Date.now() < 45_000
             ? pMap[typing.persona_id] || null
             : null,
+        is_online: (() => {
+          if (typing && typing.deliver_at - Date.now() < 45_000) return true;
+          const lastPersonaMsg = db
+            .prepare(`SELECT MAX(delivered_at) as ts FROM chat_messages WHERE thread_id = ? AND sender_type = 'persona' AND status = 'delivered'`)
+            .get(t.id)?.ts || 0;
+          const hb = getSetting(db, 'last_mcp_heartbeat', 0) || 0;
+          const bridgeOn = isBridgeEnabled(db);
+          if (bridgeOn && lastPersonaMsg && Date.now() - lastPersonaMsg < 5 * 60_000) return true;
+          if (hb && Date.now() - hb < 2 * 60_000) return true;
+          return false;
+        })(),
+        last_seen_at: db
+          .prepare(`SELECT MAX(delivered_at) as ts FROM chat_messages WHERE thread_id = ? AND sender_type = 'persona' AND status = 'delivered'`)
+          .get(t.id)?.ts || t.last_message_at || null,
         scheduled_count: db
           .prepare(`SELECT COUNT(*) as c FROM chat_messages WHERE thread_id = ? AND status = 'scheduled'`)
           .get(t.id).c,
@@ -942,13 +956,21 @@ app.post('/api/chats/:threadId/messages', async (req, res) => {
     VALUES (?, 'chat_message', 'chatarsis', ?, ?, ?, 'pending', ?)
   `).run(queueId, msgId, thread.id, JSON.stringify(payload), now);
 
-  // Subtle read-receipt progression (delivered after ~1.5s, read after ~4s if not instant)
+  // Subtle read-receipt progression: delivered at ~1.5s; read only when typing/reply queued or bridge active
   setTimeout(() => {
     try {
       db.prepare(`UPDATE chat_messages SET tick_status = 'delivered' WHERE id = ? AND tick_status = 'sent'`).run(msgId);
       broadcast({ type: 'chat_updated', thread_id: thread.id });
     } catch {}
   }, 1500);
+  if (isBridgeEnabled(db)) {
+    setTimeout(() => {
+      try {
+        db.prepare(`UPDATE chat_messages SET tick_status = 'read' WHERE id = ? AND tick_status = 'delivered'`).run(msgId);
+        broadcast({ type: 'chat_updated', thread_id: thread.id });
+      } catch {}
+    }, 3500);
+  }
 
   if (isBridgeEnabled(db)) {
     runOptionalBridge(db, { id: queueId, event_type: 'chat_message', app: 'chatarsis', target_id: msgId, thread_id: thread.id }, payload, broadcast).catch((err) => {
@@ -1289,7 +1311,18 @@ export function runDeliveryTick(db = getDb()) {
     changed++;
   }
 
-  // 3) Deliver scheduled Chatarsis messages
+  // 3) Flip user messages to 'read' (blue ticks) when a persona starts typing (within 45s of reply delivery!)
+  const soonTyping = db
+    .prepare(`SELECT DISTINCT thread_id FROM chat_messages WHERE status = 'scheduled' AND deliver_at <= ?`)
+    .all(now + 45_000);
+  for (const st of soonTyping) {
+    const upd = db
+      .prepare(`UPDATE chat_messages SET tick_status = 'read' WHERE thread_id = ? AND sender_type = 'user' AND tick_status != 'read'`)
+      .run(st.thread_id);
+    if (upd.changes > 0) touchedThreads.add(st.thread_id);
+  }
+
+  // 4) Deliver scheduled Chatarsis messages
   const dueMessages = db
     .prepare(`SELECT * FROM chat_messages WHERE status = 'scheduled' AND deliver_at <= ?`)
     .all(now);

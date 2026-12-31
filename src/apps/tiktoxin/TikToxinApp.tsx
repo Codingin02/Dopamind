@@ -1264,7 +1264,13 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                   <div className="leading-tight">
                     <p className="text-[16px] font-bold text-white">{activeDmThread.title}</p>
                     <p className="text-[13px] text-[#8a8b91]">
-                      @{activeDmThread.persona?.handle || activeDmThread.id.replace('thread_', '')}
+                      {activeDmThread.typing_persona ? (
+                        <span className="text-[#25f4ee]">Sedang mengetik...</span>
+                      ) : activeDmThread.is_online ? (
+                        <span className="text-emerald-400">Online</span>
+                      ) : (
+                        `@${activeDmThread.persona?.handle || activeDmThread.id.replace('thread_', '')}`
+                      )}
                     </p>
                   </div>
                 </header>
@@ -1322,6 +1328,23 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                       </div>
                     );
                   })}
+                  {activeDmThread.typing_persona && (
+                    <div className="anim-slide-up flex items-end gap-2.5 justify-start pt-1">
+                      <Avatar
+                        initials={activeDmThread.typing_persona.initials}
+                        gradient={activeDmThread.typing_persona.avatar_gradient}
+                        size="xs"
+                        className="!h-[32px] !w-[32px] !text-[10px]"
+                      />
+                      <div className="rounded-2xl bg-[#1f1f23] px-4 py-3 text-zinc-300">
+                        <span className="inline-flex items-center gap-1">
+                          <span className="typing-dot" />
+                          <span className="typing-dot" />
+                          <span className="typing-dot" />
+                        </span>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* TikTok Messages composer bar with Voice Note (id-ID), Emoji & Animated Sticker picker */}
