@@ -819,7 +819,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                 </div>
 
                 {/* Right Floating Action Icons — TikTok Tako + pure white icons (no gray circles!) */}
-                <div className="absolute right-5 bottom-5 z-10 flex flex-col items-center gap-3.5">
+                <div className="absolute right-5 bottom-4 z-10 flex flex-col items-center gap-2.5">
                   <button
                     onClick={() => {
                       setTakoOpen((v) => !v);
@@ -901,8 +901,8 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                   </button>
                 </div>
 
-                {/* Right Vertical Center Up / Down Circular Chevrons (40x40px exact!) */}
-                <div className="absolute top-1/2 right-4 z-10 flex -translate-y-1/2 flex-col gap-4">
+                {/* Right Vertical Up / Down Circular Chevrons positioned cleanly above Tako */}
+                <div className="absolute top-[22%] right-4 z-10 flex flex-col gap-3">
                   <button
                     onClick={() => setActiveIndex((i) => Math.max(0, i - 1))}
                     disabled={activeIndex === 0}
