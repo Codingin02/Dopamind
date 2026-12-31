@@ -439,7 +439,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
             { id: 'explore', label: 'Explore', icon: Compass },
             { id: 'following', label: 'Following', icon: UserCheck },
             { id: 'friends', label: 'Friends', icon: Users },
-            { id: 'messages', label: 'Messages', icon: Send, filled: true, badge: state.counts.unread_chats },
+            { id: 'messages', label: 'Messages', icon: Send, filled: true, badge: state.counts.unread_by_app?.tiktoxin ?? 0 },
             {
               id: 'activity',
               label: 'Activity',
@@ -778,6 +778,19 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                             <span className="w-[2px] h-2.5 bg-[#25f4ee] animate-pulse" style={{ animationDelay: '0.15s' }} />
                           </span>
                         )}
+                      </button>
+                    )}
+
+                    {currentPost.latest_repost && onOpenRepost && (
+                      <button
+                        onClick={() => onOpenRepost({ type: 'post', id: currentPost.id, app: 'tiktoxin', preview: currentPost.title || currentPost.caption })}
+                        className="flex max-w-full items-center gap-1.5 rounded-full bg-[#21c063]/20 border border-[#21c063]/35 px-2.5 py-1 text-[11px] text-white backdrop-blur hover:bg-[#21c063]/30"
+                      >
+                        <Repeat2 className="h-3 w-3 shrink-0 text-[#21c063]" />
+                        <span className="truncate">
+                          <strong>{currentPost.latest_repost.author_name}:</strong> {currentPost.latest_repost.note || 'merepost video ini'}
+                          {(currentPost.repost_notes_count || 0) > 1 ? ` (+${(currentPost.repost_notes_count || 1) - 1})` : ''}
+                        </span>
                       </button>
                     )}
 
@@ -1670,6 +1683,10 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
               await api(`/api/stories/${sid}/repost`, { method: 'POST' }).catch(() => {});
               onRefreshStories();
             }
+          }}
+          onDelete={async (sid) => {
+            await api(`/api/stories/${sid}`, { method: 'DELETE' });
+            onRefreshStories();
           }}
           onReply={async (sid, body) => {
             const res = await api<{ thread_id: string }>(`/api/stories/${sid}/reply`, {

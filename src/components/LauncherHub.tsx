@@ -42,6 +42,10 @@ export const LauncherHub: React.FC<LauncherHubProps> = ({
   const [query, setQuery] = useState('');
   const [view, setView] = useState<'home' | 'library'>('home');
   const [libraryFilter, setLibraryFilter] = useState<'all' | 'tiktoxin' | 'miragram' | 'saved'>('all');
+  const [checkInMood, setCheckInMood] = useState('tenang');
+  const [checkInNote, setCheckInNote] = useState('');
+  const [checkInTama, setCheckInTama] = useState(false);
+  const [checkInSaved, setCheckInSaved] = useState('');
   const [libStats, setLibStats] = useState<{
     cap_per_app_bytes: number;
     cap_total_bytes: number;
@@ -111,7 +115,7 @@ export const LauncherHub: React.FC<LauncherHubProps> = ({
       name: 'Chatarsis',
       subtitle: 'Obrolan reflektif, 5 grup & voice note transkrip id-ID',
       stats: `${threads.length} ruang chat`,
-      badge: state.counts.unread_chats,
+      badge: state.counts.unread_by_app?.chatarsis ?? state.counts.unread_chats,
       gradient: isDark
         ? 'from-[#21c063]/25 via-[#141a18] to-[#0e1014]'
         : 'from-emerald-50 via-white to-white',
@@ -461,6 +465,70 @@ export const LauncherHub: React.FC<LauncherHubProps> = ({
                     </div>
                     <ArrowRight className={`h-4 w-4 ${mutedText}`} />
                   </button>
+
+                  {/* 10-second Private Check-in straight into Cermin Ego */}
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const res = await fetch('/api/check-in', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ mood: checkInMood, note: checkInNote.trim(), share_to_tama: checkInTama }),
+                      });
+                      if (res.ok) {
+                        setCheckInNote('');
+                        setCheckInSaved('Tercatat ke Cermin Ego.');
+                        window.setTimeout(() => setCheckInSaved(''), 2500);
+                      }
+                    }}
+                    className={`rounded-2xl border p-4 space-y-2.5 ${surfaceCls}`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-bold">Check-in Cepat (10 detik)</p>
+                      {checkInSaved && <span className="text-[10px] font-semibold text-[#21c063]">{checkInSaved}</span>}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        { id: 'pede_tinggi', label: 'Pede Tinggi' },
+                        { id: 'fomo', label: 'FOMO' },
+                        { id: 'kesal', label: 'Kesal' },
+                        { id: 'capek', label: 'Capek' },
+                        { id: 'tenang', label: 'Tenang' },
+                      ].map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setCheckInMood(m.id)}
+                          className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold transition ${
+                            checkInMood === m.id
+                              ? 'border-[#21c063] bg-[#21c063]/15 text-[#21c063]'
+                              : isDark
+                                ? 'border-white/10 text-zinc-400 hover:text-white'
+                                : 'border-zinc-300 text-zinc-600'
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+                    <input
+                      value={checkInNote}
+                      onChange={(e) => setCheckInNote(e.target.value)}
+                      placeholder="1 baris jujur soal hari ini (opsional)..."
+                      className={`w-full rounded-xl border px-3 py-1.5 text-[11.5px] outline-none ${
+                        isDark ? 'border-white/10 bg-black/35 text-white' : 'border-zinc-300 bg-zinc-50 text-zinc-900'
+                      }`}
+                    />
+                    <div className="flex items-center justify-between gap-2">
+                      <label className={`flex cursor-pointer items-center gap-1.5 text-[10.5px] ${mutedText}`}>
+                        <input type="checkbox" checked={checkInTama} onChange={(e) => setCheckInTama(e.target.checked)} className="accent-[#21c063]" />
+                        Kirim juga ke Tama
+                      </label>
+                      <button type="submit" className="rounded-lg bg-[#21c063] px-3 py-1 text-[11px] font-bold text-black hover:brightness-110">
+                        Simpan
+                      </button>
+                    </div>
+                  </form>
                 </div>
               </section>
             </div>

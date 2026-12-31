@@ -264,9 +264,9 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
             }`}
           >
             <MessageSquare className={`h-5 w-5 ${paneTab === 'chats' ? 'fill-current' : ''}`} />
-            {state.counts.unread_chats > 0 && (
+            {(state.counts.unread_by_app?.chatarsis ?? state.counts.unread_chats) > 0 && (
               <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#21c063] px-1 text-[9px] font-bold text-black">
-                {state.counts.unread_chats}
+                {state.counts.unread_by_app?.chatarsis ?? state.counts.unread_chats}
               </span>
             )}
           </button>
@@ -1247,6 +1247,11 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
               onRefreshStories();
               onNotify?.(res.reposted ? 'Direpost ke Status saya.' : 'Repost status dibatalkan.');
             }
+          }}
+          onDelete={async (sid) => {
+            await api(`/api/stories/${sid}`, { method: 'DELETE' });
+            onRefreshStories();
+            onNotify?.('Status dihapus.');
           }}
           onReply={async (sid, body) => {
             const res = await api<{ thread_id: string }>(`/api/stories/${sid}/reply`, {

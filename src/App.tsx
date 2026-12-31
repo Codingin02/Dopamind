@@ -43,8 +43,34 @@ export const App: React.FC = () => {
   const [repostTarget, setRepostTarget] = useState<{ type: 'post' | 'story'; id: string; app: 'tiktoxin' | 'miragram' | 'chatarsis'; preview: string } | null>(null);
   const [weekendRecapReady, setWeekendRecapReady] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [sessionSec, setSessionSec] = useState(0);
+  const [nudgeDismissed, setNudgeDismissed] = useState(false);
   const soundEnabledRef = useRef(false);
   const onboardingCheckedRef = useRef(false);
+
+  // Ctrl+K quick jump to Command Center / Cermin Ego from anywhere
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandTab('telemetry');
+        setCommandOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // Gentle anti-doomscroll awareness timer inside social apps
+  useEffect(() => {
+    if (activeApp === 'hub') {
+      setSessionSec(0);
+      setNudgeDismissed(false);
+      return;
+    }
+    const id = window.setInterval(() => setSessionSec((s) => s + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [activeApp]);
 
   useEffect(() => {
     soundEnabledRef.current = Boolean(state?.sound_enabled);
@@ -330,6 +356,29 @@ export const App: React.FC = () => {
         >
           Rekap Mingguan 3D Siap
         </button>
+      )}
+
+      {activeApp !== 'hub' && sessionSec >= 900 && !nudgeDismissed && (
+        <div className="anim-scale-in fixed right-6 bottom-6 z-[58] max-w-xs rounded-2xl border border-amber-400/35 bg-[#16181c]/95 p-4 text-xs text-white shadow-2xl backdrop-blur">
+          <p className="font-bold text-amber-300">Jeda Kesadaran · {Math.floor(sessionSec / 60)} menit</p>
+          <p className="mt-1 text-zinc-300 leading-relaxed">
+            Sudah {Math.floor(sessionSec / 60)} menit di {activeApp === 'tiktoxin' ? 'TikToxin' : activeApp === 'miragram' ? 'Miragram' : 'Chatarsis'}. Tarik napas 4 detik dulu — masih perlu lanjut atau balik istirahat?
+          </p>
+          <div className="mt-3 flex gap-2">
+            <button
+              onClick={() => { setActiveApp('hub'); setNudgeDismissed(true); }}
+              className="flex-1 rounded-xl bg-[#21c063] py-1.5 font-bold text-black hover:brightness-110"
+            >
+              Istirahat dulu
+            </button>
+            <button
+              onClick={() => setNudgeDismissed(true)}
+              className="rounded-xl border border-white/15 px-3 py-1.5 text-zinc-300 hover:bg-white/10"
+            >
+              Lanjut
+            </button>
+          </div>
+        </div>
       )}
 
       {toast && (

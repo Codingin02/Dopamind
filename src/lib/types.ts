@@ -88,6 +88,7 @@ export interface AppStateOverview {
     scheduled_reactions: number;
     unread_notifications: number;
     unread_chats: number;
+    unread_by_app?: { chatarsis: number; miragram: number; tiktoxin: number };
   };
   avg_ego_heat: number;
 }
@@ -145,6 +146,16 @@ export interface Post {
   scheduled_count: number;
   next_delivery_at: number | null;
   seen_ignore_count: number;
+  repost_notes_count?: number;
+  latest_repost?: {
+    id: string;
+    author_type: 'user' | 'persona';
+    author_persona_id: string | null;
+    author_name: string;
+    note: string;
+    likes_count: number;
+    created_at: number;
+  } | null;
 }
 
 export interface Story {

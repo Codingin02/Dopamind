@@ -525,6 +525,16 @@ function enrichPost(db, row, pMap) {
     .get(row.id).c;
 
   const psychPatterns = safeParseJson(row.psych_patterns_json, []);
+  const latestRepost = db
+    .prepare(
+      `SELECT id, author_type, author_persona_id, note, likes_count, created_at
+       FROM reposts WHERE target_type = 'post' AND target_id = ?
+       ORDER BY created_at DESC LIMIT 1`
+    )
+    .get(row.id);
+  const repostNotesCount = db
+    .prepare(`SELECT COUNT(*) as c FROM reposts WHERE target_type = 'post' AND target_id = ?`)
+    .get(row.id).c;
 
   return {
     ...row,
@@ -541,6 +551,13 @@ function enrichPost(db, row, pMap) {
       .filter(Boolean)
       .sort((a, b) => a - b)[0] || null,
     seen_ignore_count: seenCount,
+    repost_notes_count: repostNotesCount,
+    latest_repost: latestRepost
+      ? {
+          ...latestRepost,
+          author_name: latestRepost.author_type === 'user' ? 'Kamu' : pMap[latestRepost.author_persona_id]?.display_name || 'Seseorang',
+        }
+      : null,
   };
 }
 
@@ -550,7 +567,14 @@ function getOverviewState(db) {
   const scheduledMessages = db.prepare(`SELECT COUNT(*) as c FROM chat_messages WHERE status = 'scheduled'`).get().c;
   const scheduledReactions = db.prepare(`SELECT COUNT(*) as c FROM reactions WHERE status = 'scheduled'`).get().c;
   const unreadNotifs = db.prepare(`SELECT COUNT(*) as c FROM notifications WHERE read = 0`).get().c;
-  const unreadChats = db.prepare(`SELECT COALESCE(SUM(unread_count), 0) as c FROM chat_threads`).get().c;
+  const unreadByAppRows = db
+    .prepare(`SELECT app, COALESCE(SUM(unread_count), 0) as c FROM chat_threads WHERE archived = 0 GROUP BY app`)
+    .all();
+  const unreadByApp = { chatarsis: 0, miragram: 0, tiktoxin: 0 };
+  for (const r of unreadByAppRows) {
+    if (r.app in unreadByApp) unreadByApp[r.app] = r.c;
+  }
+  const unreadChats = unreadByApp.chatarsis + unreadByApp.miragram + unreadByApp.tiktoxin;
   const latestTel = db
     .prepare(`SELECT AVG(ego_heat) as avg_heat FROM (SELECT ego_heat FROM telemetry ORDER BY created_at DESC LIMIT 10)`)
     .get();
@@ -575,6 +599,7 @@ function getOverviewState(db) {
       scheduled_reactions: scheduledReactions,
       unread_notifications: unreadNotifs,
       unread_chats: unreadChats,
+      unread_by_app: unreadByApp,
     },
     avg_ego_heat: Math.round(latestTel?.avg_heat || 0),
   };
@@ -1105,6 +1130,59 @@ app.post('/api/stories/:id/seen', (req, res) => {
   const info = db.prepare('UPDATE stories SET seen_by_user = 1 WHERE id = ? AND seen_by_user = 0').run(req.params.id);
   if (info.changes > 0) broadcast({ type: 'stories_updated' });
   res.json({ ok: true });
+});
+
+app.delete('/api/stories/:id', (req, res) => {
+  const db = getDb();
+  const s = db.prepare('SELECT * FROM stories WHERE id = ?').get(req.params.id);
+  if (!s) return res.status(404).json({ error: 'Status tidak ditemukan' });
+  if (s.author_type !== 'user') return res.status(403).json({ error: 'Hanya bisa menghapus status milik sendiri.' });
+  db.prepare(`DELETE FROM reposts WHERE target_type = 'story' AND target_id = ?`).run(s.id);
+  db.prepare('DELETE FROM stories WHERE id = ?').run(s.id);
+  broadcast({ type: 'stories_updated' });
+  res.json({ ok: true });
+});
+
+app.post('/api/check-in', (req, res) => {
+  const db = getDb();
+  const MOODS = {
+    pede_tinggi: { label: 'Pede Tinggi', heat: 78, pattern: 'hubris_overconfidence' },
+    fomo: { label: 'FOMO / Gelisah', heat: 70, pattern: 'fomo_chasing' },
+    kesal: { label: 'Kesal / Panas', heat: 74, pattern: 'high_arousal' },
+    capek: { label: 'Capek / Kosong', heat: 44, pattern: 'vulnerability' },
+    tenang: { label: 'Tenang / Membumi', heat: 20, pattern: 'genuine_reflection' },
+  };
+  const key = String(req.body?.mood || 'tenang');
+  const meta = MOODS[key] || MOODS.tenang;
+  const note = String(req.body?.note || '').trim();
+  const shareToTama = Boolean(req.body?.share_to_tama);
+  const now = Date.now();
+  const summary = note ? `Check-in (${meta.label}): ${note}` : `Check-in harian: ${meta.label}`;
+  const telId = uid('tel');
+  db.prepare(`
+    INSERT INTO telemetry (
+      id, source_app, target_type, target_id, domain, patterns_json, ego_heat,
+      reflection_summary, grounding_prompt, created_by, created_at
+    ) VALUES (?, 'chatarsis', 'check_in', ?, 'emotion_vent', ?, ?, ?, 'Tarik napas 4 detik sebelum ambil keputusan berikutnya.', 'user', ?)
+  `).run(telId, telId, JSON.stringify([meta.pattern]), meta.heat, summary, now);
+
+  if (shareToTama && note) {
+    const msgId = uid('msg');
+    db.prepare(`
+      INSERT INTO chat_messages (
+        id, thread_id, sender_type, persona_id, body, media_type, tick_status, status, deliver_at, delivered_at, created_at
+      ) VALUES (?, 'thread_antigravity', 'user', NULL, ?, 'text', 'delivered', 'delivered', ?, ?, ?)
+    `).run(msgId, `[Check-in · ${meta.label}] ${note}`, now, now, now);
+    db.prepare('UPDATE chat_threads SET last_message_at = ? WHERE id = ?').run(now, 'thread_antigravity');
+    db.prepare(`
+      INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at)
+      VALUES (?, 'chat_message', 'chatarsis', ?, 'thread_antigravity', ?, 'pending', ?)
+    `).run(uid('mcpq'), msgId, JSON.stringify({ thread_id: 'thread_antigravity', app: 'chatarsis', user_message: note, mood: key, ego_heat: meta.heat }), now);
+    broadcast({ type: 'chat_updated', thread_id: 'thread_antigravity' });
+  }
+
+  broadcast({ type: 'state_updated' });
+  res.status(201).json({ ok: true, id: telId, ego_heat: meta.heat, mood: meta.label });
 });
 
 app.post('/api/stories/:id/like', (req, res) => {

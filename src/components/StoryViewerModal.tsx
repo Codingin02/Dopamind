@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  X, Send, Music, Volume2, VolumeX, ChevronLeft, ChevronRight, ChevronUp, Eye, Check, Heart, Repeat2,
+  X, Send, Music, Volume2, VolumeX, ChevronLeft, ChevronRight, ChevronUp, Eye, Check, Heart, Repeat2, Trash2,
 } from 'lucide-react';
 import type { Story, UserProfile } from '../lib/types';
 import { Avatar } from './Avatar';
@@ -16,6 +16,7 @@ interface StoryViewerModalProps {
   onSeen: (storyId: string) => void;
   onLike?: (storyId: string) => Promise<void> | void;
   onRepost?: (storyId: string) => Promise<void> | void;
+  onDelete?: (storyId: string) => Promise<void> | void;
   onReply: (storyId: string, body: string) => Promise<void> | void;
 }
 
@@ -34,6 +35,7 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
   onSeen,
   onLike,
   onRepost,
+  onDelete,
   onReply,
 }) => {
   const startIdx = Math.max(0, stories.findIndex((s) => s.id === initialStoryId));
@@ -262,6 +264,19 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
                   title={muted ? 'Nyalakan suara' : 'Bisukan'}
                 >
                   {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+                </button>
+              )}
+              {story.author_type === 'user' && onDelete && (
+                <button
+                  onClick={async () => {
+                    if (!window.confirm('Hapus status ini?')) return;
+                    await onDelete(story.id);
+                    onClose();
+                  }}
+                  className="anim-btn-press flex h-8 w-8 items-center justify-center rounded-full bg-black/40 text-rose-300 backdrop-blur hover:bg-rose-600 hover:text-white"
+                  title="Hapus status saya"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
                 </button>
               )}
               <button

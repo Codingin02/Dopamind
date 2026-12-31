@@ -134,6 +134,8 @@ export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onCl
       setResolvedEmbed(res);
       setMediaUrls([res.canonical_url]);
       setMediaType('video');
+      if (res.provider === 'tiktok') setApp('tiktoxin');
+      else if (res.provider === 'instagram') setApp('miragram');
       if (!title.trim() && res.author_name) setTitle(`@${res.author_name}`);
       if (!caption.trim() && res.title) setCaption(res.title);
     } catch (err: any) {
@@ -309,6 +311,26 @@ export const UploadModal: React.FC<UploadModalProps> = ({ open, defaultApp, onCl
                     isDark ? 'border-white/12 bg-black/45 text-white' : 'border-zinc-300 bg-zinc-50 text-zinc-900'
                   }`}
                 />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const clip = await navigator.clipboard.readText();
+                      if (clip?.trim()) {
+                        setLinkInput(clip.trim());
+                        resolveLink(clip.trim());
+                      }
+                    } catch {
+                      setError('Izinkan akses clipboard atau tekan Ctrl+V di kolom link.');
+                    }
+                  }}
+                  className={`shrink-0 rounded-xl border px-3 py-2 text-xs font-semibold ${
+                    isDark ? 'border-white/12 text-zinc-300 hover:bg-white/10' : 'border-zinc-300 text-zinc-700 hover:bg-zinc-100'
+                  }`}
+                  title="Tempel link dari clipboard"
+                >
+                  Tempel
+                </button>
                 <button
                   type="button"
                   onClick={() => resolveLink()}

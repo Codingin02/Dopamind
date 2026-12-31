@@ -282,7 +282,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
               icon: Send,
               filled: section === 'messages',
               active: section === 'messages',
-              badge: state.counts.unread_chats,
+              badge: state.counts.unread_by_app?.miragram ?? 0,
               onClick: () => { setSection('messages'); setSearchOpen(false); setNotifOpen(false); },
             },
             {
@@ -788,6 +788,18 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                         </button>
                       )}
                     </div>
+
+                    {post.latest_repost && onOpenRepost && (
+                      <button
+                        onClick={() => onOpenRepost({ type: 'post', id: post.id, app: 'miragram', preview: post.title || post.caption })}
+                        className="mt-1.5 inline-flex max-w-full items-center gap-1.5 rounded-full border border-[#21c063]/35 bg-[#21c063]/10 px-2.5 py-0.5 text-[11.5px] hover:bg-[#21c063]/20"
+                      >
+                        <Repeat2 className="h-3 w-3 shrink-0 text-[#21c063]" />
+                        <span className="truncate">
+                          <strong>{post.latest_repost.author_name}:</strong> {post.latest_repost.note || 'merepost ini'}
+                        </span>
+                      </button>
+                    )}
 
                     <div className="mt-1 flex flex-wrap items-center gap-3 px-0.5 text-[12px]" style={{ color: 'var(--ig-secondary-text)' }}>
                       <span>{post.views_count} views</span>
@@ -1375,12 +1387,12 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
           <span className="flex items-center gap-2.5 text-[15px] font-semibold">
             <span className="relative">
               <Send className="h-5 w-5" strokeWidth={1.9} />
-              {state.counts.unread_chats > 0 && (
+              {(state.counts.unread_by_app?.miragram ?? 0) > 0 && (
                 <span
                   className="absolute -top-2 -right-2 flex h-[16px] min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-bold text-white"
                   style={{ backgroundColor: 'var(--ig-badge)' }}
                 >
-                  {state.counts.unread_chats}
+                  {state.counts.unread_by_app?.miragram}
                 </span>
               )}
             </span>
@@ -1601,6 +1613,10 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
               await api(`/api/stories/${sid}/repost`, { method: 'POST' }).catch(() => {});
               onRefreshStories();
             }
+          }}
+          onDelete={async (sid) => {
+            await api(`/api/stories/${sid}`, { method: 'DELETE' });
+            onRefreshStories();
           }}
           onReply={async (sid, body) => {
             const res = await api<{ thread_id: string }>(`/api/stories/${sid}/reply`, {
