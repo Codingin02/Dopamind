@@ -237,8 +237,8 @@ export const LauncherHub: React.FC<LauncherHubProps> = ({
       )}
 
       {/* Main Launcher Canvas */}
-      <main className={`flex flex-1 min-w-0 min-h-0 flex-col overflow-y-auto scroll-safe px-4 sm:px-6 lg:px-8 py-4 sm:py-6 ${isMobile ? 'pb-28' : 'pb-10'}`}>
-        <div className="mx-auto w-full max-w-[1220px] space-y-7">
+      <main className={`flex flex-1 min-w-0 min-h-0 flex-col overflow-y-auto overflow-x-hidden scroll-safe ${isMobile ? 'pt-safe px-3.5 pb-[calc(5.25rem+var(--dm-safe-bottom))]' : 'px-4 sm:px-6 lg:px-8 py-4 sm:py-6 pb-10'}`}>
+        <div className="mx-auto w-full min-w-0 max-w-[1220px] space-y-6 sm:space-y-7">
           {/* Top Bar */}
           <header className="anim-slide-up flex flex-wrap items-center justify-between gap-4">
             <DopamindLogo

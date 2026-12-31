@@ -434,7 +434,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
       {/* 2026 WhatsApp Web Chat List Pane (fluid desktop width / Mobile full-width when mobileView === 'list') */}
       {(!isMobile || mobileView === 'list') && (
       <aside
-        className={`flex min-h-0 ${isMobile ? 'w-full pb-[calc(4.5rem+env(safe-area-inset-bottom))]' : 'w-[280px] lg:w-[330px] xl:w-[370px] border-r'} shrink-0 flex-col ${
+        className={`flex min-h-0 overflow-x-hidden ${isMobile ? 'w-full pt-safe pb-[calc(4.5rem+var(--dm-safe-bottom))]' : 'w-[280px] lg:w-[330px] xl:w-[370px] border-r'} shrink-0 flex-col ${
           isDark ? 'border-white/[0.08] bg-[#161717]' : 'border-zinc-200 bg-white'
         }`}
       >
@@ -818,14 +818,18 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
 
       {/* Main Active Chat Window */}
       {(!isMobile || mobileView === 'room') && (
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden overflow-x-hidden">
         {selectedThread ? (
           <>
             {/* Chat Header (64px, #161717 dark, Video/Phone/Search/Info like 2026 WA Web) */}
             <header
-              className={`flex h-[64px] shrink-0 items-center justify-between border-b px-3 sm:px-5 ${
+              className={`flex shrink-0 items-center justify-between border-b px-3 sm:px-5 ${
                 isDark ? 'border-white/[0.08] bg-[#161717]' : 'border-zinc-200 bg-white'
               }`}
+              style={{
+                paddingTop: isMobile ? 'var(--dm-safe-top)' : undefined,
+                minHeight: isMobile ? 'calc(60px + var(--dm-safe-top))' : '64px',
+              }}
             >
               <div className="flex min-w-0 flex-1 items-center gap-2">
                 {isMobile && (

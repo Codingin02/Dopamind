@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 export interface DopamindAndroidBridge {
   isAndroid?: () => boolean;
   getServerUrl?: () => string;
+  getSafeInsetsJson?: () => string;
   openServerSettings?: () => void;
   copyText?: (text: string) => void;
   openExternalApp?: (url: string) => void;
@@ -103,6 +104,23 @@ export function openAndroidServerSettings(): void {
     if (window.DopamindAndroid?.openServerSettings) {
       window.DopamindAndroid.openServerSettings();
       return;
+    }
+  } catch {}
+}
+
+export function initNativeAndroidChrome(): void {
+  if (typeof window === 'undefined' || !isAndroidClient()) return;
+  try {
+    document.body?.classList.add('android-native');
+    const raw = window.DopamindAndroid?.getSafeInsetsJson?.();
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (typeof parsed?.top === 'number') {
+        document.documentElement.style.setProperty('--dm-safe-top', `${Math.max(0, parsed.top)}px`);
+      }
+      if (typeof parsed?.bottom === 'number') {
+        document.documentElement.style.setProperty('--dm-safe-bottom', `${Math.max(0, parsed.bottom)}px`);
+      }
     }
   } catch {}
 }

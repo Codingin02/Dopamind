@@ -331,6 +331,11 @@ const embedPlayerSrc = fs.readFileSync(path.resolve('src/components/EmbedPlayer.
 assert.ok(embedPlayerSrc.includes('/api/tiktok/stream/'), 'EmbedPlayer must stream TikTok videos inline via local proxy');
 const miragramSrc = fs.readFileSync(path.resolve('src/apps/miragram/MiragramApp.tsx'), 'utf8');
 assert.ok(miragramSrc.includes('startReplyToComment') && miragramSrc.includes('parent_id:'), 'MiragramApp must support threaded comment replies (Balas)');
+const tiktoxinSrc = fs.readFileSync(path.resolve('src/apps/tiktoxin/TikToxinApp.tsx'), 'utf8');
+assert.ok(tiktoxinSrc.includes('snap-y snap-mandatory'), 'TikToxinApp must use vertical snap-scroll feed');
+assert.ok(!tiktoxinSrc.includes('↑ Prev') && !tiktoxinSrc.includes('Next ↓'), 'TikToxinApp must not render Prev/Next footer buttons');
+const mainActivitySrc = fs.readFileSync(path.resolve('android/app/src/main/java/com/dopamind/app/MainActivity.kt'), 'utf8');
+assert.ok(mainActivitySrc.includes('WindowInsetsControllerCompat') && mainActivitySrc.includes('statusBars()') && mainActivitySrc.includes('LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES'), 'MainActivity.kt must configure immersive status bar hiding and shortEdges cutout');
 
 // Verify all 4 transparent brand logo PNGs exist in public/logos/
 for (const brand of ['dopamind', 'tiktoxin', 'chatarsis', 'miragram']) {

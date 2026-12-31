@@ -4,6 +4,7 @@ const CACHE_TTL_MS = 30 * 60_000;
 const RESOLVE_MIN_GAP_MS = 1100;
 const RESOLVE_TIMEOUT_MS = 10_000;
 const STREAM_TIMEOUT_MS = 20_000;
+const MAX_OPEN_RANGE_CHUNK = 4 * 1024 * 1024;
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
@@ -127,33 +128,67 @@ export async function resolveTikTokStream(videoId, rawUrl, { forceRefresh = fals
   return task;
 }
 
+function normalizeUpstreamRange(rangeHeader) {
+  if (typeof rangeHeader !== 'string') return rangeHeader;
+  const m = rangeHeader.trim().match(/^bytes=(\d+)-$/i);
+  if (!m) return rangeHeader;
+  const start = Number(m[1]);
+  if (!Number.isFinite(start) || start < 0) return rangeHeader;
+  return `bytes=${start}-${start + MAX_OPEN_RANGE_CHUNK - 1}`;
+}
+
 async function fetchUpstreamRange(url, rangeHeader, signal) {
   const headers = {
     'User-Agent': UA,
     Referer: 'https://www.tiktok.com/',
     Accept: '*/*',
   };
-  if (rangeHeader) headers.Range = rangeHeader;
-  const combinedSignal = signal
-    ? AbortSignal.any([signal, AbortSignal.timeout(STREAM_TIMEOUT_MS)])
-    : AbortSignal.timeout(STREAM_TIMEOUT_MS);
-  return fetch(url, { method: 'GET', headers, redirect: 'follow', signal: combinedSignal });
+  if (rangeHeader) headers.Range = normalizeUpstreamRange(rangeHeader);
+
+  const fetchAc = new AbortController();
+  const onParentAbort = () => fetchAc.abort(signal.reason);
+  if (signal) {
+    if (signal.aborted) fetchAc.abort(signal.reason);
+    else signal.addEventListener('abort', onParentAbort, { once: true });
+  }
+  const headerTimer = setTimeout(() => fetchAc.abort(new Error('Upstream header timeout')), STREAM_TIMEOUT_MS);
+  try {
+    return await fetch(url, { method: 'GET', headers, redirect: 'follow', signal: fetchAc.signal });
+  } finally {
+    clearTimeout(headerTimer);
+  }
 }
 
-export async function streamTikTokVideo(req, res, { videoId, rawUrl }) {
+export async function streamTikTokVideo(req, res, { videoId, rawUrl, forceRefresh = false }) {
   const id = String(videoId || '').trim();
   if (!isValidTikTokId(id)) {
     return res.status(400).json({ error: 'ID video TikTok tidak valid.' });
   }
 
   const ac = new AbortController();
-  const onClose = () => {
-    if (!res.writableEnded) ac.abort();
+  let activeNodeStream = null;
+  let cleanedUp = false;
+
+  const cleanup = () => {
+    if (cleanedUp) return;
+    cleanedUp = true;
+    res.off('close', onClientClose);
+    res.off('finish', cleanup);
   };
-  req.on('close', onClose);
+
+  const onClientClose = () => {
+    if (!res.writableEnded) {
+      ac.abort();
+      if (activeNodeStream && !activeNodeStream.destroyed) activeNodeStream.destroy();
+    }
+    cleanup();
+  };
+
+  res.on('close', onClientClose);
+  res.on('finish', cleanup);
 
   try {
-    let entry = await resolveTikTokStream(id, rawUrl);
+    let entry = await resolveTikTokStream(id, rawUrl, { forceRefresh });
     const rangeHeader = req.headers.range;
     const candidates = [entry.primaryUrl, entry.fallbackUrl].filter(Boolean);
     let upstream = null;
@@ -173,7 +208,7 @@ export async function streamTikTokVideo(req, res, { videoId, rawUrl }) {
     }
 
     // Retry once with a fresh resolve if cached signed CDN URL expired
-    if (!upstream && !ac.signal.aborted) {
+    if (!upstream && !ac.signal.aborted && !forceRefresh) {
       entry = await resolveTikTokStream(id, rawUrl, { forceRefresh: true });
       const freshCandidates = [entry.primaryUrl, entry.fallbackUrl].filter(Boolean);
       for (const url of freshCandidates) {
@@ -199,14 +234,18 @@ export async function streamTikTokVideo(req, res, { videoId, rawUrl }) {
     res.status(upstream.status);
     res.setHeader('Content-Type', upstream.headers.get('content-type') || 'video/mp4');
     res.setHeader('Accept-Ranges', upstream.headers.get('accept-ranges') || 'bytes');
-    res.setHeader('Cache-Control', 'private, max-age=1800');
+    res.setHeader('Cache-Control', 'no-store');
     const cl = upstream.headers.get('content-length');
     if (cl) res.setHeader('Content-Length', cl);
     const cr = upstream.headers.get('content-range');
     if (cr) res.setHeader('Content-Range', cr);
 
     const nodeStream = Readable.fromWeb(upstream.body);
-    nodeStream.on('error', () => {
+    activeNodeStream = nodeStream;
+    nodeStream.on('error', (err) => {
+      if (!ac.signal.aborted && !res.writableEnded) {
+        console.warn('[tiktok_stream] pipe error:', id, err?.code || err?.message || err);
+      }
       if (!res.headersSent) res.status(502).end();
       else res.destroy();
     });
@@ -219,6 +258,6 @@ export async function streamTikTokVideo(req, res, { videoId, rawUrl }) {
       res.destroy();
     }
   } finally {
-    req.off('close', onClose);
+    if (!activeNodeStream) cleanup();
   }
 }

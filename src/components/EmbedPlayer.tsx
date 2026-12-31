@@ -9,6 +9,8 @@ interface EmbedPlayerProps {
   mode?: 'feed' | 'theater' | 'story';
   className?: string;
   compact?: boolean;
+  nativeMobile?: boolean;
+  onDoubleTap?: () => void;
 }
 
 const IG_FALLBACK_HEIGHT: Record<string, number> = {
@@ -24,8 +26,9 @@ const IG_FALLBACK_HEIGHT: Record<string, number> = {
  * Read-only player for public TikTok & Instagram Reels/Posts.
  * - TikTok plays directly inline via local range proxy (/api/tiktok/stream/:id)
  *   so videos never hit TikTok's "Watch this video on TikTok" iframe wall.
+ * - When nativeMobile=true, TikTok renders full-bleed with tap-to-pause, crisp
+ *   floating controls, and zero bulky browser bar so vertical snap-scroll feels native.
  * - Instagram keeps its official dynamic uncropped iframe embed.
- * Slim top bar sits ABOVE the player so it never crops or overlaps video controls.
  */
 export const EmbedPlayer: React.FC<EmbedPlayerProps> = ({
   embed,
@@ -33,15 +36,43 @@ export const EmbedPlayer: React.FC<EmbedPlayerProps> = ({
   mode = 'feed',
   className = '',
   compact = false,
+  nativeMobile = false,
+  onDoubleTap,
 }) => {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const lastTapRef = useRef<number>(0);
   const [reloadTick, setReloadTick] = useState(0);
   const [ttMode, setTtMode] = useState<'direct' | 'v1' | 'v2'>('direct');
   const [ttLoading, setTtLoading] = useState(true);
-  const [muted, setMuted] = useState(false);
-  const [autoplayMutedHint, setAutoplayMutedHint] = useState(false);
+  const [ttPaused, setTtPaused] = useState(false);
+  const [ttProgress, setTtProgress] = useState(0);
+  const [directAttempt, setDirectAttempt] = useState(0);
+  const [ttErrorDetail, setTtErrorDetail] = useState<string>('');
+  const [muted, setMuted] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem('dm_tt_unmuted') !== '1';
+    } catch {
+      return true;
+    }
+  });
+  const [autoplayMutedHint, setAutoplayMutedHint] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem('dm_tt_unmuted') !== '1';
+    } catch {
+      return true;
+    }
+  });
+  const [audioFallbackUsed, setAudioFallbackUsed] = useState(false);
   const [igHeight, setIgHeight] = useState<number>(IG_FALLBACK_HEIGHT[aspectRatio] || 680);
+
+  const bindVideoRef = (el: HTMLVideoElement | null) => {
+    (videoRef as React.MutableRefObject<HTMLVideoElement | null>).current = el;
+    if (el) {
+      el.defaultMuted = muted;
+      el.muted = muted;
+    }
+  };
 
   useEffect(() => {
     setIgHeight(IG_FALLBACK_HEIGHT[aspectRatio] || 680);
@@ -51,7 +82,12 @@ export const EmbedPlayer: React.FC<EmbedPlayerProps> = ({
     if (embed.provider === 'tiktok') {
       setTtMode('direct');
       setTtLoading(true);
-      setAutoplayMutedHint(false);
+      setTtPaused(false);
+      setTtProgress(0);
+      setDirectAttempt(0);
+      setTtErrorDetail('');
+      setAudioFallbackUsed(false);
+      setAutoplayMutedHint(muted);
     }
   }, [embed.provider, embed.id]);
 
@@ -96,7 +132,8 @@ export const EmbedPlayer: React.FC<EmbedPlayerProps> = ({
 
   const isWide = aspectRatio === '16:9' || aspectRatio === '4:3';
   const referrerPolicy = embed.provider === 'tiktok' ? 'strict-origin-when-cross-origin' : 'no-referrer';
-  const directStreamUrl = `/api/tiktok/stream/${embed.id}?url=${encodeURIComponent(embed.originalUrl)}${reloadTick ? `&r=${reloadTick}` : ''}`;
+  const needsRefresh = reloadTick > 0 || (directAttempt > 0 && !audioFallbackUsed);
+  const directStreamUrl = `/api/tiktok/stream/${embed.id}?url=${encodeURIComponent(embed.originalUrl)}${needsRefresh ? `&refresh=1&r=${reloadTick}-${directAttempt}` : directAttempt > 0 ? `&m=1&r=${directAttempt}` : ''}`;
 
   const activeIframeSrc =
     embed.provider === 'tiktok' && ttMode === 'v2' && embed.embedV2Url
@@ -105,30 +142,85 @@ export const EmbedPlayer: React.FC<EmbedPlayerProps> = ({
 
   const cycleTtMode = () => {
     setTtLoading(true);
+    setTtPaused(false);
     setTtMode((prev) => (prev === 'direct' ? 'v1' : prev === 'v1' ? 'v2' : 'direct'));
+  };
+
+  const handleDirectError = (e: React.SyntheticEvent<HTMLVideoElement>) => {
+    const v = e.currentTarget;
+    const err = v.error;
+    const code = err?.code ?? 0;
+    const msg = err?.message || '';
+    // Ignore benign browser-initiated Range abort (MEDIA_ERR_ABORTED = 1)
+    if (code === 1) return;
+    const detail = `code=${code}${msg ? ':' + msg : ''},rs=${v.readyState},ns=${v.networkState}`;
+    setTtErrorDetail(detail);
+    console.warn('[TikToxin Direct error]', embed.id, detail);
+    const isAudioErr = code === 3 && /audio/i.test(msg);
+    if (isAudioErr && !audioFallbackUsed) {
+      try { sessionStorage.removeItem('dm_tt_unmuted'); } catch {}
+      setMuted(true);
+      setAutoplayMutedHint(true);
+      setAudioFallbackUsed(true);
+      setTtLoading(true);
+      setDirectAttempt((a) => a + 1);
+      return;
+    }
+    if (directAttempt < 1) {
+      setTtLoading(true);
+      setDirectAttempt((a) => a + 1);
+      return;
+    }
+    setTtLoading(false);
+    setTtMode('v1');
   };
 
   const handleDirectReady = () => {
     setTtLoading(false);
     const v = videoRef.current;
     if (!v) return;
-    v.play().catch((err: any) => {
-      if (err?.name === 'NotAllowedError') {
-        setMuted(true);
-        setAutoplayMutedHint(true);
-        v.muted = true;
-        v.play().catch(() => {});
+    v.play()
+      .then(() => setTtPaused(false))
+      .catch((err: any) => {
+        if (err?.name === 'NotAllowedError') {
+          setMuted(true);
+          setAutoplayMutedHint(true);
+          v.muted = true;
+          v.play().then(() => setTtPaused(false)).catch(() => setTtPaused(true));
+        }
+      });
+  };
+
+  const toggleMute = () => {
+    setMuted((prev) => {
+      const next = !prev;
+      try { sessionStorage.setItem('dm_tt_unmuted', next ? '0' : '1'); } catch {}
+      if (!next) setAutoplayMutedHint(false);
+      const v = videoRef.current;
+      if (v) {
+        v.defaultMuted = next;
+        v.muted = next;
+        if (!next && v.paused) v.play().then(() => setTtPaused(false)).catch(() => {});
       }
+      return next;
     });
   };
 
-  const unmuteDirect = () => {
-    setMuted(false);
-    setAutoplayMutedHint(false);
+  const handleMobileTap = () => {
+    const now = Date.now();
+    if (now - lastTapRef.current < 260) {
+      lastTapRef.current = 0;
+      onDoubleTap?.();
+      return;
+    }
+    lastTapRef.current = now;
     const v = videoRef.current;
-    if (v) {
-      v.muted = false;
-      v.play().catch(() => {});
+    if (!v) return;
+    if (v.paused) {
+      v.play().then(() => setTtPaused(false)).catch(() => {});
+    } else {
+      v.pause();
+      setTtPaused(true);
     }
   };
 
@@ -203,12 +295,102 @@ export const EmbedPlayer: React.FC<EmbedPlayerProps> = ({
 
   // TikTok direct inline video player (bypasses "Watch this video on TikTok" iframe wall)
   if (embed.provider === 'tiktok' && ttMode === 'direct') {
+    if (nativeMobile) {
+      return (
+        <div
+          data-video-error={ttErrorDetail || undefined}
+          className={`relative flex h-full w-full min-h-0 flex-col overflow-hidden bg-black ${className}`}
+          style={{ touchAction: 'pan-y' }}
+        >
+          <video
+            ref={bindVideoRef}
+            key={directStreamUrl}
+            src={directStreamUrl}
+            autoPlay
+            loop
+            playsInline
+            muted={muted}
+            preload="auto"
+            onClick={handleMobileTap}
+            onLoadStart={() => setTtLoading(true)}
+            onLoadedData={handleDirectReady}
+            onCanPlay={() => setTtLoading(false)}
+            onTimeUpdate={(e) => {
+              const v = e.currentTarget;
+              if (v.duration > 0) setTtProgress((v.currentTime / v.duration) * 100);
+            }}
+            onError={handleDirectError}
+            style={{ touchAction: 'pan-y' }}
+            className="h-full w-full bg-black object-contain"
+          />
+
+          {ttLoading && (
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/55 text-xs text-zinc-200">
+              <Loader2 className="h-7 w-7 animate-spin text-[#E58E26]" />
+              <span>Memuat video...</span>
+            </div>
+          )}
+
+          {ttPaused && !ttLoading && (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm">
+                <Play className="ml-1 h-8 w-8 fill-white" />
+              </div>
+            </div>
+          )}
+
+          {/* Compact floating glass pills positioned safely below status cutout */}
+          <div
+            className="absolute right-3 z-30 flex items-center gap-1.5"
+            style={{ top: 'calc(var(--dm-safe-top) + 10px)' }}
+          >
+            <button
+              type="button"
+              onClick={toggleMute}
+              aria-label={muted ? 'Nyalakan suara' : 'Bisukan'}
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md active:scale-95"
+            >
+              {muted ? <VolumeX className="h-4 w-4 text-[#E58E26]" /> : <Volume2 className="h-4 w-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTtLoading(true);
+                setReloadTick((n) => n + 1);
+              }}
+              aria-label="Muat ulang video"
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md active:scale-95"
+            >
+              <RotateCw className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          {autoplayMutedHint && muted && !ttLoading && (
+            <button
+              type="button"
+              onClick={toggleMute}
+              className="absolute left-3 z-30 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/70 px-3 py-1.5 text-[11px] font-semibold text-white backdrop-blur"
+              style={{ top: 'calc(var(--dm-safe-top) + 46px)' }}
+            >
+              <VolumeX className="h-3.5 w-3.5 text-[#E58E26]" />
+              <span>Aktifkan Suara</span>
+            </button>
+          )}
+
+          {/* Crisp 2.5px playback progress bar */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-[2.5px] bg-white/15">
+            <div className="h-full bg-[#fe2c55] transition-all duration-150" style={{ width: `${Math.min(100, ttProgress)}%` }} />
+          </div>
+        </div>
+      );
+    }
+
     return (
-      <div className={`flex h-full w-full min-h-0 flex-col overflow-hidden bg-black ${className}`}>
+      <div data-video-error={ttErrorDetail || undefined} className={`flex h-full w-full min-h-0 flex-col overflow-hidden bg-black ${className}`}>
         {topBar}
         <div className="relative flex flex-1 min-h-0 w-full items-center justify-center overflow-hidden bg-black">
           <video
-            ref={videoRef}
+            ref={bindVideoRef}
             key={directStreamUrl}
             src={directStreamUrl}
             autoPlay
@@ -216,14 +398,11 @@ export const EmbedPlayer: React.FC<EmbedPlayerProps> = ({
             playsInline
             controls
             muted={muted}
-            preload="metadata"
+            preload="auto"
             onLoadStart={() => setTtLoading(true)}
             onLoadedData={handleDirectReady}
             onCanPlay={() => setTtLoading(false)}
-            onError={() => {
-              setTtLoading(false);
-              setTtMode('v1');
-            }}
+            onError={handleDirectError}
             className="h-full w-full bg-black object-contain"
           />
           {ttLoading && (
@@ -235,21 +414,11 @@ export const EmbedPlayer: React.FC<EmbedPlayerProps> = ({
           {autoplayMutedHint && muted && !ttLoading && (
             <button
               type="button"
-              onClick={unmuteDirect}
+              onClick={toggleMute}
               className="absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/75 px-3 py-1.5 text-[11px] font-semibold text-white backdrop-blur hover:bg-black/90"
             >
               <VolumeX className="h-3.5 w-3.5 text-[#E58E26]" />
               <span>Aktifkan Suara</span>
-            </button>
-          )}
-          {!muted && !ttLoading && autoplayMutedHint === false && (
-            <button
-              type="button"
-              onClick={() => setMuted(true)}
-              className="sr-only"
-              aria-label="Bisukan"
-            >
-              <Volume2 className="h-3.5 w-3.5" />
             </button>
           )}
         </div>
@@ -259,7 +428,11 @@ export const EmbedPlayer: React.FC<EmbedPlayerProps> = ({
 
   // Theater / Story mode (TikTok V1/V2 fallback, Miragram Detail Modal, Stories)
   return (
-    <div className={`flex h-full w-full min-h-0 flex-col overflow-hidden bg-black ${className}`}>
+    <div
+      data-video-error={ttErrorDetail || undefined}
+      style={nativeMobile ? { paddingTop: 'calc(var(--dm-safe-top) + 42px)' } : undefined}
+      className={`flex h-full w-full min-h-0 flex-col overflow-hidden bg-black ${className}`}
+    >
       {topBar}
       <div className="flex flex-1 min-h-0 w-full items-center justify-center overflow-hidden bg-black">
         <iframe

@@ -1429,7 +1429,8 @@ app.get('/api/tiktok/stream/:videoId', async (req, res) => {
       }
     } catch {}
   }
-  await streamTikTokVideo(req, res, { videoId, rawUrl });
+  const forceRefresh = req.query.refresh === '1';
+  await streamTikTokVideo(req, res, { videoId, rawUrl, forceRefresh });
 });
 
 // Stories (Miragram & Chatarsis Status)

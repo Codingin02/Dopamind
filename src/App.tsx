@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, playSoftTick } from './lib/api';
-import { isAndroidClient } from './lib/platform';
+import { isAndroidClient, initNativeAndroidChrome } from './lib/platform';
 import type {
   AppKey,
   AppStateOverview,
@@ -50,6 +50,11 @@ export const App: React.FC = () => {
   const [nudgeDismissed, setNudgeDismissed] = useState(false);
   const soundEnabledRef = useRef(false);
   const onboardingCheckedRef = useRef(false);
+
+  // Apply native Android fullscreen safe insets on startup
+  useEffect(() => {
+    initNativeAndroidChrome();
+  }, []);
 
   // Ctrl+K quick jump to Command Center / Cermin Ego from anywhere
   useEffect(() => {

@@ -85,8 +85,10 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
 }) => {
   const isMobile = useIsMobile();
   const [mobileDmRoom, setMobileDmRoom] = useState(false);
-  const touchStartYRef = useRef<number | null>(null);
   const clearedDmRef = useRef<Record<string, number>>({});
+  const feedScrollRef = useRef<HTMLDivElement>(null);
+  const slideRefs = useRef<(HTMLElement | null)[]>([]);
+  const pendingScrollIdxRef = useRef<number | null>(null);
   const [section, setSection] = useState<Section>('foryou');
   const [collapsed, setCollapsed] = useState(false);
   const [autoCompact, setAutoCompact] = useState(() => (typeof window !== 'undefined' ? window.innerWidth < 1180 : false));
@@ -281,6 +283,53 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
     else a.play().catch(() => {});
   }, [section, currentPost?.id, currentPost?.music_url, muted, paused, activeStoryId]);
 
+  const scrollToSlide = (targetIdx: number, behavior: ScrollBehavior = 'smooth') => {
+    const maxIdx = Math.max(0, filteredPosts.length - 1);
+    const clamped = Math.max(0, Math.min(maxIdx, targetIdx));
+    setActiveIndex(clamped);
+    const el = slideRefs.current[clamped];
+    if (el) {
+      el.scrollIntoView({ behavior, block: 'start' });
+    } else {
+      pendingScrollIdxRef.current = clamped;
+    }
+  };
+
+  useEffect(() => {
+    const onFeed = section === 'foryou' || section === 'following' || section === 'friends';
+    if (!onFeed || !feedScrollRef.current) return;
+    if (pendingScrollIdxRef.current !== null) {
+      const target = pendingScrollIdxRef.current;
+      pendingScrollIdxRef.current = null;
+      window.requestAnimationFrame(() => {
+        slideRefs.current[target]?.scrollIntoView({ behavior: 'auto', block: 'start' });
+      });
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        let bestIdx = -1;
+        let bestRatio = 0;
+        for (const entry of entries) {
+          if (entry.isIntersecting && entry.intersectionRatio > bestRatio) {
+            const raw = Number((entry.target as HTMLElement).dataset.slideIdx);
+            if (Number.isFinite(raw)) {
+              bestIdx = raw;
+              bestRatio = entry.intersectionRatio;
+            }
+          }
+        }
+        if (bestIdx >= 0 && bestRatio >= 0.55) {
+          setActiveIndex((prev) => (prev === bestIdx ? prev : bestIdx));
+        }
+      },
+      { root: feedScrollRef.current, threshold: [0.55, 0.75] }
+    );
+    slideRefs.current.forEach((el) => {
+      if (el) observer.observe(el);
+    });
+    return () => observer.disconnect();
+  }, [section, filteredPosts.length]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
@@ -288,10 +337,10 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
       if (section !== 'foryou' && section !== 'following' && section !== 'friends') return;
       if (e.key === 'ArrowDown' || e.key.toLowerCase() === 'j') {
         e.preventDefault();
-        setActiveIndex((i) => Math.min(filteredPosts.length - 1, i + 1));
+        scrollToSlide(activeIndex + 1);
       } else if (e.key === 'ArrowUp' || e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setActiveIndex((i) => Math.max(0, i - 1));
+        scrollToSlide(activeIndex - 1);
       } else if (e.key === ' ') {
         e.preventDefault();
         togglePlay();
@@ -299,7 +348,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [section, filteredPosts.length]);
+  }, [section, filteredPosts.length, activeIndex]);
 
   function togglePlay() {
     const v = videoRef.current;
@@ -624,60 +673,49 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
       </aside>
       )}
 
-      {/* Main Content — Full-width theater card (full-bleed mobile / 16px-inset rounded-2xl desktop) */}
+      {/* Main Content — True Vertical Snap-Scroll Feed (full-bleed edge-to-edge on mobile!) */}
       {(section === 'foryou' || section === 'following' || section === 'friends') && (
-        <main className={`flex min-h-0 min-w-0 flex-1 overflow-hidden ${isMobile ? 'p-0 pb-[calc(3.75rem+env(safe-area-inset-bottom))] gap-0' : 'p-3 lg:p-4 gap-3 lg:gap-4'}`}>
-          {currentPost ? (
-            <div
-              key={currentPost.id}
-              onDoubleClick={() => interact(currentPost, 'like')}
-              onTouchStart={(e) => { touchStartYRef.current = e.touches[0]?.clientY ?? null; }}
-              onTouchEnd={(e) => {
-                if (!isMobile || touchStartYRef.current === null) return;
-                const dy = (e.changedTouches[0]?.clientY ?? touchStartYRef.current) - touchStartYRef.current;
-                touchStartYRef.current = null;
-                if (dy < -55) setActiveIndex((i) => Math.min(filteredPosts.length - 1, i + 1));
-                else if (dy > 55) setActiveIndex((i) => Math.max(0, i - 1));
-              }}
-              className={`anim-fade-in relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[#161413] ${isMobile ? 'rounded-none' : 'rounded-2xl'}`}
-            >
-              {/* Mobile floating top tabs (Following | For You | Explore + Search) */}
+        <main className={`relative flex min-h-0 min-w-0 flex-1 overflow-hidden ${isMobile ? 'p-0 pb-[calc(3.75rem+var(--dm-safe-bottom))] gap-0' : 'p-3 lg:p-4 gap-3 lg:gap-4'}`}>
+          {filteredPosts.length > 0 ? (
+            <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
+              {/* Pinned Mobile Floating Top Tabs positioned safely below status cutout */}
               {isMobile && (
-                <div className="pointer-events-auto absolute top-3 inset-x-0 z-20 flex items-center justify-center gap-5 px-4 text-[15px] font-bold drop-shadow">
+                <div
+                  className="pointer-events-auto absolute inset-x-0 z-30 flex items-center justify-center gap-5 px-4 text-[15px] font-bold drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]"
+                  style={{ top: 'calc(var(--dm-safe-top) + 12px)' }}
+                >
                   <button
                     onClick={() => setSection('following')}
-                    className={section === 'following' ? 'text-white border-b-2 border-white pb-0.5' : 'text-white/65'}
+                    className={section === 'following' ? 'text-white border-b-2 border-white pb-0.5' : 'text-white/70'}
                   >
                     Following
                   </button>
                   <button
                     onClick={() => setSection('foryou')}
-                    className={section === 'foryou' ? 'text-white border-b-2 border-white pb-0.5' : 'text-white/65'}
+                    className={section === 'foryou' ? 'text-white border-b-2 border-white pb-0.5' : 'text-white/70'}
                   >
                     For You
                   </button>
                   <button
                     onClick={() => setSection('explore')}
-                    className="text-white/65"
+                    className="text-white/70"
                   >
                     Explore
                   </button>
                 </div>
               )}
-              {/* Soft blurred ambient backdrop across left/right wings just like real TikTok theater */}
-              <div className="pointer-events-none absolute inset-0 overflow-hidden">
-                {currentPost.media_type === 'image' && currentPost.media_urls[0] ? (
-                  <img src={currentPost.media_urls[0]} alt="" className="h-full w-full scale-110 object-cover opacity-35 blur-3xl" />
-                ) : (
-                  <div className={`h-full w-full bg-gradient-to-br opacity-45 ${currentPost.bg_gradient || 'from-stone-900 via-zinc-950 to-black'}`} />
-                )}
-                <div className="absolute inset-0 bg-black/35" />
-              </div>
 
-              {/* Adaptive Theater Stage — supports Portrait (9:16, 4:5), Square (1:1), 4:3, and Landscape (16:9) cleanly! */}
-              <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden">
-                {(() => {
-                  const ar = currentPost.aspect_ratio || 'auto';
+              {/* True vertical snap-scroll container (scroll up/down freely on phone touch & desktop wheel!) */}
+              <div
+                ref={feedScrollRef}
+                className={`h-full w-full flex-1 min-w-0 overflow-y-auto overflow-x-hidden snap-y snap-mandatory no-scrollbar scroll-safe ${isMobile ? 'rounded-none' : 'rounded-2xl'}`}
+                style={{ touchAction: 'pan-y' }}
+              >
+                {filteredPosts.map((post, slideIdx) => {
+                  const isActive = slideIdx === activeIndex;
+                  const embed = parseSocialEmbed(post.media_urls[0]);
+                  const isEmbedPost = Boolean(embed);
+                  const ar = post.aspect_ratio || 'auto';
                   const ratioCls =
                     ar === '1:1'
                       ? 'aspect-square max-h-full max-w-full'
@@ -691,426 +729,421 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                               ? 'aspect-video w-full max-h-full'
                               : 'h-full w-full';
                   const mediaFit = ar === 'auto' ? 'h-full w-full cursor-pointer object-contain' : 'h-full w-full cursor-pointer object-cover';
+
                   return (
-                    <div className={`relative flex items-center justify-center overflow-hidden ${ratioCls} ${ar !== 'auto' ? 'bg-black shadow-2xl' : ''}`}>
-                      {(() => {
-                        const embed = parseSocialEmbed(currentPost.media_urls[0]);
-                        if (embed) return <EmbedPlayer embed={embed} aspectRatio={ar} mode="theater" />;
-                        return currentPost.media_type === 'video' && currentPost.media_urls[0] ? (
-                          <video
-                            ref={videoRef}
-                            key={currentPost.media_urls[0]}
-                            src={currentPost.media_urls[0]}
-                            autoPlay
-                            loop={!autoScroll}
-                            muted={muted}
-                            playsInline
-                            preload="auto"
-                            onClick={togglePlay}
-                            onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
-                            onTimeUpdate={(e) => setCurTime(e.currentTarget.currentTime || 0)}
-                            onEnded={() => {
-                              if (autoScroll && activeIndex < filteredPosts.length - 1) {
-                                setActiveIndex((i) => i + 1);
-                              }
-                            }}
-                            className={mediaFit}
-                          />
-                        ) : currentPost.media_type === 'image' && currentPost.media_urls[0] ? (
-                          <img
-                            src={currentPost.media_urls[0]}
-                            alt={currentPost.title}
-                            className={ar === 'auto' ? 'max-h-full max-w-full object-contain' : 'h-full w-full object-cover'}
-                          />
+                    <section
+                      key={post.id}
+                      ref={(el) => { slideRefs.current[slideIdx] = el; }}
+                      data-slide-idx={slideIdx}
+                      onDoubleClick={() => interact(post, 'like')}
+                      style={{ touchAction: 'pan-y' }}
+                      className="relative flex h-full w-full shrink-0 snap-start snap-always flex-col overflow-hidden bg-black"
+                    >
+                      {/* Soft blurred ambient backdrop across wings */}
+                      <div className="pointer-events-none absolute inset-0 overflow-hidden">
+                        {post.media_type === 'image' && post.media_urls[0] ? (
+                          <img src={post.media_urls[0]} alt="" className="h-full w-full scale-110 object-cover opacity-35 blur-3xl" />
                         ) : (
-                          <div
-                            className={`flex aspect-[9/16] h-full max-w-full flex-col items-center justify-center bg-gradient-to-br p-8 text-center ${
-                              currentPost.bg_gradient || 'from-zinc-900 via-neutral-950 to-black'
-                            }`}
-                          >
-                            <span className="mb-3 text-[11px] font-semibold uppercase tracking-[0.22em] text-white/55">
-                              {currentPost.domain_label}
-                            </span>
-                            {currentPost.title && (
-                              <h2 className="text-2xl font-extrabold leading-tight tracking-tight text-white">
-                                {currentPost.title}
-                              </h2>
-                            )}
-                            <p className="mt-4 text-[15px] leading-relaxed text-white/90">{currentPost.caption}</p>
-                          </div>
-                        );
-                      })()}
+                          <div className={`h-full w-full bg-gradient-to-br opacity-45 ${post.bg_gradient || 'from-stone-900 via-zinc-950 to-black'}`} />
+                        )}
+                        <div className="absolute inset-0 bg-black/35" />
+                      </div>
 
-                      {paused && currentPost.media_type === 'video' && (
-                        <button
-                          onClick={togglePlay}
-                          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-black/50 p-5 text-white backdrop-blur-sm"
+                      {/* Stage — mounts active video/embed ONLY to keep scrolling smooth & avoid rate limits */}
+                      <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden">
+                        <div className={`relative flex items-center justify-center overflow-hidden ${ratioCls} ${ar !== 'auto' ? 'bg-black shadow-2xl' : ''}`}>
+                          {!isActive ? (
+                            <div className={`flex h-full w-full flex-col items-center justify-center bg-gradient-to-br p-8 text-center ${post.bg_gradient || 'from-zinc-900 via-neutral-950 to-black'}`}>
+                              <div className="flex h-14 w-14 items-center justify-center rounded-full bg-white/10 backdrop-blur">
+                                <Play className="ml-1 h-7 w-7 fill-white/80 text-white/80" />
+                              </div>
+                              {post.title && (
+                                <p className="mt-4 max-w-xs text-lg font-bold text-white/90">{post.title}</p>
+                              )}
+                              <p className="mt-1.5 text-xs text-white/55">@{post.author_persona?.handle || state.user_profile.handle}</p>
+                            </div>
+                          ) : embed ? (
+                            <EmbedPlayer
+                              embed={embed}
+                              aspectRatio={ar}
+                              mode="theater"
+                              nativeMobile={isMobile}
+                              onDoubleTap={() => interact(post, 'like')}
+                            />
+                          ) : post.media_type === 'video' && post.media_urls[0] ? (
+                            <video
+                              ref={videoRef}
+                              key={post.media_urls[0]}
+                              src={post.media_urls[0]}
+                              autoPlay
+                              loop={!autoScroll}
+                              muted={muted}
+                              playsInline
+                              preload="auto"
+                              onClick={togglePlay}
+                              onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
+                              onTimeUpdate={(e) => setCurTime(e.currentTarget.currentTime || 0)}
+                              onEnded={() => {
+                                if (autoScroll && slideIdx < filteredPosts.length - 1) {
+                                  scrollToSlide(slideIdx + 1);
+                                }
+                              }}
+                              className={mediaFit}
+                            />
+                          ) : post.media_type === 'image' && post.media_urls[0] ? (
+                            <img
+                              src={post.media_urls[0]}
+                              alt={post.title}
+                              className={ar === 'auto' ? 'max-h-full max-w-full object-contain' : 'h-full w-full object-cover'}
+                            />
+                          ) : (
+                            <div
+                              className={`flex aspect-[9/16] h-full max-w-full flex-col items-center justify-center bg-gradient-to-br p-8 text-center ${
+                                post.bg_gradient || 'from-zinc-900 via-neutral-950 to-black'
+                              }`}
+                            >
+                              <span className="mb-3 text-[11px] font-semibold uppercase tracking-[0.22em] text-white/55">
+                                {post.domain_label}
+                              </span>
+                              {post.title && (
+                                <h2 className="text-2xl font-extrabold leading-tight tracking-tight text-white">
+                                  {post.title}
+                                </h2>
+                              )}
+                              <p className="mt-4 text-[15px] leading-relaxed text-white/90">{post.caption}</p>
+                            </div>
+                          )}
+
+                          {isActive && paused && !embed && post.media_type === 'video' && (
+                            <button
+                              onClick={togglePlay}
+                              className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-black/50 p-5 text-white backdrop-blur-sm"
+                            >
+                              <Play className="h-9 w-9 fill-white" />
+                            </button>
+                          )}
+
+                          {isActive && heartPop && (
+                            <div className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
+                              <Heart className="h-24 w-24 animate-heart-pop fill-[#fe2c55] text-[#fe2c55]" />
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Bottom-Left Creator Row & Caption */}
+                        <div
+                          className={
+                            isEmbedPost && !isMobile
+                              ? 'pointer-events-none absolute left-4 bottom-4 z-20 max-w-[248px] xl:max-w-[280px]'
+                              : 'pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/82 via-black/38 to-transparent px-3.5 pt-16 pb-3.5 sm:px-5 sm:pb-4'
+                          }
                         >
-                          <Play className="h-9 w-9 fill-white" />
-                        </button>
-                      )}
+                          <div
+                            className={
+                              isEmbedPost && !isMobile
+                                ? 'pointer-events-auto space-y-1.5 rounded-2xl border border-white/12 bg-black/78 p-3 shadow-xl backdrop-blur-md'
+                                : `pointer-events-auto space-y-1.5 ${isMobile ? 'max-w-[calc(100%-74px)]' : 'max-w-[60%]'}`
+                            }
+                          >
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => post.author_type === 'persona' && post.author_persona_id && onOpenPersonaProfile?.(post.author_persona_id)}
+                                className="flex min-w-0 items-center gap-2 text-left hover:opacity-85"
+                              >
+                                <Avatar
+                                  initials={
+                                    post.author_type === 'persona'
+                                      ? post.author_persona?.initials || 'AG'
+                                      : state.user_profile.avatar_initials
+                                  }
+                                  gradient={
+                                    post.author_type === 'persona'
+                                      ? post.author_persona?.avatar_gradient
+                                      : state.user_profile.avatar_color
+                                  }
+                                  size="xs"
+                                  className="!h-6 !w-6 !text-[9px]"
+                                />
+                                <span className="truncate text-[14px] font-bold text-white drop-shadow">
+                                  {post.author_type === 'persona'
+                                    ? post.author_persona?.handle
+                                    : state.user_profile.handle}
+                                </span>
+                              </button>
+                              {post.author_type === 'persona' && (
+                                <button
+                                  onClick={() =>
+                                    setFollowedSet((prev) => ({
+                                      ...prev,
+                                      [post.id]: !prev[post.id],
+                                    }))
+                                  }
+                                  className={`shrink-0 rounded-xl px-2.5 py-0.5 text-[11.5px] font-bold transition ${
+                                    followedSet[post.id]
+                                      ? 'bg-white/20 text-white'
+                                      : 'bg-[#fe2c55] text-white hover:bg-[#ef2950]'
+                                  }`}
+                                >
+                                  {followedSet[post.id] ? 'Following' : 'Follow'}
+                                </button>
+                              )}
+                            </div>
 
-                      {heartPop && (
-                        <div className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
-                          <Heart className="h-24 w-24 animate-heart-pop fill-[#fe2c55] text-[#fe2c55]" />
+                            {post.media_type !== 'text' && (
+                              <div className="text-[13px] sm:text-[14px] leading-snug text-white drop-shadow">
+                                <span className={isActive && captionExpanded ? '' : 'line-clamp-2'}>
+                                  {post.title ? `${post.title} — ` : ''}
+                                  {post.caption}{' '}
+                                  {post.hashtags.map((h) => (
+                                    <span key={h} className="font-semibold text-white">#{h} </span>
+                                  ))}
+                                </span>
+                                {isActive && post.caption.length > 90 && (
+                                  <button
+                                    onClick={() => setCaptionExpanded((v) => !v)}
+                                    className="ml-1 text-[12px] font-bold text-white/75 hover:text-white"
+                                  >
+                                    {captionExpanded ? 'less' : 'more'}
+                                  </button>
+                                )}
+                              </div>
+                            )}
+
+                            {post.music_title && (
+                              <button
+                                onClick={() => setMuted((m) => !m)}
+                                className="mt-1 inline-flex max-w-full items-center gap-1.5 rounded-full bg-black/45 px-2.5 py-1 text-[11px] font-medium text-white/90 backdrop-blur hover:bg-black/65"
+                              >
+                                <Music className="h-3 w-3 shrink-0 text-[#25f4ee]" />
+                                <span className="truncate">{post.music_title}</span>
+                              </button>
+                            )}
+
+                            {post.latest_repost && onOpenRepost && (
+                              <button
+                                onClick={() => onOpenRepost({ type: 'post', id: post.id, app: 'tiktoxin', preview: post.title || post.caption })}
+                                className="flex max-w-full items-center gap-1.5 rounded-full bg-[#21c063]/20 border border-[#21c063]/35 px-2.5 py-1 text-[11px] text-white backdrop-blur hover:bg-[#21c063]/30"
+                              >
+                                <Repeat2 className="h-3 w-3 shrink-0 text-[#21c063]" />
+                                <span className="truncate">
+                                  <strong>{post.latest_repost.author_name}:</strong> {post.latest_repost.note || 'merepost video ini'}
+                                </span>
+                              </button>
+                            )}
+
+                            {!isMobile && (
+                              <div className="flex items-center gap-2 pt-0.5">
+                                <button
+                                  onClick={() => setShowStoryCreator(true)}
+                                  className="rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur hover:bg-white/25"
+                                >
+                                  + Story
+                                </button>
+                                {[...stories]
+                                  .sort((a, b) => Number(Boolean(a.seen_by_user)) - Number(Boolean(b.seen_by_user)))
+                                  .slice(0, 5)
+                                  .map((s) => (
+                                    <button
+                                      key={s.id}
+                                      onClick={() => setActiveStoryId(s.id)}
+                                      className={`rounded-full p-[1.5px] transition ${s.seen_by_user && s.author_type === 'persona' ? 'opacity-50 ring-1 ring-zinc-500' : 'ring-2 ring-[#25f4ee]'}`}
+                                      title={s.author_type === 'user' ? 'Story kamu' : s.persona?.display_name}
+                                    >
+                                      <Avatar initials={s.persona?.initials || state.user_profile.avatar_initials} gradient={s.persona?.avatar_gradient} size="xs" className="!h-6 !w-6 !text-[9px]" />
+                                    </button>
+                                  ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Right Floating Action Icons — TikTok Tako + pure white icons */}
+                        <div className={`absolute ${isMobile ? 'right-2.5 bottom-4' : 'right-5 bottom-4'} z-20 flex flex-col items-center gap-2.5`}>
+                          <button
+                            onClick={() => {
+                              setTakoOpen((v) => !v);
+                              setCommentOpen(false);
+                            }}
+                            className="group flex flex-col items-center gap-0.5 text-white drop-shadow-md"
+                            title="Tako"
+                          >
+                            <TakoIcon active={isActive && takoOpen} />
+                            <span className="text-[11px] font-semibold">Tako</span>
+                          </button>
+
+                          <button
+                            onClick={() => interact(post, 'like')}
+                            className="group flex flex-col items-center gap-0.5 text-white drop-shadow-md"
+                            title="Like"
+                          >
+                            <Heart
+                              className={`h-[26px] w-[26px] transition group-hover:scale-110 ${
+                                post.user_liked ? 'fill-[#fe2c55] text-[#fe2c55]' : 'fill-white text-white'
+                              }`}
+                            />
+                            <span className="text-[12px] font-bold tabular-nums">{formatCount(post.likes_count)}</span>
+                          </button>
+
+                          <button
+                            onClick={() => {
+                              setCommentOpen((v) => !v);
+                              setTakoOpen(false);
+                            }}
+                            className="group flex flex-col items-center gap-0.5 text-white drop-shadow-md"
+                            title="Comments"
+                          >
+                            <MessageCircle
+                              className={`h-[26px] w-[26px] transition group-hover:scale-110 ${
+                                isActive && commentOpen ? 'fill-[#25f4ee] text-[#25f4ee]' : 'fill-white text-white'
+                              }`}
+                            />
+                            <span className="text-[12px] font-bold tabular-nums">{formatCount(post.comments_count)}</span>
+                          </button>
+
+                          <button
+                            onClick={() =>
+                              onOpenRepost
+                                ? onOpenRepost({ type: 'post', id: post.id, app: 'tiktoxin', preview: post.title || post.caption })
+                                : interact(post, 'repost')
+                            }
+                            className="group flex flex-col items-center gap-0.5 text-white drop-shadow-md"
+                            title="Repost dengan kata-kata & lihat repostan orang"
+                          >
+                            <Repeat2
+                              className={`h-[26px] w-[26px] transition group-hover:scale-110 ${
+                                post.user_reposted ? 'text-[#25f4ee]' : 'text-white'
+                              }`}
+                            />
+                            <span className="text-[12px] font-bold tabular-nums">{formatCount(post.reposts_count)}</span>
+                          </button>
+
+                          <button
+                            onClick={() => interact(post, 'save')}
+                            className="group flex flex-col items-center gap-0.5 text-white drop-shadow-md"
+                            title="Save"
+                          >
+                            <Bookmark
+                              className={`h-[25px] w-[25px] transition group-hover:scale-110 ${
+                                post.saved ? 'fill-[#face15] text-[#face15]' : 'fill-white text-white'
+                              }`}
+                            />
+                            <span className="text-[11px] font-bold">{post.saved ? 'Saved' : 'Save'}</span>
+                          </button>
+
+                          <button
+                            onClick={() => onSharePost(post)}
+                            className="group flex flex-col items-center gap-0.5 text-white drop-shadow-md"
+                            title="Share to Chatarsis"
+                          >
+                            <Share2 className="h-[25px] w-[25px] transition group-hover:scale-110" />
+                            <span className="text-[12px] font-bold tabular-nums">{formatCount(post.shares_count)}</span>
+                          </button>
+                        </div>
+
+                        {/* Optional subtle desktop-only right chevrons (never shown on mobile!) */}
+                        {!isMobile && (
+                          <div className="absolute top-[22%] right-4 z-20 flex flex-col gap-3">
+                            <button
+                              onClick={() => scrollToSlide(slideIdx - 1)}
+                              disabled={slideIdx === 0}
+                              className="flex h-[40px] w-[40px] items-center justify-center rounded-full bg-white/[0.12] text-white backdrop-blur-sm transition hover:bg-white/[0.2] disabled:opacity-30"
+                              title="Previous (↑)"
+                            >
+                              <ChevronUp className="h-5 w-5" />
+                            </button>
+                            <button
+                              onClick={() => scrollToSlide(slideIdx + 1)}
+                              disabled={slideIdx >= filteredPosts.length - 1}
+                              className="flex h-[40px] w-[40px] items-center justify-center rounded-full bg-white/[0.12] text-white backdrop-blur-sm transition hover:bg-white/[0.2] disabled:opacity-30"
+                              title="Next (↓)"
+                            >
+                              <ChevronDown className="h-5 w-5" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Scrubber bar ONLY for local non-embed videos on desktop (zero Prev/Next buttons!) */}
+                      {!embed && !isMobile && isActive && (
+                        <div className="relative shrink-0 bg-black/55 backdrop-blur-sm">
+                          <div
+                            onClick={seek}
+                            className="group relative h-[3px] w-full cursor-pointer bg-white/20 hover:h-[5px] transition-all"
+                          >
+                            <div className="h-full bg-[#fe2c55]" style={{ width: `${pct}%` }} />
+                          </div>
+                          <div className="flex h-[44px] items-center justify-between px-4 text-[13px] text-white/85">
+                            <div className="flex items-center gap-3.5">
+                              <button onClick={togglePlay} className="hover:text-white">
+                                {paused ? <Play className="h-[18px] w-[18px] fill-white" /> : <Pause className="h-[18px] w-[18px] fill-white" />}
+                              </button>
+                              <span className="font-mono text-[12px] text-white/70">
+                                {fmtVideoTime(curTime)} / {fmtVideoTime(duration || 5)}
+                              </span>
+                            </div>
+                            <div className="relative flex items-center gap-4">
+                              <label className="flex cursor-pointer items-center gap-2 text-[12px] text-white/75">
+                                <span>Auto scroll</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setAutoScroll((v) => !v)}
+                                  className={`relative h-[18px] w-[32px] rounded-full transition ${autoScroll ? 'bg-[#fe2c55]' : 'bg-white/25'}`}
+                                >
+                                  <span
+                                    className={`absolute top-[2px] h-[14px] w-[14px] rounded-full bg-white transition ${
+                                      autoScroll ? 'left-[16px]' : 'left-[2px]'
+                                    }`}
+                                  />
+                                </button>
+                              </label>
+                              <button
+                                onClick={() => setSpeed((s) => (s === 1 ? 1.5 : s === 1.5 ? 2 : 1))}
+                                className="text-[12px] font-semibold text-white/80 hover:text-white"
+                              >
+                                {speed.toFixed(1)}x
+                              </button>
+                              <Subtitles className="h-4 w-4 text-white/50" />
+                              <button onClick={() => setMuted((m) => !m)} className="hover:text-white">
+                                {muted ? <VolumeX className="h-[18px] w-[18px]" /> : <Volume2 className="h-[18px] w-[18px]" />}
+                              </button>
+                              <button onClick={() => setPlayerMenuOpen((v) => !v)} className="hover:text-white">
+                                <MoreHorizontal className="h-[18px] w-[18px]" />
+                              </button>
+                              {playerMenuOpen && (
+                                <div className="absolute right-0 bottom-10 z-30 w-48 rounded-2xl border border-white/12 bg-[#1f1f23] p-1.5 text-xs shadow-2xl">
+                                  <button
+                                    onClick={() => { interact(post, 'repost'); setPlayerMenuOpen(false); }}
+                                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 hover:bg-white/10"
+                                  >
+                                    <Repeat2 className={`h-3.5 w-3.5 ${post.user_reposted ? 'text-emerald-400' : ''}`} />
+                                    {post.user_reposted ? 'Batal Repost' : 'Repost'}
+                                  </button>
+                                  <button
+                                    onClick={() => { setShowEgoNote((v) => !v); setCommentOpen(true); setPlayerMenuOpen(false); }}
+                                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 hover:bg-white/10"
+                                  >
+                                    <Eye className="h-3.5 w-3.5 text-[#25f4ee]" />
+                                    Cek Sinyal Ego ({post.ego_heat})
+                                  </button>
+                                  {post.author_type === 'user' && (
+                                    <button
+                                      onClick={() => { deletePost(post.id); setPlayerMenuOpen(false); }}
+                                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-rose-400 hover:bg-rose-500/15"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" /> Hapus Unggahan
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          </div>
                         </div>
                       )}
-                    </div>
+                    </section>
                   );
-                })()}
-
-                {/* Bottom-Left Creator Row & Caption — docked cleanly in left wing on embeds so iframe NEVER overlaps text */}
-                {(() => {
-                  const isEmbedPost = Boolean(parseSocialEmbed(currentPost.media_urls[0]));
-                  return (
-                <div
-                  className={
-                    isEmbedPost
-                      ? 'pointer-events-none absolute left-3 bottom-3 z-20 max-w-[calc(100%-84px)] lg:left-4 lg:bottom-4 lg:max-w-[248px] xl:max-w-[280px]'
-                      : 'pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/35 to-transparent px-5 pt-16 pb-4'
-                  }
-                >
-                  <div
-                    className={
-                      isEmbedPost
-                        ? 'pointer-events-auto space-y-1.5 rounded-2xl border border-white/12 bg-black/78 p-3 shadow-xl backdrop-blur-md'
-                        : 'pointer-events-auto max-w-[60%] space-y-1.5'
-                    }
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <button
-                        type="button"
-                        onClick={() => currentPost.author_type === 'persona' && currentPost.author_persona_id && onOpenPersonaProfile?.(currentPost.author_persona_id)}
-                        className="flex items-center gap-2 text-left hover:opacity-85"
-                      >
-                        <Avatar
-                          initials={
-                            currentPost.author_type === 'persona'
-                              ? currentPost.author_persona?.initials || 'AG'
-                              : state.user_profile.avatar_initials
-                          }
-                          gradient={
-                            currentPost.author_type === 'persona'
-                              ? currentPost.author_persona?.avatar_gradient
-                              : state.user_profile.avatar_color
-                          }
-                          size="xs"
-                          className="!h-6 !w-6 !text-[9px]"
-                        />
-                        <span className="text-[14px] font-bold text-white drop-shadow">
-                          {currentPost.author_type === 'persona'
-                            ? currentPost.author_persona?.handle
-                            : state.user_profile.handle}
-                        </span>
-                      </button>
-                      {currentPost.author_type === 'persona' && (
-                        <button
-                          onClick={() =>
-                            setFollowedSet((prev) => ({
-                              ...prev,
-                              [currentPost.id]: !prev[currentPost.id],
-                            }))
-                          }
-                          className={`rounded-xl px-3 py-1 text-[12px] font-bold transition ${
-                            followedSet[currentPost.id]
-                              ? 'bg-white/20 text-white'
-                              : 'bg-[#fe2c55] text-white hover:bg-[#ef2950]'
-                          }`}
-                        >
-                          {followedSet[currentPost.id] ? 'Following' : 'Follow'}
-                        </button>
-                      )}
-                      {state.spoiler_tags && currentPost.mcp_status === 'pending' && (
-                        <button
-                          onClick={() => onOpenCommand('mcp')}
-                          className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-semibold text-[#25f4ee] backdrop-blur-sm"
-                        >
-                          Antrian MCP
-                        </button>
-                      )}
-                    </div>
-
-                    {currentPost.media_type !== 'text' && (
-                      <div className="text-[14px] leading-snug text-white drop-shadow">
-                        <span className={captionExpanded ? '' : 'line-clamp-2'}>
-                          {currentPost.title ? `${currentPost.title} — ` : ''}
-                          {currentPost.caption}{' '}
-                          {currentPost.hashtags.map((h) => (
-                            <span key={h} className="font-semibold text-white">#{h} </span>
-                          ))}
-                        </span>
-                        {currentPost.caption.length > 90 && (
-                          <button
-                            onClick={() => setCaptionExpanded((v) => !v)}
-                            className="ml-1 text-[12px] font-bold text-white/75 hover:text-white"
-                          >
-                            {captionExpanded ? 'less' : 'more'}
-                          </button>
-                        )}
-                      </div>
-                    )}
-
-                    {currentPost.music_title && (
-                      <button
-                        onClick={() => setMuted((m) => !m)}
-                        className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-black/45 px-2.5 py-1 text-[11px] font-medium text-white/90 backdrop-blur hover:bg-black/65"
-                      >
-                        <Music className="h-3 w-3 text-[#25f4ee]" />
-                        <span className="max-w-[210px] truncate">{currentPost.music_title}</span>
-                        {!muted && currentPost.music_url && !paused && (
-                          <span className="inline-flex items-end gap-[2px] h-2.5">
-                            <span className="w-[2px] h-2 bg-[#25f4ee] animate-pulse" />
-                            <span className="w-[2px] h-2.5 bg-[#25f4ee] animate-pulse" style={{ animationDelay: '0.15s' }} />
-                          </span>
-                        )}
-                      </button>
-                    )}
-
-                    {currentPost.latest_repost && onOpenRepost && (
-                      <button
-                        onClick={() => onOpenRepost({ type: 'post', id: currentPost.id, app: 'tiktoxin', preview: currentPost.title || currentPost.caption })}
-                        className="flex max-w-full items-center gap-1.5 rounded-full bg-[#21c063]/20 border border-[#21c063]/35 px-2.5 py-1 text-[11px] text-white backdrop-blur hover:bg-[#21c063]/30"
-                      >
-                        <Repeat2 className="h-3 w-3 shrink-0 text-[#21c063]" />
-                        <span className="truncate">
-                          <strong>{currentPost.latest_repost.author_name}:</strong> {currentPost.latest_repost.note || 'merepost video ini'}
-                          {(currentPost.repost_notes_count || 0) > 1 ? ` (+${(currentPost.repost_notes_count || 1) - 1})` : ''}
-                        </span>
-                      </button>
-                    )}
-
-                    <div className="flex items-center gap-2 pt-0.5">
-                      <button
-                        onClick={() => setShowStoryCreator(true)}
-                        className="rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur hover:bg-white/25"
-                      >
-                        + Story
-                      </button>
-                      {[...stories]
-                        .sort((a, b) => Number(Boolean(a.seen_by_user)) - Number(Boolean(b.seen_by_user)))
-                        .slice(0, 5)
-                        .map((s) => (
-                          <button
-                            key={s.id}
-                            onClick={() => setActiveStoryId(s.id)}
-                            className={`rounded-full p-[1.5px] transition ${s.seen_by_user && s.author_type === 'persona' ? 'opacity-50 ring-1 ring-zinc-500' : 'ring-2 ring-[#25f4ee]'}`}
-                            title={s.author_type === 'user' ? 'Story kamu' : s.persona?.display_name}
-                          >
-                            <Avatar initials={s.persona?.initials || state.user_profile.avatar_initials} gradient={s.persona?.avatar_gradient} size="xs" className="!h-6 !w-6 !text-[9px]" />
-                          </button>
-                        ))}
-                    </div>
-                  </div>
-                </div>
-                  );
-                })()}
-
-                {/* Right Floating Action Icons — TikTok Tako + pure white icons */}
-                <div className={`absolute ${isMobile ? 'right-3 bottom-4' : 'right-5 bottom-4'} z-10 flex flex-col items-center gap-2.5`}>
-                  <button
-                    onClick={() => {
-                      setTakoOpen((v) => !v);
-                      setCommentOpen(false);
-                    }}
-                    className="group flex flex-col items-center gap-0.5 text-white drop-shadow-md"
-                    title="Tako"
-                  >
-                    <TakoIcon active={takoOpen} />
-                    <span className="text-[11px] font-semibold">Tako</span>
-                  </button>
-
-                  <button
-                    onClick={() => interact(currentPost, 'like')}
-                    className="group flex flex-col items-center gap-0.5 text-white drop-shadow-md"
-                    title="Like"
-                  >
-                    <Heart
-                      className={`h-[26px] w-[26px] transition group-hover:scale-110 ${
-                        currentPost.user_liked ? 'fill-[#fe2c55] text-[#fe2c55]' : 'fill-white text-white'
-                      }`}
-                    />
-                    <span className="text-[12px] font-bold tabular-nums">{formatCount(currentPost.likes_count)}</span>
-                  </button>
-
-                  <button
-                    onClick={() => {
-                      setCommentOpen((v) => !v);
-                      setTakoOpen(false);
-                    }}
-                    className="group flex flex-col items-center gap-0.5 text-white drop-shadow-md"
-                    title="Comments"
-                  >
-                    <MessageCircle
-                      className={`h-[26px] w-[26px] transition group-hover:scale-110 ${
-                        commentOpen ? 'fill-[#25f4ee] text-[#25f4ee]' : 'fill-white text-white'
-                      }`}
-                    />
-                    <span className="text-[12px] font-bold tabular-nums">{formatCount(currentPost.comments_count)}</span>
-                  </button>
-
-                  <button
-                    onClick={() =>
-                      onOpenRepost
-                        ? onOpenRepost({ type: 'post', id: currentPost.id, app: 'tiktoxin', preview: currentPost.title || currentPost.caption })
-                        : interact(currentPost, 'repost')
-                    }
-                    className="group flex flex-col items-center gap-0.5 text-white drop-shadow-md"
-                    title="Repost dengan kata-kata & lihat repostan orang"
-                  >
-                    <Repeat2
-                      className={`h-[26px] w-[26px] transition group-hover:scale-110 ${
-                        currentPost.user_reposted ? 'text-[#25f4ee]' : 'text-white'
-                      }`}
-                    />
-                    <span className="text-[12px] font-bold tabular-nums">{formatCount(currentPost.reposts_count)}</span>
-                  </button>
-
-                  <button
-                    onClick={() => interact(currentPost, 'save')}
-                    className="group flex flex-col items-center gap-0.5 text-white drop-shadow-md"
-                    title="Save"
-                  >
-                    <Bookmark
-                      className={`h-[25px] w-[25px] transition group-hover:scale-110 ${
-                        currentPost.saved ? 'fill-[#face15] text-[#face15]' : 'fill-white text-white'
-                      }`}
-                    />
-                    <span className="text-[11px] font-bold">{currentPost.saved ? 'Saved' : 'Save'}</span>
-                  </button>
-
-                  <button
-                    onClick={() => onSharePost(currentPost)}
-                    className="group flex flex-col items-center gap-0.5 text-white drop-shadow-md"
-                    title="Share to Chatarsis"
-                  >
-                    <Share2 className="h-[25px] w-[25px] transition group-hover:scale-110" />
-                    <span className="text-[12px] font-bold tabular-nums">{formatCount(currentPost.shares_count)}</span>
-                  </button>
-                </div>
-
-                {/* Right Vertical Up / Down Circular Chevrons (desktop only) */}
-                {!isMobile && (
-                <div className="absolute top-[22%] right-4 z-10 flex flex-col gap-3">
-                  <button
-                    onClick={() => setActiveIndex((i) => Math.max(0, i - 1))}
-                    disabled={activeIndex === 0}
-                    className="flex h-[40px] w-[40px] items-center justify-center rounded-full bg-white/[0.12] text-white backdrop-blur-sm transition hover:bg-white/[0.2] disabled:opacity-30"
-                    title="Previous (↑)"
-                  >
-                    <ChevronUp className="h-5 w-5" />
-                  </button>
-                  <button
-                    onClick={() => setActiveIndex((i) => Math.min(filteredPosts.length - 1, i + 1))}
-                    disabled={activeIndex >= filteredPosts.length - 1}
-                    className="flex h-[40px] w-[40px] items-center justify-center rounded-full bg-white/[0.12] text-white backdrop-blur-sm transition hover:bg-white/[0.2] disabled:opacity-30"
-                    title="Next (↓)"
-                  >
-                    <ChevronDown className="h-5 w-5" />
-                  </button>
-                </div>
-                )}
+                })}
               </div>
-
-              {/* Clean 1-line embed footer for official embeds (no redundant <video> scrubber) OR full scrubber for local video */}
-              {parseSocialEmbed(currentPost.media_urls[0]) ? (
-                <div className="relative flex h-[40px] shrink-0 items-center justify-between bg-black/75 px-4 text-[11px] text-white/70">
-                  <span>Embed resmi · Gunakan kontrol di dalam pemutar</span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => setActiveIndex((i) => Math.max(0, i - 1))}
-                      disabled={activeIndex === 0}
-                      className="rounded-full bg-white/10 px-2 py-0.5 disabled:opacity-30"
-                    >
-                      ↑ Prev
-                    </button>
-                    <button
-                      onClick={() => setActiveIndex((i) => Math.min(filteredPosts.length - 1, i + 1))}
-                      disabled={activeIndex >= filteredPosts.length - 1}
-                      className="rounded-full bg-white/10 px-2 py-0.5 disabled:opacity-30"
-                    >
-                      Next ↓
-                    </button>
-                  </div>
-                </div>
-              ) : (
-              <div className="relative shrink-0 bg-black/55 backdrop-blur-sm">
-                {/* Red scrubbing line */}
-                <div
-                  onClick={seek}
-                  className="group relative h-[3px] w-full cursor-pointer bg-white/20 hover:h-[5px] transition-all"
-                >
-                  <div className="h-full bg-[#fe2c55]" style={{ width: `${pct}%` }} />
-                </div>
-
-                <div className="flex h-[49px] items-center justify-between px-4 text-[13px] text-white/85">
-                  <div className="flex items-center gap-3.5">
-                    <button onClick={togglePlay} className="hover:text-white">
-                      {paused ? <Play className="h-[18px] w-[18px] fill-white" /> : <Pause className="h-[18px] w-[18px] fill-white" />}
-                    </button>
-                    <span className="font-mono text-[12px] text-white/70">
-                      {fmtVideoTime(curTime)} / {fmtVideoTime(duration || 5)}
-                    </span>
-                  </div>
-
-                  <div className="relative flex items-center gap-4">
-                    <label className="flex cursor-pointer items-center gap-2 text-[12px] text-white/75">
-                      <span>Auto scroll</span>
-                      <button
-                        type="button"
-                        onClick={() => setAutoScroll((v) => !v)}
-                        className={`relative h-[18px] w-[32px] rounded-full transition ${autoScroll ? 'bg-[#fe2c55]' : 'bg-white/25'}`}
-                      >
-                        <span
-                          className={`absolute top-[2px] h-[14px] w-[14px] rounded-full bg-white transition ${
-                            autoScroll ? 'left-[16px]' : 'left-[2px]'
-                          }`}
-                        />
-                      </button>
-                    </label>
-                    <button
-                      onClick={() => setSpeed((s) => (s === 1 ? 1.5 : s === 1.5 ? 2 : 1))}
-                      className="text-[12px] font-semibold text-white/80 hover:text-white"
-                    >
-                      {speed.toFixed(1)}x
-                    </button>
-                    <Subtitles className="h-4 w-4 text-white/50" />
-                    <button onClick={() => setMuted((m) => !m)} className="hover:text-white">
-                      {muted ? <VolumeX className="h-[18px] w-[18px]" /> : <Volume2 className="h-[18px] w-[18px]" />}
-                    </button>
-                    <button onClick={() => setPlayerMenuOpen((v) => !v)} className="hover:text-white">
-                      <MoreHorizontal className="h-[18px] w-[18px]" />
-                    </button>
-
-                    {playerMenuOpen && (
-                      <div className="absolute right-0 bottom-10 z-30 w-48 rounded-2xl border border-white/12 bg-[#1f1f23] p-1.5 text-xs shadow-2xl">
-                        <button
-                          onClick={() => { interact(currentPost, 'repost'); setPlayerMenuOpen(false); }}
-                          className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 hover:bg-white/10"
-                        >
-                          <Repeat2 className={`h-3.5 w-3.5 ${currentPost.user_reposted ? 'text-emerald-400' : ''}`} />
-                          {currentPost.user_reposted ? 'Batal Repost' : 'Repost'}
-                        </button>
-                        <button
-                          onClick={() => { setShowEgoNote((v) => !v); setCommentOpen(true); setPlayerMenuOpen(false); }}
-                          className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 hover:bg-white/10"
-                        >
-                          <Eye className="h-3.5 w-3.5 text-[#25f4ee]" />
-                          Cek Sinyal Ego ({currentPost.ego_heat})
-                        </button>
-                        {currentPost.author_type === 'user' && (
-                          <button
-                            onClick={() => { deletePost(currentPost.id); setPlayerMenuOpen(false); }}
-                            className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-rose-400 hover:bg-rose-500/15"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" /> Hapus Unggahan
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-              )}
             </div>
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center rounded-2xl bg-[#121212] text-center space-y-3">
@@ -1341,7 +1374,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                               key={pid}
                               onClick={() => {
                                 const idx = filteredPosts.findIndex((x) => x.id === pid);
-                                if (idx >= 0) setActiveIndex(idx);
+                                if (idx >= 0) scrollToSlide(idx);
                               }}
                               className={`overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-br p-2.5 text-left ${found.bg_gradient}`}
                             >
@@ -1442,6 +1475,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
               <button
                 key={p.id}
                 onClick={() => {
+                  pendingScrollIdxRef.current = idx;
                   setActiveIndex(idx);
                   setSection('foryou');
                 }}
@@ -1818,7 +1852,10 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                     key={p.id}
                     onClick={() => {
                       const idx = posts.findIndex((x) => x.id === p.id);
-                      if (idx >= 0) setActiveIndex(idx);
+                      if (idx >= 0) {
+                        pendingScrollIdxRef.current = idx;
+                        setActiveIndex(idx);
+                      }
                       setSection('foryou');
                     }}
                     className="relative aspect-[3/4] overflow-hidden rounded-2xl bg-[#161618]"

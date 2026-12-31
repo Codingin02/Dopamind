@@ -11,11 +11,13 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
@@ -36,6 +38,10 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -73,6 +79,8 @@ class MainActivity : AppCompatActivity() {
 
     private var currentServerUrl: String = ""
     private var showingWeb = false
+    private var latestSafeTopDp = 0
+    private var latestSafeBottomDp = 0
     private var pendingPermissionRequest: PermissionRequest? = null
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var customView: View? = null
@@ -119,9 +127,10 @@ class MainActivity : AppCompatActivity() {
 
         // Never expose WebView contents to remote USB/DevTools inspection in release builds
         WebView.setWebContentsDebuggingEnabled(false)
+        applyImmersiveSystemBars()
 
         rootFrame = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#141517"))
+            setBackgroundColor(Color.parseColor("#0B0D10"))
         }
 
         fullscreenContainer = FrameLayout(this).apply {
@@ -154,6 +163,21 @@ class MainActivity : AppCompatActivity() {
             )
         )
         setContentView(rootFrame)
+
+        ViewCompat.setOnApplyWindowInsetsListener(rootFrame) { _, insets ->
+            val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            val topPx = cutout.top
+            val bottomPx = maxOf(nav.bottom, ime.bottom)
+            val density = resources.displayMetrics.density.coerceAtLeast(1f)
+            latestSafeTopDp = kotlin.math.ceil(topPx / density).toInt()
+            latestSafeBottomDp = kotlin.math.ceil(bottomPx / density).toInt()
+            connectContainer.setPadding(0, topPx, 0, bottomPx)
+            if (showingWeb) pushSafeInsetsToWebView()
+            insets
+        }
+        ViewCompat.requestApplyInsets(rootFrame)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -230,8 +254,15 @@ class MainActivity : AppCompatActivity() {
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 useWideViewPort = true
                 loadWithOverviewMode = true
+                setSupportZoom(false)
+                builtInZoomControls = false
+                displayZoomControls = false
+                textZoom = 100
                 userAgentString = "$userAgentString DopamindAndroid/1.0"
             }
+            isHorizontalScrollBarEnabled = false
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
             addJavascriptInterface(DopamindBridge(), "DopamindAndroid")
 
             webChromeClient = object : WebChromeClient() {
@@ -317,6 +348,12 @@ class MainActivity : AppCompatActivity() {
                         return true
                     }
                     return true
+                }
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    applyImmersiveSystemBars()
+                    pushSafeInsetsToWebView()
                 }
 
                 override fun onReceivedError(
@@ -640,12 +677,35 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun applyImmersiveSystemBars() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+            hide(WindowInsetsCompat.Type.statusBars())
+        }
+    }
+
+    private fun pushSafeInsetsToWebView() {
+        val js = "(function(){try{document.documentElement.style.setProperty('--dm-safe-top','${latestSafeTopDp}px');document.documentElement.style.setProperty('--dm-safe-bottom','${latestSafeBottomDp}px');if(document.body){document.body.classList.add('android-native');}}catch(e){}})();"
+        runCatching { webView.evaluateJavascript(js, null) }
+    }
+
     inner class DopamindBridge {
         @JavascriptInterface
         fun isAndroid(): Boolean = true
 
         @JavascriptInterface
         fun getServerUrl(): String = currentServerUrl
+
+        @JavascriptInterface
+        fun getSafeInsetsJson(): String = """{"top":$latestSafeTopDp,"bottom":$latestSafeBottomDp}"""
 
         @JavascriptInterface
         fun openServerSettings() {
@@ -684,7 +744,16 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        applyImmersiveSystemBars()
         webView.onResume()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            applyImmersiveSystemBars()
+            if (showingWeb) pushSafeInsetsToWebView()
+        }
     }
 
     override fun onDestroy() {

@@ -481,16 +481,23 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
       </aside>
       )}
 
-      {/* Slide-over Search Drawer */}
+      {/* Slide-over Search Drawer (Full-screen overlay on mobile) */}
       {searchOpen && (
         <div
-          className="anim-slide-left z-10 min-h-0 w-[300px] sm:w-[340px] shrink-0 border-r p-5 overflow-y-auto scroll-safe"
+          className={`${isMobile ? 'fixed inset-0 z-30 w-full pt-safe' : 'anim-slide-left z-10 min-h-0 w-[300px] sm:w-[340px] shrink-0 border-r'} p-5 overflow-y-auto overflow-x-hidden scroll-safe`}
           style={{
             backgroundColor: 'var(--ig-primary-background)',
             borderColor: 'var(--ig-separator)',
           }}
         >
-          <h2 className="text-[22px] font-bold mb-5">Search</h2>
+          <div className="mb-5 flex items-center justify-between">
+            <h2 className="text-[22px] font-bold">Search</h2>
+            {isMobile && (
+              <button onClick={() => setSearchOpen(false)} className="rounded-full p-1.5 opacity-80 hover:bg-white/10" aria-label="Tutup">
+                <X className="h-5 w-5" />
+              </button>
+            )}
+          </div>
           <input
             autoFocus
             value={searchQuery}
@@ -523,16 +530,23 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
         </div>
       )}
 
-      {/* Slide-over Notifications Drawer */}
+      {/* Slide-over Notifications Drawer (Full-screen overlay on mobile) */}
       {notifOpen && (
         <div
-          className="anim-slide-left z-10 min-h-0 w-[300px] sm:w-[360px] shrink-0 border-r p-5 overflow-y-auto scroll-safe"
+          className={`${isMobile ? 'fixed inset-0 z-30 w-full pt-safe' : 'anim-slide-left z-10 min-h-0 w-[300px] sm:w-[360px] shrink-0 border-r'} p-5 overflow-y-auto overflow-x-hidden scroll-safe`}
           style={{
             backgroundColor: 'var(--ig-primary-background)',
             borderColor: 'var(--ig-separator)',
           }}
         >
-          <h2 className="text-[22px] font-bold mb-5">Notifications</h2>
+          <div className="mb-5 flex items-center justify-between">
+            <h2 className="text-[22px] font-bold">Notifications</h2>
+            {isMobile && (
+              <button onClick={() => setNotifOpen(false)} className="rounded-full p-1.5 opacity-80 hover:bg-white/10" aria-label="Tutup">
+                <X className="h-5 w-5" />
+              </button>
+            )}
+          </div>
           <div className="space-y-3.5">
             {notifications.map((n) => (
               <div key={n.id} className="flex items-start gap-3">
@@ -549,13 +563,18 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
         </div>
       )}
 
-      {/* Home Feed — Exact 2026 Instagram Layout (responsive mobile top bar + full-width feed) */}
+      {/* Home Feed — Exact 2026 Instagram Layout (edge-to-edge native mobile + safe top) */}
       {section === 'home' && (
-        <main className={`flex flex-1 min-h-0 min-w-0 flex-col md:flex-row justify-center overflow-y-auto scroll-safe ${isMobile ? 'px-0 pb-[calc(4.25rem+env(safe-area-inset-bottom))]' : 'px-4 sm:px-6 py-6'}`}>
+        <main className={`flex flex-1 min-h-0 min-w-0 flex-col md:flex-row justify-center overflow-y-auto overflow-x-hidden scroll-safe ${isMobile ? 'px-0 pb-[calc(4.25rem+var(--dm-safe-bottom))]' : 'px-4 sm:px-6 py-6'}`}>
           {isMobile && (
             <header
-              className="sticky top-0 z-20 flex h-[52px] w-full shrink-0 items-center justify-between border-b px-4 backdrop-blur"
-              style={{ backgroundColor: 'rgba(12,16,20,0.92)', borderColor: 'var(--ig-separator)' }}
+              className="sticky top-0 z-20 flex w-full shrink-0 items-center justify-between border-b px-4 backdrop-blur"
+              style={{
+                paddingTop: 'var(--dm-safe-top)',
+                minHeight: 'calc(52px + var(--dm-safe-top))',
+                backgroundColor: isDark ? 'rgba(12,16,20,0.95)' : 'rgba(255,255,255,0.95)',
+                borderColor: 'var(--ig-separator)',
+              }}
             >
               <button onClick={() => onSwitchApp('hub')} className="font-editorial text-2xl italic tracking-tight">
                 Miragram
@@ -582,12 +601,12 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
               </div>
             </header>
           )}
-          <div className={`flex w-full max-w-[1000px] justify-center gap-8 xl:gap-[96px] ${isMobile ? 'pt-3 px-0' : ''}`}>
-            {/* Fluid Center Column (max 470px) */}
-            <div className={`${isMobile ? 'w-full max-w-[470px] mx-auto px-2 pb-24' : 'w-full max-w-[470px] shrink-0 pb-16'} space-y-5`}>
+          <div className={`flex w-full min-w-0 max-w-[1000px] justify-center gap-8 xl:gap-[96px] ${isMobile ? 'pt-2.5 px-0' : ''}`}>
+            {/* Fluid Center Column (edge-to-edge on mobile, max 470px on desktop) */}
+            <div className={`${isMobile ? 'w-full min-w-0 max-w-none px-0 pb-24' : 'w-full max-w-[470px] shrink-0 pb-16'} space-y-5`}>
               {/* Compact Stories Strip (clean, borderless on #0C1014) */}
               {stories.length > 0 && (
-                <div className="flex items-center gap-3.5 overflow-x-auto pb-2 no-scrollbar">
+                <div className={`flex items-center gap-3.5 overflow-x-auto pb-2 no-scrollbar ${isMobile ? 'px-3' : ''}`}>
                   <button
                     onClick={() => setShowAddStory(true)}
                     className="flex shrink-0 flex-col items-center gap-1"
@@ -654,7 +673,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                     style={{ borderColor: 'var(--ig-separator)' }}
                   >
                     {/* Header: 32px avatar, bold username • 4d, Follow pill (#25292E), ••• */}
-                    <div className="mb-2.5 flex items-center justify-between px-1">
+                    <div className={`mb-2.5 flex items-center justify-between ${isMobile ? 'px-3' : 'px-1'}`}>
                       <button
                         type="button"
                         onClick={() => post.author_type === 'persona' && post.author_persona_id && onOpenPersonaProfile?.(post.author_persona_id)}
@@ -757,7 +776,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                         return (
                           <div
                             onDoubleClick={() => interact(post, 'like')}
-                            className="relative w-full overflow-hidden rounded-2xl border bg-[#141517]"
+                            className={`relative w-full overflow-hidden bg-[#141517] ${isMobile ? 'border-y' : 'rounded-2xl border'}`}
                             style={{ borderColor: 'var(--ig-separator)' }}
                           >
                             <EmbedPlayer embed={embed} aspectRatio={post.aspect_ratio} mode="feed" />
@@ -772,7 +791,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                       return (
                         <div
                           onDoubleClick={() => interact(post, 'like')}
-                          className={`relative flex items-center justify-center overflow-hidden rounded-2xl border bg-black ${
+                          className={`relative flex items-center justify-center overflow-hidden bg-black ${isMobile ? 'border-y' : 'rounded-2xl border'} ${
                             post.aspect_ratio === '1:1'
                               ? 'aspect-square'
                               : post.aspect_ratio === '4:5'
@@ -844,7 +863,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                     })()}
 
                     {/* Exact 2026 Action Row with INLINE counts next to icons */}
-                    <div className="mt-2.5 flex items-center justify-between px-0.5">
+                    <div className={`mt-2.5 flex items-center justify-between ${isMobile ? 'px-3' : 'px-0.5'}`}>
                       <div className="flex items-center gap-4">
                         <button onClick={() => interact(post, 'like')} className="inline-flex items-center gap-1.5 transition hover:opacity-75">
                           <Heart className={`h-[24px] w-[24px] ${post.user_liked ? 'fill-[#ff3040] text-[#ff3040]' : ''}`} strokeWidth={1.8} />
@@ -877,7 +896,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                     </div>
 
                     {/* Caption (clean IG rhythm, no inline comment box clutter) */}
-                    <div className="mt-2 px-0.5 text-[14px] leading-snug">
+                    <div className={`mt-2 text-[14px] leading-snug ${isMobile ? 'px-3' : 'px-0.5'}`}>
                       <strong className="mr-1.5 font-semibold">{authorHandle}</strong>
                       <span className={expanded ? '' : 'line-clamp-2'}>{post.caption}</span>
                       {post.caption.length > 95 && (
@@ -894,7 +913,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                     {post.latest_repost && onOpenRepost && (
                       <button
                         onClick={() => onOpenRepost({ type: 'post', id: post.id, app: 'miragram', preview: post.title || post.caption })}
-                        className="mt-1.5 inline-flex max-w-full items-center gap-1.5 rounded-full border border-[#21c063]/35 bg-[#21c063]/10 px-2.5 py-0.5 text-[11.5px] hover:bg-[#21c063]/20"
+                        className={`mt-1.5 inline-flex max-w-[calc(100%-24px)] items-center gap-1.5 rounded-full border border-[#21c063]/35 bg-[#21c063]/10 px-2.5 py-0.5 text-[11.5px] hover:bg-[#21c063]/20 ${isMobile ? 'mx-3' : ''}`}
                       >
                         <Repeat2 className="h-3 w-3 shrink-0 text-[#21c063]" />
                         <span className="truncate">
@@ -903,7 +922,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                       </button>
                     )}
 
-                    <div className="mt-1 flex flex-wrap items-center gap-3 px-0.5 text-[12px]" style={{ color: 'var(--ig-secondary-text)' }}>
+                    <div className={`mt-1 flex flex-wrap items-center gap-3 text-[12px] ${isMobile ? 'px-3' : 'px-0.5'}`} style={{ color: 'var(--ig-secondary-text)' }}>
                       <span>{post.views_count} views</span>
                       {post.comments_count > 0 && (
                         <button onClick={() => setDetailPostId(post.id)} className="hover:underline">
@@ -923,7 +942,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                     </div>
 
                     {post.comments.filter((c) => !c.parent_id).length > 0 && (
-                      <div className="mt-1.5 space-y-1 px-0.5">
+                      <div className={`mt-1.5 space-y-1 ${isMobile ? 'px-3' : 'px-0.5'}`}>
                         {post.comments
                           .filter((c) => !c.parent_id)
                           .slice(0, 2)
@@ -1034,13 +1053,13 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
 
       {/* Native 2026 Instagram Direct Messages View */}
       {section === 'messages' && (
-        <main className={`flex min-h-0 min-w-0 flex-1 overflow-hidden ${isMobile && !mobileDmRoom ? 'pb-[calc(3.75rem+env(safe-area-inset-bottom))]' : ''}`}>
+        <main className={`flex min-h-0 min-w-0 flex-1 overflow-hidden overflow-x-hidden ${isMobile && !mobileDmRoom ? 'pb-[calc(3.75rem+var(--dm-safe-bottom))]' : ''}`}>
           {(!isMobile || !mobileDmRoom) && (
           <aside
-            className={`flex min-h-0 ${isMobile ? 'w-full' : 'w-[280px] lg:w-[330px] xl:w-[380px] border-r'} shrink-0 flex-col`}
+            className={`flex min-h-0 ${isMobile ? 'w-full pt-safe' : 'w-[280px] lg:w-[330px] xl:w-[380px] border-r'} shrink-0 flex-col`}
             style={{ backgroundColor: 'var(--ig-primary-background)', borderColor: 'var(--ig-separator)' }}
           >
-            <div className="flex items-center justify-between px-6 pt-7 pb-3">
+            <div className={`flex items-center justify-between px-5 ${isMobile ? 'pt-3' : 'pt-7'} pb-3`}>
               <button className="flex items-center gap-1 text-[20px] font-bold">
                 <span>{state.user_profile.handle}</span>
                 <ChevronDown className="h-4 w-4 opacity-70" />
@@ -1170,8 +1189,12 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
             {activeDmThread ? (
               <>
                 <header
-                  className="flex h-[64px] sm:h-[77px] shrink-0 items-center justify-between border-b px-3 sm:px-5"
-                  style={{ borderColor: 'var(--ig-separator)' }}
+                  className="flex shrink-0 items-center justify-between border-b px-3 sm:px-5"
+                  style={{
+                    paddingTop: isMobile ? 'var(--dm-safe-top)' : undefined,
+                    minHeight: isMobile ? 'calc(60px + var(--dm-safe-top))' : '77px',
+                    borderColor: 'var(--ig-separator)',
+                  }}
                 >
                   <div className="flex items-center gap-2.5">
                     {isMobile && (
@@ -1449,7 +1472,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
 
       {/* Profile Page — Exact 2026 Instagram Web (680px header, 150px avatar + Note pill, full-width Edit/Archive buttons, icon-only tabs!) */}
       {section === 'profile' && (
-        <main className="flex-1 min-h-0 min-w-0 overflow-y-auto scroll-safe px-4 sm:px-8 py-6 sm:py-9 pb-24 md:pb-12">
+        <main className={`flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden scroll-safe ${isMobile ? 'pt-safe px-4 py-4 pb-[calc(5.25rem+var(--dm-safe-bottom))]' : 'px-4 sm:px-8 py-6 sm:py-9 pb-24 md:pb-12'}`}>
           <div className="mx-auto max-w-[935px] space-y-10">
             <div className="mx-auto max-w-[680px] space-y-6">
               <div className="flex items-center gap-10">
