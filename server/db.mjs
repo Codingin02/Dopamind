@@ -574,6 +574,14 @@ function seedIfEmpty(db) {
     migrateStoriesToDirectMedia(db);
     setSetting(db, 'seed_version', 16);
   }
+  if (getSetting(db, 'seed_version', 1) < 17) {
+    const updVoice = db.prepare('UPDATE personas SET voice_guide = ? WHERE id = ?');
+    for (const id of ['stoic', 'realist', 'skeptic', 'blunt', 'empath', 'advisor']) {
+      const p = DEFAULT_PERSONAS.find((x) => x.id === id);
+      if (p) updVoice.run(p.voice_guide, id);
+    }
+    setSetting(db, 'seed_version', 17);
+  }
   // Always sync any locally downloaded videos in data/library/manifest.json into SQLite (idempotent INSERT OR IGNORE)
   syncDownloadedLibraryToDb(db, now, min, hr);
 }

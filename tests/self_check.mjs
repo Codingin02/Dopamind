@@ -60,6 +60,33 @@ assert.equal(eePost.domain, 'electrical_engineering', `Expected electrical_engin
 const swimPost = analyzePsychology('Renang gaya bebas 1000m di kolam pagi ini biar kepala tenang', { app: 'miragram' });
 assert.equal(swimPost.domain, 'swimming', `Expected swimming, got ${swimPost.domain}`);
 
+const foodChat = analyzePsychology('Lagi pengen bakso urat enak di Malang', { app: 'chatarsis' });
+assert.equal(foodChat.domain, 'food_culinary', `Expected food_culinary, got ${foodChat.domain}`);
+assert.ok(foodChat.ego_heat < 40, `Casual food chat should stay low heat, got ${foodChat.ego_heat}`);
+assert.equal(foodChat.conversation_mode, 'casual_human', `Expected casual_human for food chat, got ${foodChat.conversation_mode}`);
+
+const travelChat = analyzePsychology('Tempat wisata pantai adem dekat Jogja dong', { app: 'chatarsis' });
+assert.equal(travelChat.domain, 'travel_places', `Expected travel_places, got ${travelChat.domain}`);
+assert.ok(travelChat.ego_heat < 40, `Casual travel chat should stay low heat, got ${travelChat.ego_heat}`);
+assert.equal(travelChat.conversation_mode, 'casual_human', `Expected casual_human for travel chat, got ${travelChat.conversation_mode}`);
+
+const resourceChat = analyzePsychology('Cariin link video ESP32 dong', { app: 'chatarsis' });
+assert.equal(resourceChat.conversation_mode, 'resource_request', `Expected resource_request, got ${resourceChat.conversation_mode}`);
+
+const { ANTI_BOT_HUMAN_RULES } = await import('../server/psychology_canon.mjs');
+const rulesJoined = ANTI_BOT_HUMAN_RULES.join('\n');
+assert.ok(rulesJoined.includes('DILARANG PLAY VICTIM'), 'Missing anti-play-victim rule');
+assert.ok(rulesJoined.includes('dopamind://tiktoxin/'), 'Missing internal deep-link rule');
+
+const mediaPickersSrc = fs.readFileSync(path.resolve('src/components/MediaPickers.tsx'), 'utf8');
+assert.ok(mediaPickersSrc.includes('https://media.giphy.com/media/') && mediaPickersSrc.includes('/200w.webp'), 'MediaPickers must use official animated WebP stickers');
+assert.ok(!mediaPickersSrc.includes('EGO +100') && !mediaPickersSrc.includes('HUMBLE?'), 'MediaPickers must remove homemade gradient sticker cards');
+
+const ttAppSrc = fs.readFileSync(path.resolve('src/apps/tiktoxin/TikToxinApp.tsx'), 'utf8');
+const mgAppSrc = fs.readFileSync(path.resolve('src/apps/miragram/MiragramApp.tsx'), 'utf8');
+assert.ok(ttAppSrc.includes('onSticker={sendStickerComment}') && ttAppSrc.includes('registerBackHandler'), 'TikToxinApp must wire comment stickers and mobile back handler');
+assert.ok(mgAppSrc.includes('onSticker={sendStickerComment}') && mgAppSrc.includes('registerBackHandler'), 'MiragramApp must wire comment stickers and mobile back handler');
+
 // 2) Staggered randomized delay checks
 const mockPersona = { min_delay_sec: 120, max_delay_sec: 900 };
 assert.equal(computeStaggeredDelaySeconds(mockPersona, 'instant', 0), 2);

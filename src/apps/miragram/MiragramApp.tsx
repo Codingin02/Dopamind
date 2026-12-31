@@ -10,6 +10,7 @@ import { useIsMobile } from '../../lib/platform';
 import type { AppKey, AppStateOverview, ChatMessage, ChatThread, NotificationItem, Persona, Post, PostComment, Story } from '../../lib/types';
 import { Avatar, PersonaTag, StreakBadge } from '../../components/Avatar';
 import { MediaPicker, StickerBubble } from '../../components/MediaPickers';
+import { DocumentAttachmentCard, RichMessageBody } from '../../components/RichMessageBody';
 import { DopamindLogo } from '../../components/DopamindLogo';
 import { VoiceNoteBubble, VoiceRecorderBar, type VoiceNotePayload } from '../../components/VoiceRecorder';
 import { StoryViewerModal } from '../../components/StoryViewerModal';
@@ -19,11 +20,17 @@ import { EmbedPlayer } from '../../components/EmbedPlayer';
 
 interface MiragramAppProps {
   posts: Post[];
+  allPostsIndex?: Post[];
   stories: Story[];
   personas: Persona[];
   threads: ChatThread[];
   notifications: NotificationItem[];
   state: AppStateOverview;
+  focusTarget?: { app: 'tiktoxin' | 'miragram'; postId: string; openComments?: boolean; ts: number } | null;
+  onClearFocusTarget?: () => void;
+  onOpenInternalPost?: (postId: string, app?: 'tiktoxin' | 'miragram', openComments?: boolean) => void;
+  onRefreshFeed?: () => void;
+  registerBackHandler?: (fn: (() => boolean) | null) => void;
   onRefreshPosts: () => void;
   onRefreshStories: () => void;
   onRefreshChats: () => void;
@@ -45,11 +52,17 @@ const MiragramGlyph: React.FC = () => <DopamindLogo brand="miragram" size="sm" /
 
 export const MiragramApp: React.FC<MiragramAppProps> = ({
   posts,
+  allPostsIndex,
   stories,
   personas,
   threads,
   notifications,
   state,
+  focusTarget,
+  onClearFocusTarget,
+  onOpenInternalPost,
+  onRefreshFeed,
+  registerBackHandler,
   onRefreshPosts,
   onRefreshStories,
   onRefreshChats,
@@ -67,6 +80,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
   const isMobile = useIsMobile();
   const [mobileDmRoom, setMobileDmRoom] = useState(false);
   const clearedDmRef = React.useRef<Record<string, number>>({});
+  const feedMainRef = React.useRef<HTMLElement>(null);
   const [section, setSection] = useState<Section>('home');
   const [searchOpen, setSearchOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -233,6 +247,58 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
     onRefreshPosts();
   }
 
+  async function sendStickerComment(stickerId: string) {
+    if (!detailPost) return;
+    setModalEmojiOpen(false);
+    await api(`/api/posts/${detailPost.id}/comments`, {
+      method: 'POST',
+      body: JSON.stringify({
+        body: `stk:${stickerId}`,
+        parent_id: replyTo ? (replyTo.parent_id || replyTo.id) : null,
+        reply_to_comment_id: replyTo?.id || null,
+      }),
+    });
+    setReplyTo(null);
+    onRefreshPosts();
+  }
+
+  function handleRefreshFeed() {
+    setSection('home');
+    setSearchOpen(false);
+    setNotifOpen(false);
+    setDetailPostId(null);
+    feedMainRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    onRefreshFeed?.();
+  }
+
+  React.useEffect(() => {
+    if (!focusTarget || focusTarget.app !== 'miragram') return;
+    setSection('home');
+    setSearchOpen(false);
+    setNotifOpen(false);
+    setDetailPostId(focusTarget.postId);
+    onClearFocusTarget?.();
+  }, [focusTarget?.ts]);
+
+  React.useEffect(() => {
+    if (!registerBackHandler) return;
+    registerBackHandler(() => {
+      if (modalEmojiOpen) { setModalEmojiOpen(false); return true; }
+      if (dmPickerOpen) { setDmPickerOpen(false); return true; }
+      if (moreOpen) { setMoreOpen(false); return true; }
+      if (activeStoryId) { setActiveStoryId(null); return true; }
+      if (showAddStory) { setShowAddStory(false); return true; }
+      if (showAllPeople) { setShowAllPeople(false); return true; }
+      if (detailPostId) { setDetailPostId(null); return true; }
+      if (searchOpen) { setSearchOpen(false); return true; }
+      if (notifOpen) { setNotifOpen(false); return true; }
+      if (mobileDmRoom) { setMobileDmRoom(false); return true; }
+      if (section !== 'home') { setSection('home'); return true; }
+      return false;
+    });
+    return () => registerBackHandler(null);
+  }, [registerBackHandler, modalEmojiOpen, dmPickerOpen, moreOpen, activeStoryId, showAddStory, showAllPeople, detailPostId, searchOpen, notifOpen, mobileDmRoom, section]);
+
   async function submitModalComment(e: React.FormEvent) {
     e.preventDefault();
     if (!detailPost || !modalComment.trim()) return;
@@ -297,11 +363,11 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
       {/* Exact 72px Narrow Icon-Only Left Nav Rail (Desktop only) */}
       {!isMobile && (
       <aside className="relative z-20 flex w-[72px] shrink-0 flex-col items-center justify-between py-6">
-        {/* Unified Dopamind Logo -> Launcher Hub */}
+        {/* Miragram Logo -> Refresh feed */}
         <button
-          onClick={() => onSwitchApp('hub')}
+          onClick={handleRefreshFeed}
           className="flex h-[48px] w-[48px] items-center justify-center rounded-xl transition hover:bg-white/[0.08]"
-          title="Kembali ke Launcher Hub"
+          title="Segarkan feed Miragram"
         >
           <MiragramGlyph />
         </button>
@@ -547,17 +613,32 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
               </button>
             )}
           </div>
-          <div className="space-y-3.5">
+          <div className="space-y-2">
             {notifications.map((n) => (
-              <div key={n.id} className="flex items-start gap-3">
+              <button
+                key={n.id}
+                type="button"
+                onClick={() => {
+                  setNotifOpen(false);
+                  if (n.target_type === 'post' && n.target_id && onOpenInternalPost) {
+                    onOpenInternalPost(n.target_id, n.app === 'tiktoxin' ? 'tiktoxin' : 'miragram', true);
+                  } else if (n.app === 'chatarsis') {
+                    onSwitchApp('chatarsis');
+                  } else {
+                    setSection('messages');
+                    setMobileDmRoom(true);
+                  }
+                }}
+                className={`flex w-full items-start gap-3 rounded-xl px-2.5 py-2 text-left transition hover:bg-white/[0.08] ${!n.read ? 'bg-white/[0.05]' : ''}`}
+              >
                 <Avatar initials={n.persona?.initials || 'DM'} gradient={n.persona?.avatar_gradient} size="sm" />
-                <div className="min-w-0 text-[13px]">
+                <div className="min-w-0 flex-1 text-[13px]">
                   <p className="leading-snug">{n.preview}</p>
                   <p className="mt-0.5 text-[11px]" style={{ color: 'var(--ig-tertiary-text)' }}>
-                    {n.app} · {timeAgo(n.created_at)}
+                    {n.app} · {timeAgo(n.created_at)}{n.target_type === 'post' ? ' · Lihat →' : ''}
                   </p>
                 </div>
-              </div>
+              </button>
             ))}
           </div>
         </div>
@@ -565,7 +646,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
 
       {/* Home Feed — Exact 2026 Instagram Layout (edge-to-edge native mobile + safe top) */}
       {section === 'home' && (
-        <main className={`flex flex-1 min-h-0 min-w-0 flex-col md:flex-row justify-center overflow-y-auto overflow-x-hidden scroll-safe ${isMobile ? 'px-0 pb-[calc(4.25rem+var(--dm-safe-bottom))]' : 'px-4 sm:px-6 py-6'}`}>
+        <main ref={feedMainRef} className={`flex flex-1 min-h-0 min-w-0 flex-col md:flex-row justify-center overflow-y-auto overflow-x-hidden scroll-safe ${isMobile ? 'px-0 pb-[calc(4.25rem+var(--dm-safe-bottom))]' : 'px-4 sm:px-6 py-6'}`}>
           {isMobile && (
             <header
               className="sticky top-0 z-20 flex w-full shrink-0 items-center justify-between border-b px-4 backdrop-blur"
@@ -576,7 +657,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                 borderColor: 'var(--ig-separator)',
               }}
             >
-              <button onClick={() => onSwitchApp('hub')} className="font-editorial text-2xl italic tracking-tight">
+              <button onClick={handleRefreshFeed} title="Segarkan feed Miragram" className="font-editorial text-2xl italic tracking-tight active:opacity-70">
                 Miragram
               </button>
               <div className="flex items-center gap-4">
@@ -948,7 +1029,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                           .slice(0, 2)
                           .map((c) => (
                             <div key={c.id} className="flex items-start justify-between gap-2 text-[13px] leading-snug">
-                              <p className="min-w-0 flex-1 line-clamp-2">
+                              <div className="min-w-0 flex-1">
                                 <button
                                   type="button"
                                   onClick={() => c.persona_id && onOpenPersonaProfile?.(c.persona_id)}
@@ -956,8 +1037,14 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                                 >
                                   {c.persona?.handle || state.user_profile.handle}
                                 </button>
-                                <span>{c.body}</span>
-                              </p>
+                                <RichMessageBody
+                                  text={c.body}
+                                  postsIndex={allPostsIndex || posts}
+                                  onOpenInternalPost={onOpenInternalPost}
+                                  compact
+                                  className="inline-block align-top"
+                                />
+                              </div>
                               <button
                                 type="button"
                                 onClick={() => startReplyToComment(c, post.id)}
@@ -1315,7 +1402,25 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                             {m.media_url && m.media_type === 'video' && (
                               <video src={m.media_url} controls className="mb-1.5 max-h-[260px] max-w-full rounded-xl" />
                             )}
-                            <p className="whitespace-pre-wrap">{m.body}</p>
+                            {m.media_url && m.media_type === 'document' && (
+                              <DocumentAttachmentCard title={m.body} url={m.media_url} />
+                            )}
+                            {m.ref_post && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenInternalPost?.(m.ref_post!.id, (m.ref_post!.app as 'tiktoxin' | 'miragram') || 'miragram', false)}
+                                className="mb-1.5 w-full rounded-xl border border-white/15 bg-black/30 p-2 text-left text-xs hover:bg-black/45"
+                              >
+                                <p className="text-[10px] font-bold uppercase text-[#708dff]">Buka di {m.ref_post.app === 'tiktoxin' ? 'TikToxin' : 'Miragram'} →</p>
+                                <p className="mt-0.5 line-clamp-2 font-medium">{m.ref_post.title || m.ref_post.caption}</p>
+                              </button>
+                            )}
+                            <RichMessageBody
+                              text={m.body}
+                              postsIndex={allPostsIndex || posts}
+                              onOpenInternalPost={onOpenInternalPost}
+                              compact
+                            />
                           </div>
                           {m.reactions && m.reactions.length > 0 && (
                             <span className="inline-block rounded-full bg-white/10 px-1.5 py-0.5 text-[10px]">
@@ -1691,7 +1796,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
 
             {/* Right/Bottom Elevated Detail & Comment Pane (#212328) */}
             <div
-              className={`flex ${isMobile ? 'w-full flex-1 min-h-0 border-t' : 'w-[420px] shrink-0 border-l'} flex-col`}
+              className={`relative z-20 flex ${isMobile ? 'w-full flex-1 min-h-0 border-t' : 'w-[420px] shrink-0 border-l'} flex-col`}
               style={{
                 backgroundColor: 'var(--ig-elevated-background)',
                 borderColor: 'var(--ig-separator)',
@@ -1777,7 +1882,14 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                           </button>
                           <PersonaTag persona={c.persona} psychTag={c.psych_tag} showSpoiler={state.spoiler_tags} />
                         </div>
-                        <p className="mt-0.5 leading-snug">{c.body}</p>
+                        <div className="mt-0.5">
+                          <RichMessageBody
+                            text={c.body}
+                            postsIndex={allPostsIndex || posts}
+                            onOpenInternalPost={onOpenInternalPost}
+                            compact
+                          />
+                        </div>
                         <div className="mt-1 flex items-center gap-3 text-[11px]" style={{ color: 'var(--ig-tertiary-text)' }}>
                           <span>{timeAgo(c.created_at)}</span>
                           {c.likes_count > 0 && <span>{formatCount(c.likes_count)} suka</span>}
@@ -1875,7 +1987,12 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
               >
                 {modalEmojiOpen && (
                   <div className="absolute bottom-14 left-3 z-50">
-                    <MediaPicker platform="miragram" onEmoji={(em) => setModalComment((c) => c + em)} />
+                    <MediaPicker
+                      platform="miragram"
+                      defaultTab="sticker"
+                      onEmoji={(em) => setModalComment((c) => c + em)}
+                      onSticker={sendStickerComment}
+                    />
                   </div>
                 )}
                 <button type="button" onClick={() => setModalEmojiOpen((v) => !v)} className="opacity-80 hover:opacity-100">

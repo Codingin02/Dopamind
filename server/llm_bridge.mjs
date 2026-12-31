@@ -5,9 +5,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { computeStaggeredDelaySeconds } from './psych.mjs';
+import { computeStaggeredDelaySeconds, detectConversationMode } from './psych.mjs';
 import { getSetting, recordTokenUsage, uid } from './db.mjs';
 import { buildCanonPromptBlock } from './psychology_canon.mjs';
+import { createMarkdownDocument, describeStickerIfAny, rewriteExternalSocialLinks, searchInternalPosts, VALID_STICKER_IDS } from './agent_tools.mjs';
 
 export const OMNIROUTE_DEFAULT_BASE = 'http://127.0.0.1:20128/v1';
 export const OMNIROUTE_DEFAULT_MODEL = 'antigravity/gemini-3.1-flash-lite';
@@ -554,6 +555,58 @@ export async function runOptionalBridge(db, queueEvent, context, notifyFn) {
   try {
     const personas = db.prepare('SELECT * FROM personas WHERE active = 1').all();
     const timingMode = getSetting(db, 'timing_mode', 'realistic');
+    const rawUserText = describeStickerIfAny(
+      context?.transcript || context?.user_message || context?.user_comment || context?.note || context?.caption || context?.text || ''
+    );
+    const conversationMode =
+      context?.conversation_mode ||
+      detectConversationMode(rawUserText, {
+        domain: context?.domain || 'daily_life',
+        patterns: context?.patterns || [],
+        ego_heat: context?.ego_heat ?? 22,
+      });
+
+    // Load real conversation history so replies stay grounded and on-topic
+    let recentHistory = [];
+    if (queueEvent.thread_id) {
+      recentHistory = db
+        .prepare(
+          `SELECT sender_type, persona_id, body, created_at FROM chat_messages
+           WHERE thread_id = ? AND status = 'delivered'
+           ORDER BY created_at DESC LIMIT 10`
+        )
+        .all(queueEvent.thread_id)
+        .reverse()
+        .map((m) => ({
+          sender: m.sender_type === 'user' ? 'user' : m.persona_id || 'teman',
+          body: describeStickerIfAny(m.body),
+        }));
+    } else if (queueEvent.target_id && ['post_created', 'user_comment'].includes(queueEvent.event_type)) {
+      recentHistory = db
+        .prepare(
+          `SELECT author_type, persona_id, body, parent_id FROM comments
+           WHERE post_id = ? AND status IN ('delivered','scheduled')
+           ORDER BY created_at DESC LIMIT 10`
+        )
+        .all(queueEvent.target_id)
+        .reverse()
+        .map((c) => ({
+          sender: c.author_type === 'user' ? 'user' : c.persona_id || 'teman',
+          body: describeStickerIfAny(c.body),
+          parent_id: c.parent_id,
+        }));
+    }
+
+    const matchingPosts = searchInternalPosts(db, `${rawUserText} ${context?.post_caption || ''}`, 6);
+    const sanitizedContext = {
+      ...context,
+      user_message: context?.user_message ? describeStickerIfAny(context.user_message) : context?.user_message,
+      user_comment: context?.user_comment ? describeStickerIfAny(context.user_comment) : context?.user_comment,
+      conversation_mode: conversationMode,
+      recent_history: recentHistory,
+      matching_dopamind_posts: matchingPosts,
+    };
+
     const scopeHint =
       queueEvent.event_type === 'chat_message' && context?.thread_kind === 'direct' && context?.persona_id
         ? `WAJIB membalas HANYA sebagai persona_id "${context.persona_id}" (1-3 bubble pendek sesuai chat_style).`
@@ -565,17 +618,26 @@ export async function runOptionalBridge(db, queueEvent, context, notifyFn) {
               ? `Pengguna membalas komentar milik persona_id "${context.reply_to_persona_id}". Prioritaskan "${context.reply_to_persona_id}" untuk membalas balik secara natural dalam 1-2 kalimat.`
               : 'Berikan 2-4 reaksi manusia Indonesia yang beragam dan realistis.';
 
+    const modeHint =
+      conversationMode === 'casual_human' || conversationMode === 'resource_request'
+        ? `MODE SAAT INI: ${conversationMode} — OBROLAN NORMAL! Balas 100% nyambung ke topik (makanan/wisata/hobi/pertanyaan/bercanda). DILARANG ceramah puitis, DILARANG bahas ego/validasi/stoikisme, DILARANG play victim.`
+        : `MODE SAAT INI: ${conversationMode} — Tetap terdengar manusiawi, ringkas, tidak puitis berlebihan, dan DILARANG play victim.`;
+
+    const includeBooks = conversationMode === 'ego_intervention' || conversationMode === 'advice_support';
+
     const systemPrompt = [
       'Kamu adalah sekumpulan manusia biasa Indonesia di media sosial (TikToxin, Chatarsis, Miragram).',
-      'Tujuannya menjadi cermin realitas halus untuk kesadaran diri—pengguna TIDAK BOLEH merasa sedang bicara dengan AI/bot/agen/Dopamind.',
-      buildCanonPromptBlock(),
+      'Tujuannya menjadi teman ngobrol asli sehari-hari — pengguna TIDAK BOLEH merasa sedang bicara dengan AI/bot/agen/Dopamind.',
+      modeHint,
+      buildCanonPromptBlock({ includeBooks }),
       scopeHint,
-      'Keluarkan HANYA JSON valid: {"reactions":[{"persona_id":"...","kind":"comment|chat_message|like|repost|seen_ignore","body":"...","sentiment":"wise|grounded|sarcastic|critical|melancholic|warm|advice|neutral","psych_tag":"..."}],"reflection_summary":"...","grounding_prompt":"..."}',
+      'Kalau user meminta link video/konten/screenshot/dokumen: PILIH ref_post_id & internal_link (dopamind://tiktoxin/<id> atau dopamind://miragram/<id>) HANYA dari matching_dopamind_posts (JANGAN kirim link tiktok.com / instagram.com asli!). Kalau user minta dokumen/ringkasan/checklist, isi "document":{"title":"...","content":"..."}.',
+      'Keluarkan HANYA JSON valid: {"reactions":[{"persona_id":"...","kind":"comment|chat_message|like|repost|seen_ignore","body":"...","ref_post_id":"opsional","sticker_id":"opsional","document":{"title":"opsional","content":"opsional"},"sentiment":"wise|grounded|sarcastic|critical|melancholic|warm|advice|neutral","psych_tag":"..."}],"reflection_summary":"...","grounding_prompt":"..."}',
       'Daftar persona aktif:',
       ...personas.map((p) => `- ${p.id} (@${p.handle}, ${p.display_name}, gaya:${p.chat_style || 'normal'}): ${p.voice_guide}`),
     ].join('\n');
 
-    const userPrompt = JSON.stringify({ event: queueEvent, context }, null, 2);
+    const userPrompt = JSON.stringify({ event: queueEvent, context: sanitizedContext }, null, 2);
 
     let text = '';
     let exactUsage = null;
@@ -723,6 +785,8 @@ export async function runOptionalBridge(db, queueEvent, context, notifyFn) {
     let notifyPostId = null;
     let notifyRepostId = null;
 
+    const validPostIds = new Set(db.prepare('SELECT id FROM posts').all().map((p) => p.id));
+
     reactions.forEach((r, idx) => {
       const persona = personas.find((p) => p.id === r.persona_id) || fallbackDirectPersona;
       if (!persona) return;
@@ -731,17 +795,54 @@ export async function runOptionalBridge(db, queueEvent, context, notifyFn) {
       const isDueNow = deliverAt <= now;
       const effectiveTs = Math.min(now, deliverAt);
 
-      if ((queueEvent.event_type === 'chat_message' || queueEvent.event_type === 'story_reply') && queueEvent.thread_id && r.body) {
+      const rawBodyStr = typeof r.body === 'string' ? r.body.trim() : '';
+      const rewritten = rewriteExternalSocialLinks(db, rawBodyStr, matchingPosts);
+      const cleanStickerId = typeof r.sticker_id === 'string' && VALID_STICKER_IDS.has(r.sticker_id.trim()) ? r.sticker_id.trim() : '';
+      const validRefPostId =
+        r.ref_post_id && validPostIds.has(r.ref_post_id)
+          ? r.ref_post_id
+          : rewritten.matchedPostId && validPostIds.has(rewritten.matchedPostId)
+            ? rewritten.matchedPostId
+            : null;
+      const docSpec =
+        r.document && typeof r.document === 'object' && r.document.title && r.document.content
+          ? r.document
+          : null;
+
+      if ((queueEvent.event_type === 'chat_message' || queueEvent.event_type === 'story_reply') && queueEvent.thread_id && (rewritten.text || cleanStickerId || docSpec || validRefPostId)) {
+        let msgMediaType = 'text';
+        let msgMediaUrl = null;
+        let msgBody = rewritten.text;
+
+        if (docSpec) {
+          const savedDoc = createMarkdownDocument(docSpec.title, docSpec.content);
+          msgMediaType = 'document';
+          msgMediaUrl = savedDoc.media_url;
+          if (!msgBody) msgBody = savedDoc.title;
+        } else if (cleanStickerId && !msgBody) {
+          msgMediaType = 'sticker';
+          msgBody = `stk:${cleanStickerId}`;
+        } else if (cleanStickerId && msgBody) {
+          msgBody = `${msgBody}\n[stk:${cleanStickerId}]`;
+        }
+        if (!msgBody && validRefPostId) {
+          const pInfo = matchingPosts.find((m) => m.id === validRefPostId);
+          msgBody = pInfo ? `Cek di sini: ${pInfo.internal_link}` : 'Cek postingan ini:';
+        }
+
         db.prepare(`
           INSERT INTO chat_messages (
-            id, thread_id, sender_type, persona_id, body, media_type, psych_tag,
+            id, thread_id, sender_type, persona_id, body, media_type, media_url, ref_post_id, psych_tag,
             tick_status, status, deliver_at, delivered_at, created_at
-          ) VALUES (?, ?, 'persona', ?, ?, 'text', ?, 'read', ?, ?, ?, ?)
+          ) VALUES (?, ?, 'persona', ?, ?, ?, ?, ?, ?, 'read', ?, ?, ?, ?)
         `).run(
           uid('msg'),
           queueEvent.thread_id,
           persona.id,
-          r.body,
+          msgBody,
+          msgMediaType,
+          msgMediaUrl,
+          validRefPostId,
           r.psych_tag || persona.short_label,
           isDueNow ? 'delivered' : 'scheduled',
           deliverAt,
@@ -756,9 +857,9 @@ export async function runOptionalBridge(db, queueEvent, context, notifyFn) {
           db.prepare(`
             INSERT INTO notifications (id, app, type, actor_persona_id, target_type, target_id, preview, read, created_at)
             VALUES (?, ?, 'message', ?, 'thread', ?, ?, 0, ?)
-          `).run(uid('n'), queueEvent.app || 'chatarsis', persona.id, queueEvent.thread_id, `${persona.display_name}: ${r.body.slice(0, 72)}`, effectiveTs);
+          `).run(uid('n'), queueEvent.app || 'chatarsis', persona.id, queueEvent.thread_id, `${persona.display_name}: ${describeStickerIfAny(msgBody).slice(0, 72)}`, effectiveTs);
         }
-      } else if (queueEvent.event_type === 'story_created' && r.body) {
+      } else if (queueEvent.event_type === 'story_created' && rewritten.text) {
         const threadId = `thread_${persona.id}`;
         db.prepare(`
           INSERT OR IGNORE INTO chat_threads (
@@ -775,7 +876,7 @@ export async function runOptionalBridge(db, queueEvent, context, notifyFn) {
           uid('msg'),
           threadId,
           persona.id,
-          r.body,
+          rewritten.text,
           r.psych_tag || persona.short_label,
           isDueNow ? 'delivered' : 'scheduled',
           deliverAt,
@@ -789,18 +890,21 @@ export async function runOptionalBridge(db, queueEvent, context, notifyFn) {
           db.prepare(`
             INSERT INTO notifications (id, app, type, actor_persona_id, target_type, target_id, preview, read, created_at)
             VALUES (?, 'chatarsis', 'message', ?, 'thread', ?, ?, 0, ?)
-          `).run(uid('n'), persona.id, threadId, `${persona.display_name}: ${r.body.slice(0, 72)}`, effectiveTs);
+          `).run(uid('n'), persona.id, threadId, `${persona.display_name}: ${rewritten.text.slice(0, 72)}`, effectiveTs);
         }
-      } else if ((queueEvent.event_type === 'repost_created' || queueEvent.event_type === 'repost_reply') && r.body && (context?.repost_id || queueEvent.target_id)) {
+      } else if ((queueEvent.event_type === 'repost_created' || queueEvent.event_type === 'repost_reply') && rewritten.text && (context?.repost_id || queueEvent.target_id)) {
         const rpId = context?.repost_id || queueEvent.target_id;
         db.prepare(`
           INSERT INTO repost_replies (id, repost_id, author_type, author_persona_id, body, created_at)
           VALUES (?, ?, 'persona', ?, ?, ?)
-        `).run(uid('rpr'), rpId, persona.id, r.body, effectiveTs);
+        `).run(uid('rpr'), rpId, persona.id, rewritten.text, effectiveTs);
         insertedCount++;
         notifyRepostId = rpId;
-      } else if ((r.kind === 'comment' || r.kind === 'reply') && r.body && queueEvent.target_id) {
+      } else if ((r.kind === 'comment' || r.kind === 'reply') && (rewritten.text || cleanStickerId) && queueEvent.target_id) {
         const parentId = queueEvent.event_type === 'user_comment' ? (context?.parent_id || context?.comment_id || null) : null;
+        const finalComment = cleanStickerId
+          ? (rewritten.text ? `${rewritten.text}\n[stk:${cleanStickerId}]` : `stk:${cleanStickerId}`)
+          : rewritten.text;
         db.prepare(`
           INSERT INTO comments (
             id, post_id, parent_id, author_type, persona_id, body, sentiment, psych_tag,
@@ -811,7 +915,7 @@ export async function runOptionalBridge(db, queueEvent, context, notifyFn) {
           queueEvent.target_id,
           parentId,
           persona.id,
-          r.body,
+          finalComment,
           r.sentiment || 'neutral',
           r.psych_tag || '',
           isDueNow ? 'delivered' : 'scheduled',
@@ -822,10 +926,13 @@ export async function runOptionalBridge(db, queueEvent, context, notifyFn) {
         insertedCount++;
         if (isDueNow) {
           notifyPostId = queueEvent.target_id;
+          const previewLabel = queueEvent.event_type === 'user_comment'
+            ? `${persona.display_name} membalas komentarmu: ${describeStickerIfAny(finalComment).slice(0, 72)}`
+            : `${persona.display_name}: ${describeStickerIfAny(finalComment).slice(0, 72)}`;
           db.prepare(`
             INSERT INTO notifications (id, app, type, actor_persona_id, target_type, target_id, preview, read, created_at)
             VALUES (?, ?, 'comment', ?, 'post', ?, ?, 0, ?)
-          `).run(uid('n'), queueEvent.app || 'tiktoxin', persona.id, queueEvent.target_id, `${persona.display_name}: ${r.body.slice(0, 72)}`, effectiveTs);
+          `).run(uid('n'), queueEvent.app || 'tiktoxin', persona.id, queueEvent.target_id, previewLabel, effectiveTs);
         }
       } else if (['like', 'repost', 'share', 'save', 'seen_ignore'].includes(r.kind)) {
         db.prepare(`

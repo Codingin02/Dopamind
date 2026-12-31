@@ -49,8 +49,22 @@ export const App: React.FC = () => {
   const [toast, setToast] = useState<string | null>(null);
   const [sessionSec, setSessionSec] = useState(0);
   const [nudgeDismissed, setNudgeDismissed] = useState(false);
+  const [focusTarget, setFocusTarget] = useState<{
+    app: 'tiktoxin' | 'miragram';
+    postId: string;
+    openComments?: boolean;
+    ts: number;
+  } | null>(null);
   const soundEnabledRef = useRef(false);
   const onboardingCheckedRef = useRef(false);
+  const childBackHandlerRef = useRef<(() => boolean) | null>(null);
+  const registerBackHandler = useCallback((fn: (() => boolean) | null) => {
+    childBackHandlerRef.current = fn;
+  }, []);
+  const allPostsIndex = React.useMemo(
+    () => [...tiktoxinPosts, ...miragramPosts],
+    [tiktoxinPosts, miragramPosts]
+  );
 
   // Apply native Android fullscreen safe insets on startup
   useEffect(() => {
@@ -70,7 +84,7 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // Android native back button event handler (cancelable so native closes app to background only from Hub)
+  // Android native back button event handler — closes active sheet/room/input first before returning to app home or Hub
   useEffect(() => {
     const onBack = (e: Event) => {
       if (profilePersonaId) { e.preventDefault(); setProfilePersonaId(null); return; }
@@ -80,6 +94,18 @@ export const App: React.FC = () => {
       if (repostTarget) { e.preventDefault(); setRepostTarget(null); return; }
       if (wrappedOpen) { e.preventDefault(); setWrappedOpen(false); return; }
       if (profileModalOpen) { e.preventDefault(); setProfileModalOpen(false); return; }
+      if (childBackHandlerRef.current?.()) {
+        const ae = document.activeElement as HTMLElement | null;
+        if (ae && ['INPUT', 'TEXTAREA', 'SELECT'].includes(ae.tagName)) ae.blur();
+        e.preventDefault();
+        return;
+      }
+      const ae = document.activeElement as HTMLElement | null;
+      if (ae && ['INPUT', 'TEXTAREA', 'SELECT'].includes(ae.tagName)) {
+        ae.blur();
+        e.preventDefault();
+        return;
+      }
       if (activeApp !== 'hub') { e.preventDefault(); setActiveApp('hub'); }
     };
     window.addEventListener('dopamind:back', onBack);
@@ -121,15 +147,35 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  const refreshPosts = useCallback(async () => {
+  const refreshPosts = useCallback(async (opts?: { shuffle?: boolean; app?: 'tiktoxin' | 'miragram' }) => {
     const qs = isAndroidClient() ? '&platform=android' : '';
+    const shuffleFeed = (list: Post[]) => {
+      const userRecent = list.filter((p) => p.author_type === 'user').slice(0, 1);
+      const userIds = new Set(userRecent.map((p) => p.id));
+      const rest = list.filter((p) => !userIds.has(p.id));
+      for (let i = rest.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [rest[i], rest[j]] = [rest[j], rest[i]];
+      }
+      return [...userRecent, ...rest];
+    };
     const [tt, ig] = await Promise.all([
       api<{ posts: Post[] }>(`/api/posts?app=tiktoxin${qs}`),
       api<{ posts: Post[] }>(`/api/posts?app=miragram${qs}`),
     ]);
-    setTiktoxinPosts(tt.posts);
-    setMiragramPosts(ig.posts);
+    setTiktoxinPosts(opts?.shuffle && (!opts.app || opts.app === 'tiktoxin') ? shuffleFeed(tt.posts) : tt.posts);
+    setMiragramPosts(opts?.shuffle && (!opts.app || opts.app === 'miragram') ? shuffleFeed(ig.posts) : ig.posts);
   }, []);
+
+  const openInternalPost = useCallback(
+    (postId: string, preferredApp?: 'tiktoxin' | 'miragram', openComments = false) => {
+      const found = [...tiktoxinPosts, ...miragramPosts].find((p) => p.id === postId);
+      const targetApp: 'tiktoxin' | 'miragram' = found?.app || preferredApp || 'tiktoxin';
+      setActiveApp(targetApp);
+      setFocusTarget({ app: targetApp, postId, openComments, ts: Date.now() });
+    },
+    [tiktoxinPosts, miragramPosts]
+  );
 
   const refreshChats = useCallback(async () => {
     const data = await api<{ threads: ChatThread[] }>('/api/chats?app=all');
@@ -170,6 +216,9 @@ export const App: React.FC = () => {
           if (msg.changed > 0) {
             refreshAll();
             if (soundEnabledRef.current) playSoftTick();
+            if (msg.post_ids?.length) {
+              showToast('💬 Ada balasan baru di komentarmu — cek Notifikasi');
+            }
           } else {
             if (msg.post_ids?.length) refreshPosts();
             if (msg.thread_ids?.length) refreshChats();
@@ -287,10 +336,19 @@ export const App: React.FC = () => {
         {activeApp === 'tiktoxin' && (
           <TikToxinApp
             posts={tiktoxinPosts}
+            allPostsIndex={allPostsIndex}
             state={state}
             personas={personas}
             threads={threads.filter((t) => t.app === 'tiktoxin')}
             notifications={notifications}
+            focusTarget={focusTarget?.app === 'tiktoxin' ? focusTarget : null}
+            onClearFocusTarget={() => setFocusTarget(null)}
+            onOpenInternalPost={openInternalPost}
+            onRefreshFeed={async () => {
+              await Promise.all([refreshPosts({ shuffle: true, app: 'tiktoxin' }), refreshStories(), refreshNotifs()]);
+              showToast('Feed TikToxin disegarkan');
+            }}
+            registerBackHandler={registerBackHandler}
             onRefreshPosts={() => { refreshPosts(); refreshBootstrap(); }}
             onRefreshChats={() => { refreshChats(); refreshBootstrap(); }}
             onRefreshStories={refreshStories}
@@ -311,9 +369,16 @@ export const App: React.FC = () => {
             threads={threads.filter((t) => (t.app || 'chatarsis') === 'chatarsis')}
             stories={stories}
             personas={personas}
+            allPostsIndex={allPostsIndex}
             state={state}
             activeThreadId={activeThreadId}
             onSelectThread={(id) => setActiveThreadId(id)}
+            onOpenInternalPost={openInternalPost}
+            onRefreshFeed={async () => {
+              await Promise.all([refreshChats(), refreshStories(), refreshNotifs()]);
+              showToast('Obrolan disegarkan');
+            }}
+            registerBackHandler={registerBackHandler}
             onRefreshChats={() => { refreshChats(); refreshBootstrap(); }}
             onRefreshStories={refreshStories}
             onOpenRepost={(t) => setRepostTarget(t)}
@@ -328,11 +393,20 @@ export const App: React.FC = () => {
         {activeApp === 'miragram' && (
           <MiragramApp
             posts={miragramPosts}
+            allPostsIndex={allPostsIndex}
             stories={stories}
             personas={personas}
             threads={threads.filter((t) => t.app === 'miragram')}
             notifications={notifications}
             state={state}
+            focusTarget={focusTarget?.app === 'miragram' ? focusTarget : null}
+            onClearFocusTarget={() => setFocusTarget(null)}
+            onOpenInternalPost={openInternalPost}
+            onRefreshFeed={async () => {
+              await Promise.all([refreshPosts({ shuffle: true, app: 'miragram' }), refreshStories(), refreshNotifs()]);
+              showToast('Feed Miragram disegarkan');
+            }}
+            registerBackHandler={registerBackHandler}
             onRefreshPosts={() => { refreshPosts(); refreshBootstrap(); }}
             onRefreshStories={refreshStories}
             onRefreshChats={() => { refreshChats(); refreshBootstrap(); }}

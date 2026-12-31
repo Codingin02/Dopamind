@@ -62,6 +62,7 @@ const ALLOWED_MEDIA_EXTS = new Set([
   '.jpg', '.jpeg', '.png', '.webp', '.gif',
   '.mp4', '.webm', '.mov', '.m4v',
   '.mp3', '.wav', '.m4a', '.ogg', '.opus',
+  '.md', '.txt',
 ]);
 
 const MIME_MAP = {
@@ -79,6 +80,8 @@ const MIME_MAP = {
   '.m4a': 'audio/mp4',
   '.ogg': 'audio/ogg',
   '.opus': 'audio/ogg',
+  '.md': 'text/markdown; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
   '.svg': 'image/svg+xml',
 };
 
@@ -2423,10 +2426,17 @@ export function runDeliveryTick(db = getDb()) {
     const p = db.prepare('SELECT display_name FROM personas WHERE id = ?').get(c.persona_id);
     const post = db.prepare('SELECT app FROM posts WHERE id = ?').get(c.post_id);
     if (post) {
+      const parentComment = c.parent_id
+        ? db.prepare('SELECT author_type FROM comments WHERE id = ?').get(c.parent_id)
+        : null;
+      const isReplyToUser = parentComment?.author_type === 'user';
+      const previewText = isReplyToUser
+        ? `${p?.display_name || 'Seseorang'} membalas komentarmu: ${c.body.slice(0, 72)}`
+        : `${p?.display_name || 'Seseorang'}: ${c.body.slice(0, 72)}`;
       db.prepare(`
         INSERT INTO notifications (id, app, type, actor_persona_id, target_type, target_id, preview, read, created_at)
         VALUES (?, ?, 'comment', ?, 'post', ?, ?, 0, ?)
-      `).run(uid('n'), post.app, c.persona_id, c.post_id, `${p?.display_name || 'Seseorang'}: ${c.body.slice(0, 72)}`, effectiveTs);
+      `).run(uid('n'), post.app, c.persona_id, c.post_id, previewText, effectiveTs);
       touchedPosts.add(c.post_id);
     }
     changed++;

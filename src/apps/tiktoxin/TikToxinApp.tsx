@@ -11,6 +11,7 @@ import { useIsMobile } from '../../lib/platform';
 import type { AppKey, AppStateOverview, ChatMessage, ChatThread, NotificationItem, Persona, Post, PostComment, Story } from '../../lib/types';
 import { Avatar, PersonaTag, StreakBadge } from '../../components/Avatar';
 import { MediaPicker, StickerBubble } from '../../components/MediaPickers';
+import { DocumentAttachmentCard, RichMessageBody } from '../../components/RichMessageBody';
 import { DopamindLogo } from '../../components/DopamindLogo';
 import { VoiceNoteBubble, VoiceRecorderBar, type VoiceNotePayload } from '../../components/VoiceRecorder';
 import { StoryViewerModal } from '../../components/StoryViewerModal';
@@ -20,11 +21,17 @@ import { EmbedPlayer } from '../../components/EmbedPlayer';
 
 interface TikToxinAppProps {
   posts: Post[];
+  allPostsIndex?: Post[];
   stories: Story[];
   state: AppStateOverview;
   personas: Persona[];
   threads: ChatThread[];
   notifications: NotificationItem[];
+  focusTarget?: { app: 'tiktoxin' | 'miragram'; postId: string; openComments?: boolean; ts: number } | null;
+  onClearFocusTarget?: () => void;
+  onOpenInternalPost?: (postId: string, app?: 'tiktoxin' | 'miragram', openComments?: boolean) => void;
+  onRefreshFeed?: () => void;
+  registerBackHandler?: (fn: (() => boolean) | null) => void;
   onRefreshPosts: () => void;
   onRefreshChats: () => void;
   onRefreshStories: () => void;
@@ -66,11 +73,17 @@ const TakoIcon: React.FC<{ active?: boolean }> = ({ active }) => (
 
 export const TikToxinApp: React.FC<TikToxinAppProps> = ({
   posts,
+  allPostsIndex,
   stories,
   state,
   personas,
   threads,
   notifications,
+  focusTarget,
+  onClearFocusTarget,
+  onOpenInternalPost,
+  onRefreshFeed,
+  registerBackHandler,
   onRefreshPosts,
   onRefreshChats,
   onRefreshStories,
@@ -404,6 +417,63 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
     onRefreshPosts();
   }
 
+  async function sendStickerComment(stickerId: string) {
+    if (!currentPost) return;
+    setCommentPickerOpen(false);
+    await api(`/api/posts/${currentPost.id}/comments`, {
+      method: 'POST',
+      body: JSON.stringify({
+        body: `stk:${stickerId}`,
+        parent_id: replyTo?.id || null,
+      }),
+    });
+    setReplyTo(null);
+    onRefreshPosts();
+  }
+
+  function handleRefreshFeed() {
+    setSection('foryou');
+    setDomainFilter('all');
+    setSearch('');
+    setCommentOpen(false);
+    setTakoOpen(false);
+    scrollToSlide(0, 'smooth');
+    onRefreshFeed?.();
+  }
+
+  useEffect(() => {
+    if (!focusTarget || focusTarget.app !== 'tiktoxin') return;
+    setSection('foryou');
+    setDomainFilter('all');
+    setSearch('');
+    const targetIdx = posts.findIndex((p) => p.id === focusTarget.postId);
+    if (targetIdx >= 0) {
+      pendingScrollIdxRef.current = targetIdx;
+      setActiveIndex(targetIdx);
+      window.requestAnimationFrame(() => scrollToSlide(targetIdx, 'smooth'));
+    }
+    if (focusTarget.openComments) setCommentOpen(true);
+    onClearFocusTarget?.();
+  }, [focusTarget?.ts]);
+
+  useEffect(() => {
+    if (!registerBackHandler) return;
+    registerBackHandler(() => {
+      if (commentPickerOpen) { setCommentPickerOpen(false); return true; }
+      if (dmPickerOpen) { setDmPickerOpen(false); return true; }
+      if (playerMenuOpen) { setPlayerMenuOpen(false); return true; }
+      if (moreMenuOpen) { setMoreMenuOpen(false); return true; }
+      if (activeStoryId) { setActiveStoryId(null); return true; }
+      if (showStoryCreator) { setShowStoryCreator(false); return true; }
+      if (commentOpen) { setCommentOpen(false); return true; }
+      if (takoOpen) { setTakoOpen(false); return true; }
+      if (mobileDmRoom) { setMobileDmRoom(false); return true; }
+      if (section !== 'foryou') { setSection('foryou'); return true; }
+      return false;
+    });
+    return () => registerBackHandler(null);
+  }, [registerBackHandler, commentPickerOpen, dmPickerOpen, playerMenuOpen, moreMenuOpen, activeStoryId, showStoryCreator, commentOpen, takoOpen, mobileDmRoom, section]);
+
   async function likeComment(commentId: string) {
     await api(`/api/comments/${commentId}/like`, { method: 'POST' });
     onRefreshPosts();
@@ -468,7 +538,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
       >
         {/* Top Logo + Collapse button */}
         <div className={`mb-4 flex items-center ${isCollapsed ? 'justify-center' : 'justify-between px-1'}`}>
-          <button onClick={() => onSwitchApp('hub')} title="Kembali ke Launcher Hub">
+          <button onClick={handleRefreshFeed} title="Refresh feed TikToxin">
             <TikToxinMark collapsed={isCollapsed} />
           </button>
           {!isCollapsed && (
@@ -681,9 +751,17 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
               {/* Pinned Mobile Floating Top Tabs positioned safely below status cutout */}
               {isMobile && (
                 <div
-                  className="pointer-events-auto absolute inset-x-0 z-30 flex items-center justify-center gap-5 px-4 text-[15px] font-bold drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]"
+                  className="pointer-events-auto absolute inset-x-0 z-30 flex items-center justify-center gap-4 px-3 text-[14.5px] font-bold drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]"
                   style={{ top: 'calc(var(--dm-safe-top) + 12px)' }}
                 >
+                  <button
+                    type="button"
+                    onClick={handleRefreshFeed}
+                    title="Segarkan feed TikToxin"
+                    className="absolute left-3 flex h-8 w-8 items-center justify-center rounded-full bg-black/45 backdrop-blur active:scale-95"
+                  >
+                    <DopamindLogo brand="tiktoxin" size="xs" />
+                  </button>
                   <button
                     onClick={() => setSection('following')}
                     className={section === 'following' ? 'text-white border-b-2 border-white pb-0.5' : 'text-white/70'}
@@ -1241,6 +1319,8 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                           showSpoiler={state.spoiler_tags}
                           userHandle={state.user_profile.handle}
                           userInitials={state.user_profile.avatar_initials}
+                          postsIndex={allPostsIndex || posts}
+                          onOpenInternalPost={onOpenInternalPost}
                           onLike={() => likeComment(c.id)}
                           onReply={() => setReplyTo(c)}
                           onOpenPersonaProfile={onOpenPersonaProfile}
@@ -1254,6 +1334,8 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                                 showSpoiler={state.spoiler_tags}
                                 userHandle={state.user_profile.handle}
                                 userInitials={state.user_profile.avatar_initials}
+                                postsIndex={allPostsIndex || posts}
+                                onOpenInternalPost={onOpenInternalPost}
                                 onLike={() => likeComment(r.id)}
                                 onReply={() => setReplyTo(c)}
                                 onOpenPersonaProfile={onOpenPersonaProfile}
@@ -1305,7 +1387,9 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                       <div className="absolute right-0 bottom-12 z-40">
                         <MediaPicker
                           platform="tiktoxin"
+                          defaultTab="sticker"
                           onEmoji={(em) => setCommentText((t) => t + em)}
+                          onSticker={sendStickerComment}
                         />
                       </div>
                     )}
@@ -1517,7 +1601,19 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
           {/* Thread List Column */}
           {(!isMobile || !mobileDmRoom) && (
           <aside className={`flex min-h-0 ${isMobile ? 'w-full' : 'w-[260px] lg:w-[300px] xl:w-[319px] border-r border-white/[0.12]'} shrink-0 flex-col bg-black px-2 pt-4`}>
-            <h2 className="mb-3 px-3 text-[20px] font-bold">Messages</h2>
+            <div className="mb-3 flex items-center justify-between px-3">
+              <h2 className="text-[20px] font-bold">Messages</h2>
+              {isMobile && (
+                <button
+                  type="button"
+                  onClick={() => { setSection('activity'); if (ttUnread > 0) onReadAllNotifs(); }}
+                  className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-bold text-white"
+                >
+                  Notifikasi
+                  {ttUnread > 0 && <span className="rounded-full bg-[#fe2c55] px-1.5 text-[9px]">{ttUnread}</span>}
+                </button>
+              )}
+            </div>
             <div className="flex-1 min-h-0 overflow-y-auto scroll-safe space-y-1">
               {threads.map((t) => {
                 const active = activeDmThread?.id === t.id;
@@ -1624,7 +1720,25 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                             {m.media_url && m.media_type === 'video' && (
                               <video src={m.media_url} controls className="mb-1.5 max-h-[260px] max-w-full rounded-xl" />
                             )}
-                            <p className="whitespace-pre-wrap">{m.body}</p>
+                            {m.media_url && m.media_type === 'document' && (
+                              <DocumentAttachmentCard title={m.body} url={m.media_url} />
+                            )}
+                            {m.ref_post && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenInternalPost?.(m.ref_post!.id, (m.ref_post!.app as 'tiktoxin' | 'miragram') || 'tiktoxin', false)}
+                                className="mb-1.5 w-full rounded-xl border border-white/15 bg-black/30 p-2 text-left text-xs hover:bg-black/45"
+                              >
+                                <p className="text-[10px] font-bold uppercase text-[#25f4ee]">Buka di {m.ref_post.app === 'miragram' ? 'Miragram' : 'TikToxin'} →</p>
+                                <p className="mt-0.5 line-clamp-2 font-medium">{m.ref_post.title || m.ref_post.caption}</p>
+                              </button>
+                            )}
+                            <RichMessageBody
+                              text={m.body}
+                              postsIndex={allPostsIndex || posts}
+                              onOpenInternalPost={onOpenInternalPost}
+                              compact
+                            />
                           </div>
                         )}
                         {isUser && (
@@ -1751,22 +1865,45 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
       {section === 'activity' && (
         <main className="flex-1 min-h-0 min-w-0 overflow-y-auto scroll-safe px-4 sm:px-8 py-6 pb-24 md:pb-10">
           <div className="mx-auto max-w-2xl space-y-3">
-            <h2 className="text-xl font-bold mb-4">Activity</h2>
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-xl font-bold">Activity & Notifikasi</h2>
+              {isMobile && (
+                <button
+                  type="button"
+                  onClick={() => setSection('messages')}
+                  className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-white"
+                >
+                  Pesan DM
+                </button>
+              )}
+            </div>
             {notifications.map((n) => (
-              <div key={n.id} className="flex items-center justify-between rounded-2xl bg-white/[0.04] px-4 py-3">
+              <button
+                key={n.id}
+                type="button"
+                onClick={() => {
+                  if (n.target_type === 'post' && n.target_id && onOpenInternalPost) {
+                    onOpenInternalPost(n.target_id, n.app === 'miragram' ? 'miragram' : 'tiktoxin', true);
+                  } else if (n.app === 'chatarsis') {
+                    onSwitchApp('chatarsis');
+                  } else {
+                    setSection('messages');
+                    setMobileDmRoom(true);
+                  }
+                }}
+                className={`flex w-full items-center justify-between rounded-2xl px-4 py-3 text-left transition hover:bg-white/[0.08] ${!n.read ? 'bg-white/[0.07] ring-1 ring-[#fe2c55]/35' : 'bg-white/[0.04]'}`}
+              >
                 <div className="flex items-center gap-3 min-w-0">
                   <Avatar initials={n.persona?.initials || 'DM'} gradient={n.persona?.avatar_gradient} size="sm" />
                   <div className="min-w-0">
-                    <p className="text-[13px] text-white/90">{n.preview}</p>
+                    <p className="text-[13px] text-white/95">{n.preview}</p>
                     <p className="text-[11px] text-[#8a8b91]">{n.app} · {timeAgo(n.created_at)}</p>
                   </div>
                 </div>
-                {n.app === 'chatarsis' && (
-                  <button onClick={() => onSwitchApp('chatarsis')} className="rounded-xl bg-[#fe2c55] px-3 py-1 text-xs font-bold">
-                    Open
-                  </button>
-                )}
-              </div>
+                <span className="ml-2 shrink-0 text-[11px] font-bold text-[#fe2c55]">
+                  {n.target_type === 'post' ? 'Lihat →' : 'Buka'}
+                </span>
+              </button>
             ))}
           </div>
         </main>
@@ -1965,9 +2102,9 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
           >
             <MessageSquare className="h-5 w-5" />
             <span>Inbox</span>
-            {(state.counts.unread_by_app?.tiktoxin ?? 0) > 0 && (
+            {((state.counts.unread_by_app?.tiktoxin ?? 0) + ttUnread) > 0 && (
               <span className="absolute -top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#fe2c55] px-1 text-[9px] font-bold text-white">
-                {state.counts.unread_by_app?.tiktoxin}
+                {(state.counts.unread_by_app?.tiktoxin ?? 0) + ttUnread}
               </span>
             )}
           </button>
@@ -1989,11 +2126,13 @@ const TikTokCommentRow: React.FC<{
   showSpoiler: boolean;
   userHandle: string;
   userInitials: string;
+  postsIndex?: Post[];
+  onOpenInternalPost?: (postId: string, app?: 'tiktoxin' | 'miragram', openComments?: boolean) => void;
   onLike: () => void;
   onReply: () => void;
   onOpenPersonaProfile?: (personaId: string) => void;
   compact?: boolean;
-}> = ({ comment, showSpoiler, userHandle, userInitials, onLike, onReply, onOpenPersonaProfile, compact }) => {
+}> = ({ comment, showSpoiler, userHandle, userInitials, postsIndex, onOpenInternalPost, onLike, onReply, onOpenPersonaProfile, compact }) => {
   const isPersona = comment.author_type === 'persona' && comment.persona;
   return (
     <div className="flex items-start gap-2.5">
@@ -2020,7 +2159,14 @@ const TikTokCommentRow: React.FC<{
           </button>
           <PersonaTag persona={comment.persona} psychTag={comment.psych_tag} showSpoiler={showSpoiler} />
         </div>
-        <p className={`${compact ? 'text-[13px]' : 'text-[14px]'} leading-snug text-[#f1f1f2]`}>{comment.body}</p>
+        <div className={`${compact ? 'text-[13px]' : 'text-[14px]'} text-[#f1f1f2]`}>
+          <RichMessageBody
+            text={comment.body}
+            postsIndex={postsIndex}
+            onOpenInternalPost={onOpenInternalPost}
+            compact
+          />
+        </div>
         <div className="flex items-center gap-4 pt-0.5 text-[12px] text-[#8a8b91]">
           <span>{timeAgo(comment.created_at)}</span>
           <button onClick={onReply} className="font-semibold hover:text-white/80">

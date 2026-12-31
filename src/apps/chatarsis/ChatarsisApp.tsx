@@ -7,9 +7,10 @@ import {
 } from 'lucide-react';
 import { api, countdownLabel, formatClock, timeAgo, uploadMediaFile } from '../../lib/api';
 import { copyTextSafe, useIsMobile } from '../../lib/platform';
-import type { AppKey, AppStateOverview, ChatMessage, ChatThread, Persona, Story } from '../../lib/types';
+import type { AppKey, AppStateOverview, ChatMessage, ChatThread, Persona, Post, Story } from '../../lib/types';
 import { Avatar, PersonaTag, StreakBadge } from '../../components/Avatar';
 import { MediaPicker, StickerBubble } from '../../components/MediaPickers';
+import { DocumentAttachmentCard, RichMessageBody } from '../../components/RichMessageBody';
 import { DopamindLogo } from '../../components/DopamindLogo';
 import { VoiceNoteBubble, VoiceRecorderBar, type VoiceNotePayload } from '../../components/VoiceRecorder';
 import { StoryViewerModal } from '../../components/StoryViewerModal';
@@ -19,9 +20,13 @@ interface ChatarsisAppProps {
   threads: ChatThread[];
   stories: Story[];
   personas: Persona[];
+  allPostsIndex?: Post[];
   state: AppStateOverview;
   activeThreadId: string | null;
   onSelectThread: (id: string) => void;
+  onOpenInternalPost?: (postId: string, app?: 'tiktoxin' | 'miragram', openComments?: boolean) => void;
+  onRefreshFeed?: () => void;
+  registerBackHandler?: (fn: (() => boolean) | null) => void;
   onRefreshChats: () => void;
   onRefreshStories: () => void;
   onOpenRepost?: (t: { type: 'post' | 'story'; id: string; app: 'tiktoxin' | 'miragram' | 'chatarsis'; preview: string }) => void;
@@ -47,9 +52,13 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
   threads,
   stories,
   personas,
+  allPostsIndex,
   state,
   activeThreadId,
   onSelectThread,
+  onOpenInternalPost,
+  onRefreshFeed,
+  registerBackHandler,
   onRefreshChats,
   onRefreshStories,
   onOpenRepost,
@@ -312,6 +321,24 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
     onNotify?.('Pesan dihapus.');
   }
 
+  useEffect(() => {
+    if (!registerBackHandler) return;
+    registerBackHandler(() => {
+      if (showEmoji) { setShowEmoji(false); return true; }
+      if (chatSearchOpen) { setChatSearchOpen(false); return true; }
+      if (showNewGroup) { setShowNewGroup(false); return true; }
+      if (forwardMsg) { setForwardMsg(null); return true; }
+      if (editingMsg) { setEditingMsg(null); return true; }
+      if (selectedStoryId) { setSelectedStoryId(null); return true; }
+      if (showStoryCreator) { setShowStoryCreator(false); return true; }
+      if (showInfo) { setShowInfo(false); return true; }
+      if (mobileView === 'room') { setMobileView('list'); return true; }
+      if (paneTab !== 'chats') { setPaneTab('chats'); return true; }
+      return false;
+    });
+    return () => registerBackHandler(null);
+  }, [registerBackHandler, showEmoji, chatSearchOpen, showNewGroup, forwardMsg, editingMsg, selectedStoryId, showStoryCreator, showInfo, mobileView, paneTab]);
+
   async function pickChatTheme(next: 'default' | 'midnight' | 'forest' | 'slate' | 'warm') {
     setChatTheme(next);
     await api('/api/settings', { method: 'PATCH', body: JSON.stringify({ chat_theme: next }) }).catch(() => {});
@@ -442,7 +469,18 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
           <>
             {/* Header — 2026 WA Web style (title left, 3-dots + solid white circular + button right!) */}
             <div className="flex items-center justify-between px-5 pt-4 pb-3">
-              <DopamindLogo brand="chatarsis" size="sm" label="Chatarsis" isDark={isDark} />
+              <button
+                type="button"
+                onClick={() => {
+                  setPaneTab('chats');
+                  setMobileView('list');
+                  onRefreshFeed?.();
+                }}
+                title="Segarkan obrolan Chatarsis"
+                className="active:opacity-70"
+              >
+                <DopamindLogo brand="chatarsis" size="sm" label="Chatarsis" isDark={isDark} />
+              </button>
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => onOpenCommand('mcp')}
@@ -1018,12 +1056,16 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                         )}
 
                         {m.ref_post && (
-                          <div className="mb-1.5 rounded-xl border border-white/10 bg-black/30 p-2.5 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => onOpenInternalPost?.(m.ref_post!.id, (m.ref_post!.app as 'tiktoxin' | 'miragram') || 'tiktoxin', false)}
+                            className="mb-1.5 w-full rounded-xl border border-white/15 bg-black/30 p-2.5 text-left text-xs transition hover:bg-black/45"
+                          >
                             <p className="text-[10px] font-bold uppercase tracking-wider text-cyan-400">
-                              Postingan dari {m.ref_post.app}
+                              Buka di {m.ref_post.app === 'miragram' ? 'Miragram' : 'TikToxin'} →
                             </p>
                             <p className="mt-0.5 line-clamp-2 font-medium">{m.ref_post.title || m.ref_post.caption}</p>
-                          </div>
+                          </button>
                         )}
 
                         {m.media_type === 'sticker' ? (
@@ -1045,8 +1087,17 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                             {m.media_url && m.media_type === 'video' && (
                               <video src={m.media_url} controls className="mb-1.5 max-h-[320px] max-w-full w-auto rounded-xl bg-black" />
                             )}
+                            {m.media_url && m.media_type === 'document' && (
+                              <DocumentAttachmentCard title={m.body} url={m.media_url} />
+                            )}
 
-                            <p className="whitespace-pre-wrap text-[13.5px] leading-relaxed">{m.body}</p>
+                            <div className="text-[13.5px] leading-relaxed">
+                              <RichMessageBody
+                                text={m.body}
+                                postsIndex={allPostsIndex}
+                                onOpenInternalPost={onOpenInternalPost}
+                              />
+                            </div>
                           </>
                         )}
 

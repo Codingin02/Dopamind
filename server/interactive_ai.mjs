@@ -5,6 +5,7 @@
 import { getSetting, uid } from './db.mjs';
 import { analyzePsychology, computeStaggeredDelaySeconds, domainLabel } from './psych.mjs';
 import { getActiveAiEngine, isBridgeEnabled } from './llm_bridge.mjs';
+import { createMarkdownDocument, describeStickerIfAny, searchInternalPosts } from './agent_tools.mjs';
 
 function safeJson(s, fallback) {
   try { return JSON.parse(s); } catch { return fallback; }
@@ -35,14 +36,15 @@ function extractFocusWord(text = '') {
 }
 
 function composePersonaReply(persona, context) {
-  const text = String(context.text || '').trim();
+  const text = describeStickerIfAny(String(context.text || '').trim());
   const focus = extractFocusWord(text);
-  const { domain, patterns = [], recentTexts = [] } = context;
+  const { domain, patterns = [], recentTexts = [], ego_heat = 22, conversation_mode = 'casual_human' } = context;
   const snippet = text.length > 42 ? `${text.slice(0, 42).trim()}...` : text;
   const lower = text.toLowerCase();
   const isGreeting = /^(hi|halo|hai|hello|p|tes|test|woy|oy|bro|min)\b/i.test(lower) && text.length < 24;
+  const isBanter = /\b(wkwk|haha|hehe|anjir|bjir|ngakak|becanda|bercanda|santuy|santai|salah paham)\b/i.test(lower);
   const isQuestion = text.includes('?') || /\b(gimana|kenapa|menurut|bagus gak|valid gak|aman gak|apa)\b/i.test(lower);
-  const isFlex = patterns.includes('hubris_overconfidence') || patterns.includes('humblebrag') || patterns.includes('numeric_flex');
+  const isFlex = ego_heat >= 62 && (patterns.includes('hubris_overconfidence') || patterns.includes('humblebrag') || patterns.includes('numeric_flex'));
   const isSad = patterns.includes('sadfishing') || patterns.includes('vulnerability') || /\b(capek|sedih|rugi|nyangkut|burnout|stres|males|mager|down)\b/i.test(lower);
 
   const pid = persona.id;
@@ -50,9 +52,36 @@ function composePersonaReply(persona, context) {
   if (isGreeting) {
     return pickUnique([
       'eh iya, lagi santai aja nih. ada cerita apa hari ini?',
-      'masuk. lagi pengen bahas apa — kuliah, market, olahraga, atau pikiran yang lagi rame?',
+      'halo! lagi bahas apa nih?',
       'yo, gimana kabarnya? aman kan hari ini?',
       'halo, baru buka hp nih. kenapa?',
+    ], recentTexts);
+  }
+
+  if (domain === 'food_culinary') {
+    return pickUnique([
+      `bahas ${focus || 'makanan'} jadi ikut laper nih wkwk. paling enak dimakan pas masih panas sama es teh`,
+      `wah ${focus || 'menu itu'} sih jarang salah. kamu biasa beli di langganan mana?`,
+      `jujur ${focus || 'makanan enak'} emang paling ampuh naikin mood. porsinya mantap gak tuh?`,
+      `nah iya, soal ${focus || 'kuliner'} yang penting bumbunya berasa dan harganya masih masuk akal haha`,
+    ], recentTexts);
+  }
+
+  if (domain === 'travel_places') {
+    return pickUnique([
+      `kalau ke ${focus || 'tempat wisata'} paling enak berangkat pagi biar gak kejebak macet sama masih sepi`,
+      `wah ${focus || 'destinasi itu'} seru juga! cuaca di sana lagi adem gak?`,
+      `bagus tuh buat ganti suasana. kalau sempet jangan lupa mampir kuliner lokal sekitar situ juga`,
+      `jujur tempat yang gak terlalu rame emang lebih nyaman buat jalan santai sih`,
+    ], recentTexts);
+  }
+
+  if (isBanter && conversation_mode === 'casual_human') {
+    return pickUnique([
+      'wkwk iya juga sih, santai aja gak usah dibikin serius',
+      'haha oke fair, gue ngakak juga baca balasanmu barusan',
+      'nah gitu dong, santai aja ngobrolnya wkwk',
+      'sip sip, yaudah gas terus sesuai enaknya kamu aja haha',
     ], recentTexts);
   }
 
@@ -150,10 +179,17 @@ function composePersonaReply(persona, context) {
   }
 
   if (pid === 'stoic' || pid === 'wise_elder' || pid === 'idealist_thinker') {
+    if (conversation_mode === 'casual_human' && !isFlex && !isSad) {
+      return pickUnique([
+        `Oh seru juga soal ${focus || 'itu'}. Kamu sendiri paling suka bagian mananya?`,
+        `Santai aja, kedengarannya asik tuh buat dijalanin pas waktu luang.`,
+        `Menarik sih ${focus || 'ceritamu'}, lanjut gimana tuh jadinya?`,
+      ], recentTexts);
+    }
     return pickUnique([
-      `Coba tarik napas sebentar: bagian mana dari ${focus || 'situasi ini'} yang benar-benar ada di tanganmu, dan mana yang cuma ingin diakui orang lain?`,
-      'Kemenangan dan rasa gagal sama-sama sementara. Yang bertahan lama adalah karakter waktu kamu merespons keduanya.',
-      'Tidak semua hal hari ini perlu jawaban besar — cukup ambil satu langkah jujur yang bikin tidurmu tetap tenang.',
+      `Coba tarik napas sebentar: bagian mana dari ${focus || 'situasi ini'} yang benar-benar ada di tanganmu?`,
+      'Yang penting tetap tenang di dua kondisi—pas lagi enak maupun pas lagi kurang oke.',
+      'Tidak semua hal hari ini perlu jawaban besar — cukup ambil satu langkah praktis yang bikin tenang.',
     ], recentTexts);
   }
 
@@ -170,23 +206,29 @@ function composePersonaReply(persona, context) {
         'Gak perlu langsung kuat atau sok optimis dulu. Cerita aja mentah — hal apa yang paling bikin kepalamu rame hari ini?',
       ], recentTexts);
     }
+    if (conversation_mode === 'casual_human') {
+      return pickUnique([
+        `Ooh seru nih soal ${focus || 'itu'}. Ceritain dikit dong, emang lagi pengen ke sana atau gimana?`,
+        `Mantap, santai aja bahas "${snippet}". Kalau menurutku yang paling enak yang simpel dan gak ribet sih.`,
+        `Haha iya masuk akal. Habis ini rencanamu mau ngapain?`,
+      ], recentTexts);
+    }
     if (isQuestion) {
       return pickUnique([
-        `Soal "${snippet}" — menurutku kuncinya bukan buru-buru cari jawaban paling keren, tapi cek dulu: kamu pengen ini karena beneran butuh atau takut ketinggalan?`,
-        `Kalau kamu harus ngasih saran yang sama ke teman dekat yang lagi di posisi "${focus || 'ini'}", kalimat jujur apa yang bakal kamu bilang?`,
+        `Soal "${snippet}" — menurutku cek dulu kebutuhan aslimu dan opsi paling praktis yang langsung bisa dicoba.`,
+        `Kalau teman dekatmu ada di posisi "${focus || 'ini'}", saran simpel apa yang bakal kamu kasih?`,
       ], recentTexts);
     }
     return pickUnique([
-      `Aku baca "${snippet}". Kalau direnungin pelan, motif utamamu waktu nulis ini lebih ke lega cerita atau lagi butuh validasi?`,
       `Oke, masuk. Terus langkah paling kecil dan realistis yang mau kamu lakuin habis ini apa?`,
-      `Lumayan jujur buat dibahas nih. Menurutmu di bagian ${focus || 'cerita tadi'}, titik paling rawan ego atau biasnya di mana?`,
+      `Sip, aku baca "${snippet}". Mau dilanjutin detailnya atau ganti topik santai?`,
     ], recentTexts);
   }
 
   return pickUnique([
-    `Bener juga soal ${focus || 'itu'}. Yang penting tetap napak tanah dan gak buru-buru.`,
-    `Masuk akal sih "${snippet}". Pelan-pelan aja dijalani sambil dilihat hasilnya minggu depan.`,
-    `Gue setuju sebagian — cuma tetap perlu cek realita biar gak keikut arus doang.`,
+    `Oh iya soal ${focus || 'itu'}, lumayan seru juga. Gimana kelanjutannya?`,
+    `Haha oke, masuk akal sih. Santai aja dijalanin sesuai ritme.`,
+    `Sip, noted! Aku ikut nyimak aja dulu.`,
   ], recentTexts);
 }
 
@@ -263,13 +305,46 @@ export function runInteractiveFallbackTick(db, broadcast, opts = {}) {
       let readNow = false;
 
       responders.forEach((persona, rIdx) => {
-        const rawReply = composePersonaReply(persona, {
-          text: userText,
-          domain: payload.domain || analysis.domain,
-          patterns: payload.patterns || analysis.patterns,
-          recentTexts,
-        });
-        const bubbles = splitForStyle(persona, rawReply);
+        const wantsDoc = /\b(dokumen|catatan|rangkuman|checklist|file)\b/i.test(userText);
+        const isResource = analysis.conversation_mode === 'resource_request';
+        const matchedPosts = isResource ? searchInternalPosts(db, userText, 3) : [];
+        let refPostId = null;
+        let docMediaUrl = null;
+        let msgMediaType = 'text';
+        let rawReply = '';
+
+        if (rIdx === 0 && wantsDoc) {
+          const docContent = [
+            `Permintaan: ${userText}`,
+            '',
+            '## Ringkasan Cepat',
+            matchedPosts.length
+              ? matchedPosts.map((p) => `- **${p.title}** (${p.app}) — \`${p.internal_link}\``).join('\n')
+              : '- Belum ada postingan persis yang cocok di feed lokal. Tambahkan atau upload referensi baru untuk dikaitkan.',
+            '',
+            '## Catatan Praktis',
+            '- Gunakan link internal `dopamind://` di atas agar langsung membuka video di TikToxin/Miragram.',
+          ].join('\n');
+          const saved = createMarkdownDocument(`Rangkuman - ${extractFocusWord(userText) || 'Dopamind'}`, docContent);
+          docMediaUrl = saved.media_url;
+          msgMediaType = 'document';
+          rawReply = `Ini dokumen ringkasannya: **${saved.title}**${matchedPosts[0] ? `\nCek juga video terkait: ${matchedPosts[0].internal_link}` : ''}`;
+          refPostId = matchedPosts[0]?.id || null;
+        } else if (rIdx === 0 && isResource && matchedPosts.length > 0) {
+          const top = matchedPosts[0];
+          refPostId = top.id;
+          rawReply = `Ketemu nih yang relevan di ${top.app === 'tiktoxin' ? 'TikToxin' : 'Miragram'}: "${top.title}"\n${top.internal_link}`;
+        } else {
+          rawReply = composePersonaReply(persona, {
+            text: userText,
+            domain: payload.domain || analysis.domain,
+            patterns: payload.patterns || analysis.patterns,
+            ego_heat: analysis.ego_heat,
+            conversation_mode: analysis.conversation_mode,
+            recentTexts,
+          });
+        }
+        const bubbles = msgMediaType === 'text' ? splitForStyle(persona, rawReply) : [rawReply];
         const baseDelaySec = opts.force ? 0 : computeStaggeredDelaySeconds(persona, timingMode, rIdx);
         let bubbleDeliverAt = originTs + baseDelaySec * 1000;
 
@@ -284,14 +359,17 @@ export function runInteractiveFallbackTick(db, broadcast, opts = {}) {
 
           db.prepare(`
             INSERT INTO chat_messages (
-              id, thread_id, sender_type, persona_id, body, media_type, reply_to_id,
+              id, thread_id, sender_type, persona_id, body, media_type, media_url, ref_post_id, reply_to_id,
               reactions_json, psych_tag, tick_status, status, deliver_at, delivered_at, created_at
-            ) VALUES (?, ?, 'persona', ?, ?, 'text', ?, '[]', ?, 'read', ?, ?, ?, ?)
+            ) VALUES (?, ?, 'persona', ?, ?, ?, ?, ?, ?, '[]', ?, 'read', ?, ?, ?, ?)
           `).run(
             uid('msg'),
             thread.id,
             persona.id,
             bubble,
+            bIdx === 0 ? msgMediaType : 'text',
+            bIdx === 0 ? docMediaUrl : null,
+            bIdx === 0 ? refPostId : null,
             rIdx === 0 && bIdx === 0 ? payload.user_message_id || null : null,
             persona.short_label || '',
             status,
@@ -367,7 +445,7 @@ export function runInteractiveFallbackTick(db, broadcast, opts = {}) {
             db.prepare(`
               INSERT INTO notifications (id, app, type, actor_persona_id, target_type, target_id, preview, read, created_at)
               VALUES (?, ?, 'comment', ?, 'post', ?, ?, 0, ?)
-            `).run(uid('n'), post.app, persona.id, post.id, `${persona.display_name}: ${body.slice(0, 72)}`, effectiveTs);
+            `).run(uid('n'), post.app, persona.id, post.id, `${persona.display_name} membalas komentarmu: ${describeStickerIfAny(body).slice(0, 72)}`, effectiveTs);
           }
           existing.push(body);
         });
@@ -425,7 +503,7 @@ export function runInteractiveFallbackTick(db, broadcast, opts = {}) {
             db.prepare(`
               INSERT INTO notifications (id, app, type, actor_persona_id, target_type, target_id, preview, read, created_at)
               VALUES (?, ?, 'comment', ?, 'post', ?, ?, 0, ?)
-            `).run(uid('n'), post.app, persona.id, post.id, `${persona.display_name}: ${body.slice(0, 72)}`, effectiveTs);
+            `).run(uid('n'), post.app, persona.id, post.id, `${persona.display_name}: ${describeStickerIfAny(body).slice(0, 72)}`, effectiveTs);
           }
           existing.push(body);
         });

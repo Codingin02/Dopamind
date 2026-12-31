@@ -2,8 +2,9 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { estimateTokens, getDb, getSetting, recordTokenUsage, setSetting, uid } from '../server/db.mjs';
-import { computeStaggeredDelaySeconds, domainLabel, patternLabel } from '../server/psych.mjs';
+import { computeStaggeredDelaySeconds, detectConversationMode, domainLabel, patternLabel } from '../server/psych.mjs';
 import { buildCanonPromptBlock, PSYCHOLOGY_BOOKS } from '../server/psychology_canon.mjs';
+import { describeStickerIfAny, searchInternalPosts } from '../server/agent_tools.mjs';
 
 const WEB_NOTIFY_URL = process.env.DOPAMIND_SERVER_URL || 'http://127.0.0.1:3740';
 
@@ -146,12 +147,21 @@ server.tool(
         context.post = post;
         context.existing_comments = existingComments;
       }
+      const rawQuery = describeStickerIfAny(payload.transcript || payload.user_message || payload.user_comment || payload.caption || payload.title || '');
+      const conversation_mode = detectConversationMode(rawQuery, {
+        domain: payload.domain || 'daily_life',
+        patterns: payload.patterns || [],
+        ego_heat: payload.ego_heat ?? 22,
+      });
+      const matching_dopamind_posts = searchInternalPosts(db, rawQuery, 5);
       return {
         queue_id: q.id,
         event_type: q.event_type,
         app: q.app,
         target_id: q.target_id,
         thread_id: q.thread_id,
+        conversation_mode,
+        matching_dopamind_posts,
         created_at: new Date(q.created_at).toISOString(),
         payload,
         context,
@@ -493,11 +503,12 @@ server.tool(
     persona_id: z.string(),
     bubbles: z.array(z.string().min(1)).min(1),
     reply_to_message_id: z.string().optional(),
+    ref_post_id: z.string().optional(),
     psych_tag: z.string().optional(),
     first_delay_seconds: z.number().int().min(0).max(86400).optional(),
     queue_id: z.string().optional(),
   },
-  async ({ thread_id, app, persona_id, bubbles, reply_to_message_id, psych_tag, first_delay_seconds, queue_id }) => {
+  async ({ thread_id, app, persona_id, bubbles, reply_to_message_id, ref_post_id, psych_tag, first_delay_seconds, queue_id }) => {
     const db = getDb();
     touchHeartbeat(db);
     const persona = db.prepare('SELECT * FROM personas WHERE id = ?').get(persona_id);
@@ -515,14 +526,15 @@ server.tool(
       const id = uid('msg');
       db.prepare(`
         INSERT INTO chat_messages (
-          id, thread_id, sender_type, persona_id, body, media_type, reply_to_id,
+          id, thread_id, sender_type, persona_id, body, media_type, ref_post_id, reply_to_id,
           reactions_json, psych_tag, tick_status, status, deliver_at, delivered_at, created_at
-        ) VALUES (?, ?, 'persona', ?, ?, 'text', ?, '[]', ?, 'read', ?, ?, ?, ?)
+        ) VALUES (?, ?, 'persona', ?, ?, 'text', ?, ?, '[]', ?, 'read', ?, ?, ?, ?)
       `).run(
         id,
         resolvedThreadId,
         persona_id,
         bubble,
+        idx === 0 ? ref_post_id || null : null,
         idx === 0 ? reply_to_message_id || null : null,
         psych_tag || persona.short_label,
         status,

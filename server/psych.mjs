@@ -112,6 +112,25 @@ const DOMAIN_RULES = [
     ],
   },
   {
+    domain: 'food_culinary',
+    keywords: [
+      'makan', 'makanan', 'kuliner', 'nasi goreng', 'bakso', 'mie', 'ramen', 'sate', 'soto',
+      'geprek', 'kopi', 'kafe', 'cafe', 'restoran', 'warung', 'masak', 'resep', 'pedas',
+      'manis', 'jajan', 'cemilan', 'sarapan', 'makan siang', 'makan malam', 'enak', 'laper',
+      'lapar', 'minuman', 'boba', 'matcha', 'es teh', 'steak', 'sushi', 'burger', 'pizza',
+    ],
+  },
+  {
+    domain: 'travel_places',
+    keywords: [
+      'wisata', 'tempat wisata', 'liburan', 'jalan-jalan', 'pantai', 'gunung', 'bukit',
+      'air terjun', 'danau', 'curug', 'camping', 'hotel', 'villa', 'jogja', 'bandung',
+      'malang', 'batu', 'bali', 'surabaya', 'jakarta', 'bogor', 'puncak', 'semarang',
+      'solo', 'bromo', 'dieng', 'labuan bajo', 'destinasi', 'spot foto', 'pemandangan',
+      'museum', 'roadtrip',
+    ],
+  },
+  {
     domain: 'emotion_vent',
     keywords: [
       'capek', 'lelah', 'burnout', 'kosong', 'hampa', 'sedih', 'galau', 'nangis', 'kecewa',
@@ -188,6 +207,30 @@ const PATTERN_RULES = [
   },
 ];
 
+export function detectConversationMode(text = '', { domain = 'daily_life', patterns = [], ego_heat = 22 } = {}) {
+  const raw = String(text || '');
+  const wantsResource = /(\blink\b|tautan|video|konten|reel|rekomendasi video|kasih lihat|liatin|screenshot|\bss\b|dokumen|\bpdf\b|\bfile\b|catatan|rangkuman|checklist|cariin|cari\s+dong)/i.test(raw);
+  if (wantsResource) return 'resource_request';
+
+  const hasEgoPattern = patterns.some((p) =>
+    ['hubris_overconfidence', 'humblebrag', 'sadfishing', 'fomo_chasing', 'dopamine_bait', 'numeric_flex'].includes(p)
+  );
+  if (ego_heat >= 62 && hasEgoPattern) return 'ego_intervention';
+
+  if (
+    patterns.includes('genuine_reflection') ||
+    patterns.includes('vulnerability') ||
+    /\b(butuh saran|minta saran|menurutmu gimana|tolong nasihat|refleksi|bingung harus)\b/i.test(raw)
+  ) {
+    return 'advice_support';
+  }
+
+  if (['food_culinary', 'travel_places', 'creative_hobby', 'daily_life'].includes(domain)) {
+    return 'casual_human';
+  }
+  return 'casual_human';
+}
+
 export function analyzePsychology(text = '', options = {}) {
   const raw = String(text || '').trim();
   const lower = raw.toLowerCase();
@@ -209,7 +252,7 @@ export function analyzePsychology(text = '', options = {}) {
   }
 
   const patterns = [];
-  let heat = 34; // baseline neutral social heat
+  let heat = 22; // relaxed baseline for normal everyday conversation
 
   for (const rule of PATTERN_RULES) {
     if (rule.re.test(raw)) {
@@ -218,9 +261,11 @@ export function analyzePsychology(text = '', options = {}) {
     }
   }
 
-  // Late-night impulsive posting nudge (23:00–04:59 local)
+  const hasSignal = patterns.some((p) => !['genuine_reflection', 'vulnerability'].includes(p));
+
+  // Late-night impulsive posting nudge (23:00–04:59 local) ONLY when an impulse/ego signal is already present
   const hour = new Date().getHours();
-  if (hour >= 23 || hour < 5) {
+  if ((hour >= 23 || hour < 5) && hasSignal) {
     patterns.push('late_night_impulse');
     heat += 10;
   }
@@ -237,8 +282,8 @@ export function analyzePsychology(text = '', options = {}) {
     if (!patterns.includes('high_arousal')) patterns.push('high_arousal');
   }
 
-  if (options.mediaType === 'video') heat += 5;
-  if (options.app === 'tiktoxin') heat += 6;
+  if (options.mediaType === 'video' && hasSignal) heat += 5;
+  if (options.app === 'tiktoxin' && hasSignal) heat += 6;
 
   // Finance/crypto/sports wins tend to escalate overconfidence
   if (['finance_crypto', 'stocks_trading', 'sports_athletics'].includes(domain) && patterns.includes('numeric_flex')) {
@@ -254,6 +299,8 @@ export function analyzePsychology(text = '', options = {}) {
   const ego_risk_level =
     ego_heat >= 75 ? 'tinggi' : ego_heat >= 50 ? 'waspada' : ego_heat >= 28 ? 'seimbang' : 'membumi';
 
+  const conversation_mode = detectConversationMode(raw, { domain, patterns, ego_heat });
+
   // Suggest a realistic, proportional cast — NOT everyone replies to every post!
   const recommended_cast = planReactionCast({
     domain,
@@ -267,14 +314,23 @@ export function analyzePsychology(text = '', options = {}) {
     patterns,
     ego_heat,
     ego_risk_level,
+    conversation_mode,
     recommended_cast,
   };
 }
 
 export function planReactionCast({ domain, patterns, ego_heat, app }) {
   const candidates = new Set();
-  const alwaysConsider = ['neutral', 'realist'];
-  alwaysConsider.forEach((id) => candidates.add(id));
+  const hasEgoSignal = patterns.some((p) =>
+    ['hubris_overconfidence', 'humblebrag', 'sadfishing', 'fomo_chasing', 'dopamine_bait', 'numeric_flex'].includes(p)
+  );
+  if (domain === 'food_culinary' || domain === 'travel_places' || (ego_heat < 55 && !hasEgoSignal)) {
+    ['realist', 'supporter', 'chaos_pal', 'chill_comedian', 'trend_chaser', 'neutral', 'coffee_chill', 'rookie_honest'].forEach((id) =>
+      candidates.add(id)
+    );
+  } else {
+    ['neutral', 'realist'].forEach((id) => candidates.add(id));
+  }
 
   if (patterns.includes('hubris_overconfidence') || patterns.includes('numeric_flex') || ego_heat >= 68) {
     candidates.add('skeptic');
@@ -408,6 +464,8 @@ export function domainLabel(domain) {
     relationship: 'Relasi',
     family_social: 'Keluarga & Sosial',
     life_meaning: 'Makna & Arah Hidup',
+    food_culinary: 'Kuliner & Makanan',
+    travel_places: 'Wisata & Tempat',
     daily_life: 'Keseharian',
     general: 'Umum',
   };
