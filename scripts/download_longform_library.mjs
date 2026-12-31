@@ -1,7 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { Readable } from 'node:stream';
-import { finished } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -90,27 +88,48 @@ async function fetchCatalog() {
 
 async function downloadResumable(item, destPath) {
   const partPath = `${destPath}.part`;
-  let existing = fs.existsSync(partPath) ? fs.statSync(partPath).size : 0;
   if (fs.existsSync(destPath)) {
     const sz = fs.statSync(destPath).size;
     if (sz >= item.size * 0.95) return sz;
   }
 
-  const headers = { 'User-Agent': 'DopamindPersonalApp/1.0' };
-  if (existing > 0) headers.Range = `bytes=${existing}-`;
-
-  const res = await fetch(item.url, { headers, signal: AbortSignal.timeout(30 * 60_000) });
-  if (res.status === 416) {
-    fs.renameSync(partPath, destPath);
-    return fs.statSync(destPath).size;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const existing = fs.existsSync(partPath) ? fs.statSync(partPath).size : 0;
+    const headers = { 'User-Agent': 'DopamindPersonalApp/1.0' };
+    if (existing > 0) headers.Range = `bytes=${existing}-`;
+    const ac = new AbortController();
+    let stallTimer = setTimeout(() => ac.abort(new Error('stalled')), 25_000);
+    const bump = () => {
+      clearTimeout(stallTimer);
+      stallTimer = setTimeout(() => ac.abort(new Error('stalled')), 25_000);
+    };
+    try {
+      const res = await fetch(item.url, { headers, signal: ac.signal });
+      if (res.status === 416) {
+        clearTimeout(stallTimer);
+        fs.renameSync(partPath, destPath);
+        return fs.statSync(destPath).size;
+      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const append = res.status === 206 && existing > 0;
+      const ws = fs.createWriteStream(partPath, { flags: append ? 'a' : 'w' });
+      const reader = res.body.getReader();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        bump();
+        if (!ws.write(value)) await new Promise((r) => ws.once('drain', r));
+      }
+      clearTimeout(stallTimer);
+      await new Promise((resClose, rejClose) => ws.end((err) => (err ? rejClose(err) : resClose())));
+      fs.renameSync(partPath, destPath);
+      return fs.statSync(destPath).size;
+    } catch (e) {
+      clearTimeout(stallTimer);
+      if (attempt === 3) throw e;
+      await new Promise((r) => setTimeout(r, 2000));
+    }
   }
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-
-  const append = res.status === 206 && existing > 0;
-  const ws = fs.createWriteStream(partPath, { flags: append ? 'a' : 'w' });
-  await finished(Readable.fromWeb(res.body).pipe(ws));
-  fs.renameSync(partPath, destPath);
-  return fs.statSync(destPath).size;
 }
 
 async function main() {
