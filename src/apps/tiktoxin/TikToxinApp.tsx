@@ -49,7 +49,7 @@ function fmtVideoTime(sec: number): string {
 
 /** Unified Dopamind brand mark across all apps */
 const TikToxinMark: React.FC<{ collapsed?: boolean }> = ({ collapsed }) => (
-  <DopamindLogo size="sm" label={collapsed ? undefined : 'TikToxin'} />
+  <DopamindLogo brand="tiktoxin" size="sm" label={collapsed ? undefined : 'TikToxin'} />
 );
 
 /** Minimalist Tako-inspired assistant glyph matching TikTok Tako placement */
@@ -89,6 +89,13 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
   const clearedDmRef = useRef<Record<string, number>>({});
   const [section, setSection] = useState<Section>('foryou');
   const [collapsed, setCollapsed] = useState(false);
+  const [autoCompact, setAutoCompact] = useState(() => (typeof window !== 'undefined' ? window.innerWidth < 1180 : false));
+
+  useEffect(() => {
+    const onResize = () => setAutoCompact(window.innerWidth < 1180);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
   const [activeIndex, setActiveIndex] = useState(0);
   const [search, setSearch] = useState('');
   const [muted, setMuted] = useState(true);
@@ -399,10 +406,10 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
   const ttUnread = notifications.filter((n) => n.app === 'tiktoxin' && !n.read).length;
   const pct = duration > 0 ? (curTime / duration) * 100 : 0;
 
-  const isCollapsed = collapsed || section === 'messages';
+  const isCollapsed = collapsed || autoCompact || section === 'messages';
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-black text-white">
+    <div className="flex h-full w-full min-h-0 overflow-hidden bg-black text-white">
       {/* Left Sidebar — Desktop only (hidden on Android/mobile for native bottom 5-tab bar) */}
       {!isMobile && (
       <aside
@@ -619,7 +626,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
 
       {/* Main Content — Full-width theater card (full-bleed mobile / 16px-inset rounded-2xl desktop) */}
       {(section === 'foryou' || section === 'following' || section === 'friends') && (
-        <main className={`flex min-w-0 flex-1 overflow-hidden ${isMobile ? 'p-0 pb-[56px] gap-0' : 'p-4 gap-4'}`}>
+        <main className={`flex min-h-0 min-w-0 flex-1 overflow-hidden ${isMobile ? 'p-0 pb-[calc(3.75rem+env(safe-area-inset-bottom))] gap-0' : 'p-3 lg:p-4 gap-3 lg:gap-4'}`}>
           {currentPost ? (
             <div
               key={currentPost.id}
@@ -1100,7 +1107,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
 
           {/* Open Right Split Comment Drawer (Bottom Sheet on mobile!) */}
           {commentOpen && currentPost && (
-            <aside className={`${isMobile ? 'fixed inset-x-0 bottom-0 top-[24%] z-50 rounded-t-3xl border-t border-white/15 bg-[#121212] anim-slide-up' : 'anim-slide-right w-[368px] shrink-0 rounded-2xl border border-white/[0.12] bg-[#121212]'} flex flex-col overflow-hidden`}>
+            <aside className={`${isMobile ? 'fixed inset-x-0 bottom-0 top-[24%] z-50 rounded-t-3xl border-t border-white/15 bg-[#121212] anim-slide-up' : 'anim-slide-right w-[310px] xl:w-[368px] shrink-0 rounded-2xl border border-white/[0.12] bg-[#121212]'} flex min-h-0 flex-col overflow-hidden`}>
               {/* Header */}
               <div className="flex items-center justify-between px-4 py-3.5">
                 <div className="flex items-baseline gap-2">
@@ -1167,7 +1174,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
               )}
 
               {/* Comment List */}
-              <div className="flex-1 overflow-y-auto px-4 py-3 space-y-4">
+              <div className="flex-1 min-h-0 overflow-y-auto scroll-safe px-4 py-3 space-y-4">
                 {rootComments.length === 0 ? (
                   <p className="py-16 text-center text-xs text-white/45">
                     Be the first to comment.
@@ -1265,7 +1272,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
 
           {/* TikTok Tako Contextual Assistant Drawer (Bottom Sheet on mobile!) */}
           {takoOpen && currentPost && (
-            <aside className={`${isMobile ? 'fixed inset-x-0 bottom-0 top-[26%] z-50 rounded-t-3xl border-t border-white/15 bg-[#121212] anim-slide-up' : 'anim-slide-right w-[368px] shrink-0 rounded-2xl border border-white/[0.12] bg-[#121212]'} flex flex-col overflow-hidden`}>
+            <aside className={`${isMobile ? 'fixed inset-x-0 bottom-0 top-[26%] z-50 rounded-t-3xl border-t border-white/15 bg-[#121212] anim-slide-up' : 'anim-slide-right w-[310px] xl:w-[368px] shrink-0 rounded-2xl border border-white/[0.12] bg-[#121212]'} flex min-h-0 flex-col overflow-hidden`}>
               <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3.5">
                 <div className="flex items-center gap-2">
                   <TakoIcon active />
@@ -1282,7 +1289,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                 </button>
               </div>
 
-              <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
+              <div className="flex-1 min-h-0 overflow-y-auto scroll-safe px-4 py-4 space-y-3">
                 <p className="text-[12px] text-white/55">Saran cepat untuk video ini:</p>
                 <div className="flex flex-wrap gap-2">
                   {['Jelaskan konteks video ini', 'Apa sudut pandang objektifnya?', 'kripto', 'teknologi', 'relasi', 'kebiasaan'].map((prompt) => (
@@ -1358,7 +1365,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
 
       {/* Explore Grid (exact 2026 TikTok Explore: source pills + category chips + portrait grid) */}
       {section === 'explore' && (
-        <main className={`flex-1 overflow-y-auto px-4 sm:px-7 py-5 ${isMobile ? 'pb-20' : ''}`}>
+        <main className={`flex-1 min-w-0 min-h-0 overflow-y-auto scroll-safe px-4 sm:px-7 py-5 ${isMobile ? 'pb-24' : 'pb-10'}`}>
           {!isMobile && (
             <div className="mb-3 flex flex-wrap items-center gap-2">
               {([
@@ -1453,12 +1460,12 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
 
       {/* Native 2026 TikTok Messages View */}
       {section === 'messages' && (
-        <main className={`flex min-w-0 flex-1 overflow-hidden bg-black ${isMobile && !mobileDmRoom ? 'pb-[56px]' : ''}`}>
+        <main className={`flex min-h-0 min-w-0 flex-1 overflow-hidden bg-black ${isMobile && !mobileDmRoom ? 'pb-[calc(3.75rem+env(safe-area-inset-bottom))]' : ''}`}>
           {/* Thread List Column */}
           {(!isMobile || !mobileDmRoom) && (
-          <aside className={`flex ${isMobile ? 'w-full' : 'w-[319px] border-r border-white/[0.12]'} shrink-0 flex-col bg-black px-2 pt-4`}>
+          <aside className={`flex min-h-0 ${isMobile ? 'w-full' : 'w-[260px] lg:w-[300px] xl:w-[319px] border-r border-white/[0.12]'} shrink-0 flex-col bg-black px-2 pt-4`}>
             <h2 className="mb-3 px-3 text-[20px] font-bold">Messages</h2>
-            <div className="flex-1 overflow-y-auto space-y-1">
+            <div className="flex-1 min-h-0 overflow-y-auto scroll-safe space-y-1">
               {threads.map((t) => {
                 const active = activeDmThread?.id === t.id;
                 return (
@@ -1525,7 +1532,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
                   <StreakBadge count={activeDmThread.streak_count} />
                 </header>
 
-                <div className="flex-1 overflow-y-auto px-5 py-5 space-y-3">
+                <div className="flex-1 min-h-0 overflow-y-auto scroll-safe px-5 py-5 space-y-3">
                   {dmMessages.length > 0 && (
                     <p className="py-2 text-center text-[12px] text-[#8a8b91]">
                       {formatClock(dmMessages[0].created_at)}
@@ -1689,7 +1696,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
 
       {/* Activity */}
       {section === 'activity' && (
-        <main className="flex-1 overflow-y-auto px-8 py-6">
+        <main className="flex-1 min-h-0 min-w-0 overflow-y-auto scroll-safe px-4 sm:px-8 py-6 pb-24 md:pb-10">
           <div className="mx-auto max-w-2xl space-y-3">
             <h2 className="text-xl font-bold mb-4">Activity</h2>
             {notifications.map((n) => (
@@ -1714,7 +1721,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
 
       {/* Profile (exact 2026 TikTok Web: 172px avatar, Edit profile/Settings/Share buttons, 4 tabs: Videos/Reposts/Favorites/Liked) */}
       {section === 'profile' && (
-        <main className="flex-1 overflow-y-auto px-10 py-9">
+        <main className="flex-1 min-h-0 min-w-0 overflow-y-auto scroll-safe px-4 sm:px-10 py-6 sm:py-9 pb-24 md:pb-10">
           <div className="mx-auto max-w-6xl space-y-7">
             <div className="flex items-start gap-7">
               <Avatar
@@ -1874,7 +1881,7 @@ export const TikToxinApp: React.FC<TikToxinAppProps> = ({
 
       {/* Mobile TikTok Bottom 5-Tab Bar */}
       {isMobile && !(section === 'messages' && mobileDmRoom) && (
-        <nav className="fixed bottom-0 left-0 right-0 z-40 flex h-[56px] items-center justify-around border-t border-white/10 bg-black text-white/60">
+        <nav className="fixed bottom-0 left-0 right-0 z-40 flex min-h-[56px] items-center justify-around border-t border-white/10 bg-black pt-1 pb-safe text-white/60">
           <button
             onClick={() => setSection('foryou')}
             className={`flex flex-col items-center gap-0.5 text-[10px] font-semibold ${section === 'foryou' || section === 'explore' ? 'text-white' : ''}`}

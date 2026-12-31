@@ -318,7 +318,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
   }
 
   return (
-    <div className={`flex h-screen w-screen overflow-hidden ${isDark ? 'bg-[#161717] text-[#fafafa]' : 'bg-[#f7f5f3] text-[#0a0a0a]'}`}>
+    <div className={`flex h-full w-full min-h-0 overflow-hidden ${isDark ? 'bg-[#161717] text-[#fafafa]' : 'bg-[#f7f5f3] text-[#0a0a0a]'}`}>
       {/* 2026 WhatsApp Web Far-Left Icon Rail (Desktop only) */}
       {!isMobile && (
       <nav
@@ -332,7 +332,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
             title="Kembali ke Launcher Hub"
             className="mb-1 flex h-10 w-10 items-center justify-center rounded-xl transition hover:bg-white/[0.06]"
           >
-            <DopamindLogo size="sm" isDark={isDark} />
+            <DopamindLogo brand="dopamind" size="sm" isDark={isDark} />
           </button>
           <button
             onClick={() => setPaneTab('chats')}
@@ -431,10 +431,10 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
       </nav>
       )}
 
-      {/* 2026 WhatsApp Web Chat List Pane (Desktop 380px / Mobile full-width when mobileView === 'list') */}
+      {/* 2026 WhatsApp Web Chat List Pane (fluid desktop width / Mobile full-width when mobileView === 'list') */}
       {(!isMobile || mobileView === 'list') && (
       <aside
-        className={`flex ${isMobile ? 'w-full pb-[60px]' : 'w-[380px] border-r'} shrink-0 flex-col ${
+        className={`flex min-h-0 ${isMobile ? 'w-full pb-[calc(4.5rem+env(safe-area-inset-bottom))]' : 'w-[280px] lg:w-[330px] xl:w-[370px] border-r'} shrink-0 flex-col ${
           isDark ? 'border-white/[0.08] bg-[#161717]' : 'border-zinc-200 bg-white'
         }`}
       >
@@ -442,7 +442,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
           <>
             {/* Header — 2026 WA Web style (title left, 3-dots + solid white circular + button right!) */}
             <div className="flex items-center justify-between px-5 pt-4 pb-3">
-              <DopamindLogo size="sm" label="Chatarsis" isDark={isDark} />
+              <DopamindLogo brand="chatarsis" size="sm" label="Chatarsis" isDark={isDark} />
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => onOpenCommand('mcp')}
@@ -818,7 +818,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
 
       {/* Main Active Chat Window */}
       {(!isMobile || mobileView === 'room') && (
-      <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         {selectedThread ? (
           <>
             {/* Chat Header (64px, #161717 dark, Video/Phone/Search/Info like 2026 WA Web) */}
@@ -955,7 +955,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
             })()}
 
             {/* Chat Wallpaper Messages */}
-            <div className={`flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-2.5 ${wallpaperCls}`}>
+            <div className={`flex-1 min-h-0 overflow-y-auto scroll-safe px-4 sm:px-6 pt-5 pb-6 space-y-2.5 ${wallpaperCls}`}>
               <div className={`mx-auto mb-1 w-fit rounded-xl px-3 py-1 text-[11px] font-medium shadow ${isDark ? 'bg-[#1d1f1f]/90 text-zinc-300' : 'border border-zinc-200 bg-white/95 text-zinc-700'}`}>
                 Today
               </div>
@@ -1067,10 +1067,10 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
                         </div>
                       )}
 
-                      {/* Hover actions: Reply, React, Star, Pin, Copy, Edit/Delete own, Forward */}
+                      {/* Hover actions: floating cleanly above bubble so it never clips off screen edges */}
                       <div
-                        className={`pointer-events-none absolute top-1 flex gap-0.5 opacity-0 transition group-hover:pointer-events-auto group-hover:opacity-100 ${
-                          isUser ? '-left-48' : '-right-40'
+                        className={`pointer-events-none absolute -top-9 z-20 flex max-w-[calc(100vw-2.5rem)] items-center gap-0.5 rounded-full border border-white/12 bg-[#161717]/95 px-1.5 py-0.5 opacity-0 shadow-xl backdrop-blur transition group-hover:pointer-events-auto group-hover:opacity-100 ${
+                          isUser ? 'right-0' : 'left-0'
                         }`}
                       >
                         <button
@@ -1255,7 +1255,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
             {/* 2026 Floating Pill Composer with real Voice Note recording + id-ID live transcript */}
             <form
               onSubmit={sendMessage}
-              className={`px-3 sm:px-4 py-3 ${wallpaperCls}`}
+              className={`shrink-0 px-3 sm:px-4 pt-2 pb-safe ${wallpaperCls}`}
             >
               {recording ? (
                 <VoiceRecorderBar
@@ -1326,7 +1326,7 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
 
       {/* Right Contact / Group Info Drawer */}
       {showInfo && selectedThread && (
-        <aside className={`anim-slide-right ${isMobile ? 'fixed inset-0 z-50 w-full' : 'w-[320px] shrink-0 border-l'} flex flex-col overflow-y-auto ${isDark ? 'border-white/10 bg-[#161717]' : 'border-zinc-200 bg-white'}`}>
+        <aside className={`anim-slide-right ${isMobile ? 'fixed inset-0 z-50 w-full' : 'fixed inset-y-0 right-0 z-40 w-[300px] xl:static xl:z-auto xl:w-[320px] shrink-0 border-l shadow-2xl xl:shadow-none'} flex min-h-0 flex-col overflow-y-auto scroll-safe ${isDark ? 'border-white/10 bg-[#161717]' : 'border-zinc-200 bg-white'}`}>
           <div className="flex items-center gap-3 border-b border-white/10 px-4 py-4">
             <button onClick={() => setShowInfo(false)} className="text-zinc-400 hover:text-white">
               <X className="h-5 w-5" />
@@ -1616,12 +1616,12 @@ export const ChatarsisApp: React.FC<ChatarsisAppProps> = ({
         <>
           <button
             onClick={() => setShowNewGroup(true)}
-            className="fixed right-5 bottom-[74px] z-30 flex h-13 w-13 items-center justify-center rounded-2xl bg-[#21c063] text-black shadow-xl active:scale-95"
+            className="fixed right-5 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-30 flex h-13 w-13 items-center justify-center rounded-2xl bg-[#21c063] text-black shadow-xl active:scale-95"
             aria-label="Chat atau grup baru"
           >
             <Plus className="h-6 w-6 stroke-[2.5]" />
           </button>
-          <nav className={`fixed bottom-0 left-0 right-0 z-40 flex items-center justify-around border-t py-2 ${isDark ? 'border-white/10 bg-[#161717] text-zinc-400' : 'border-zinc-200 bg-white text-zinc-500'}`}>
+          <nav className={`fixed bottom-0 left-0 right-0 z-40 flex items-center justify-around border-t pt-2 pb-safe ${isDark ? 'border-white/10 bg-[#161717] text-zinc-400' : 'border-zinc-200 bg-white text-zinc-500'}`}>
             {[
               { id: 'chats', label: 'Chats', icon: MessageSquare },
               { id: 'status', label: 'Updates', icon: CircleDashed },

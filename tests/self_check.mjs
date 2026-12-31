@@ -62,11 +62,11 @@ assert.equal(swimPost.domain, 'swimming', `Expected swimming, got ${swimPost.dom
 
 // 2) Staggered randomized delay checks
 const mockPersona = { min_delay_sec: 120, max_delay_sec: 900 };
-assert.equal(computeStaggeredDelaySeconds(mockPersona, 'instant', 0), 1);
+assert.equal(computeStaggeredDelaySeconds(mockPersona, 'instant', 0), 2);
 const fastDelay = computeStaggeredDelaySeconds(mockPersona, 'fast', 1);
-assert.ok(fastDelay >= 4 && fastDelay <= 120, `Unexpected fast delay ${fastDelay}`);
+assert.ok(fastDelay >= 18 && fastDelay <= 120, `Unexpected fast delay ${fastDelay}`);
 const realDelay = computeStaggeredDelaySeconds(mockPersona, 'realistic', 0);
-assert.ok(realDelay >= 25, `Unexpected realistic delay ${realDelay}`);
+assert.ok(realDelay >= 120, `Unexpected realistic delay ${realDelay}`);
 
 // 3) DB schema, seed, and ticker delivery
 const db = getDb();
@@ -294,11 +294,74 @@ assert.ok(ev.word_stats.total_sentences > 0, 'Expected sentence stats > 0');
 assert.ok(ev.ego_trend.length > 0, 'Expected ego trend points');
 assert.equal(ev.word_stats.hour_histogram.length, 24, 'Expected 24-hour histogram');
 
-// Verify OmniRoute testBridgeConnection returns cleanly even when offline
-const { testBridgeConnection, OMNIROUTE_DEFAULT_BASE } = await import('../server/llm_bridge.mjs');
+// Verify OmniRoute testBridgeConnection & detectLocalOmniRoute return cleanly without exposing secrets
+const { testBridgeConnection, detectLocalOmniRoute, OMNIROUTE_DEFAULT_BASE } = await import('../server/llm_bridge.mjs');
 assert.equal(OMNIROUTE_DEFAULT_BASE, 'http://127.0.0.1:20128/v1');
-const offTest = await testBridgeConnection({ provider: 'omniroute', endpoint: 'http://127.0.0.1:1/v1' });
+const offTest = await testBridgeConnection({ provider: 'omniroute', endpoint: 'http://127.0.0.1:29999/v1', timeout_ms: 1200 });
 assert.equal(offTest.ok, false);
+assert.equal(offTest.error_code, 'ECONNREFUSED', `Expected ECONNREFUSED, got ${JSON.stringify(offTest)}`);
+assert.ok(offTest.error && offTest.error.includes('29999'), 'Expected descriptive port error message');
+assert.ok(!/env_key|sk-|api_key/i.test(JSON.stringify(detectLocalOmniRoute())), 'detectLocalOmniRoute must not expose secrets');
+
+// Verify all 4 transparent brand logo PNGs exist in public/logos/
+for (const brand of ['dopamind', 'tiktoxin', 'chatarsis', 'miragram']) {
+  const lp = path.resolve('public', 'logos', `${brand}.png`);
+  assert.ok(fs.existsSync(lp) && fs.statSync(lp).size > 2000, `Missing logo file: ${lp}`);
+}
+
+// Verify Offline Catch-Up Time-Anchored Delivery (sent 60m ago -> reply timestamp authentically mid-offline!)
+const { setSetting } = await import('../server/db.mjs');
+setSetting(db, 'timing_mode', 'realistic');
+setSetting(db, 'last_mcp_heartbeat', 0);
+const tNow = Date.now();
+const origin60mAgo = tNow - 60 * 60_000;
+const offMsgId = uid('msg_off');
+const offQId = uid('mcpq_off');
+db.prepare(`
+  INSERT INTO chat_messages (
+    id, thread_id, sender_type, persona_id, body, media_type,
+    reactions_json, psych_tag, tick_status, status, deliver_at, delivered_at, created_at
+  ) VALUES (?, 'thread_realist', 'user', NULL, 'Bro tadi gue abis cutloss kecil tapi hati masih panas', 'text', '[]', '', 'delivered', 'delivered', ?, ?, ?)
+`).run(offMsgId, origin60mAgo, origin60mAgo, origin60mAgo);
+db.prepare(`
+  INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at)
+  VALUES (?, 'chat_message', 'chatarsis', ?, 'thread_realist', ?, 'pending', ?)
+`).run(offQId, offMsgId, JSON.stringify({ user_message_id: offMsgId, user_message: 'Bro tadi gue abis cutloss kecil tapi hati masih panas' }), origin60mAgo);
+const offHandled = runInteractiveFallbackTick(db, null);
+assert.ok(offHandled >= 1, 'Expected offline catch-up to handle backdated event');
+runDeliveryTick(db);
+const offReply = db.prepare(`SELECT * FROM chat_messages WHERE reply_to_id = ?`).get(offMsgId);
+assert.ok(offReply, 'Expected persona reply to backdated offline message');
+assert.equal(offReply.status, 'delivered', 'Offline catch-up reply should be delivered immediately');
+assert.equal(offReply.created_at, offReply.delivered_at, 'created_at should match authentic mid-offline delivered_at');
+assert.ok(
+  offReply.created_at >= origin60mAgo + 60_000 && offReply.created_at <= tNow - 60_000,
+  `Expected authentic mid-offline timestamp between +1m and -1m of now, got offset ${(offReply.created_at - origin60mAgo)/60000}m`
+);
+const realistThread = db.prepare(`SELECT last_message_at FROM chat_threads WHERE id = 'thread_realist'`).get();
+assert.ok(realistThread.last_message_at >= offReply.created_at, 'Thread last_message_at should advance to reply timestamp');
+
+// Verify NO instant unsolicited reply in realistic mode (fresh message 5s ago stays scheduled, NOT prematurely read!)
+const origin5sAgo = Date.now() - 5_000;
+const freshMsgId = uid('msg_fresh');
+const freshQId = uid('mcpq_fresh');
+db.prepare(`
+  INSERT INTO chat_messages (
+    id, thread_id, sender_type, persona_id, body, media_type,
+    reactions_json, psych_tag, tick_status, status, deliver_at, delivered_at, created_at
+  ) VALUES (?, 'thread_stoic', 'user', NULL, 'Lagi mikirin arah hidup pelan pelan nih', 'text', '[]', '', 'delivered', 'delivered', ?, ?, ?)
+`).run(freshMsgId, origin5sAgo, origin5sAgo, origin5sAgo);
+db.prepare(`
+  INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at)
+  VALUES (?, 'chat_message', 'chatarsis', ?, 'thread_stoic', ?, 'pending', ?)
+`).run(freshQId, freshMsgId, JSON.stringify({ user_message_id: freshMsgId, user_message: 'Lagi mikirin arah hidup pelan pelan nih' }), origin5sAgo);
+runInteractiveFallbackTick(db, null);
+runDeliveryTick(db);
+const freshReply = db.prepare(`SELECT * FROM chat_messages WHERE reply_to_id = ?`).get(freshMsgId);
+assert.ok(freshReply, 'Expected scheduled reply for realistic fresh message');
+assert.equal(freshReply.status, 'scheduled', 'Fresh message in realistic mode must NOT reply instantaneously');
+assert.ok(freshReply.deliver_at >= origin5sAgo + 90_000, `Realistic delay too short: ${(freshReply.deliver_at - origin5sAgo)/1000}s`);
+assert.equal(db.prepare(`SELECT tick_status FROM chat_messages WHERE id = ?`).get(freshMsgId).tick_status, 'delivered', 'Fresh message must NOT prematurely turn blue read');
 
 // Verify official TikTok / Instagram embed parser (Opsi B)
 const { parseSocialEmbed } = await import('../src/lib/embed.ts');

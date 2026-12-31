@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getDb, getSetting, setSetting, seedSampleWorld, seedAutonomousDebates, seedMultiDomainWorld, upgradeSeedStoriesAndMusic, seedAuthenticSocialPosts, seedPerAppThreadsAndReposts, upgradeMetricsDiversityAndTrimDms, seedStreaksAnd2026Parity, seedExpandedCommunity, seedRealSocialEmbeds, syncDownloadedLibraryToDb, DATA_DIR, UPLOADS_DIR, PROJECT_ROOT, uid } from './db.mjs';
 import { analyzePsychology, computeStaggeredDelaySeconds, computeUserEvaluation, domainLabel, patternLabel } from './psych.mjs';
-import { isBridgeEnabled, runOptionalBridge, testBridgeConnection, transcribeViaBridge } from './llm_bridge.mjs';
+import { detectLocalOmniRoute, isBridgeEnabled, launchLocalOmniRoute, OMNIROUTE_DEFAULT_BASE, runOptionalBridge, testBridgeConnection, transcribeViaBridge } from './llm_bridge.mjs';
 import { runInteractiveFallbackTick, answerTakoQuestion } from './interactive_ai.mjs';
 import { DEFAULT_PERSONAS, DEFAULT_USER_PROFILE } from './personas.mjs';
 
@@ -538,7 +538,7 @@ app.post('/api/reposts', (req, res) => {
   `).run(rpQId, appKey, id, JSON.stringify(rpPayload), now);
 
   if (isBridgeEnabled(db)) {
-    runOptionalBridge(db, { id: rpQId, event_type: 'repost_created', app: appKey, target_id: id }, rpPayload, broadcast).catch(() => {});
+    runOptionalBridge(db, { id: rpQId, event_type: 'repost_created', app: appKey, target_id: id, created_at: now }, rpPayload, broadcast).catch(() => {});
   }
 
   broadcast({ type: targetType === 'post' ? 'post_updated' : 'stories_updated', target_id: targetId });
@@ -576,7 +576,7 @@ app.post('/api/reposts/:id/reply', (req, res) => {
   `).run(rprQId, rp.app, rp.id, JSON.stringify(rprPayload), now);
 
   if (isBridgeEnabled(db)) {
-    runOptionalBridge(db, { id: rprQId, event_type: 'repost_reply', app: rp.app, target_id: rp.id }, rprPayload, broadcast).catch(() => {});
+    runOptionalBridge(db, { id: rprQId, event_type: 'repost_reply', app: rp.app, target_id: rp.id, created_at: now }, rprPayload, broadcast).catch(() => {});
   }
 
   broadcast({ type: 'reposts_updated', repost_id: rp.id });
@@ -745,6 +745,11 @@ app.get('/api/events', (req, res) => {
     Connection: 'keep-alive',
     'X-Accel-Buffering': 'no',
   });
+  try {
+    const db = getDb();
+    runInteractiveFallbackTick(db, broadcast);
+    runDeliveryTick(db);
+  } catch {}
   res.write(`data: ${JSON.stringify({ type: 'connected', ts: Date.now() })}\n\n`);
   sseClients.add(res);
   req.on('close', () => sseClients.delete(res));
@@ -775,6 +780,10 @@ app.get('/api/network-info', (_req, res) => {
 
 app.get('/api/bootstrap', (_req, res) => {
   const db = getDb();
+  try {
+    runInteractiveFallbackTick(db, broadcast);
+    runDeliveryTick(db);
+  } catch {}
   const personas = db.prepare('SELECT * FROM personas ORDER BY category, display_name').all();
   res.json({
     state: getOverviewState(db),
@@ -820,6 +829,50 @@ app.patch('/api/settings', (req, res) => {
   const state = getOverviewState(db);
   broadcast({ type: 'state_updated', state });
   res.json({ state });
+});
+
+// OmniRoute / LLM Bridge status & launcher (never leaks API keys)
+app.get('/api/llm-bridge/status', async (_req, res) => {
+  const db = getDb();
+  const saved = getSetting(db, 'llm_bridge', { enabled: false, provider: 'omniroute', endpoint: '', model: '' });
+  const detected = detectLocalOmniRoute();
+  const provider = saved?.provider || 'omniroute';
+  const endpoint =
+    saved?.endpoint ||
+    (provider === 'omniroute' ? detected.configured_base_url || OMNIROUTE_DEFAULT_BASE : '');
+  const probe = await testBridgeConnection({
+    provider,
+    endpoint,
+    api_key: saved?.api_key || '',
+    model: saved?.model || detected.configured_model || 'auto',
+    timeout_ms: 2500,
+  });
+  res.json({
+    detected,
+    probe,
+    saved_enabled: Boolean(saved?.enabled),
+    saved_provider: provider,
+    saved_endpoint: endpoint,
+    saved_model: saved?.model || detected.configured_model || 'auto',
+  });
+});
+
+app.post('/api/llm-bridge/launch-omniroute', async (_req, res) => {
+  const db = getDb();
+  const out = await launchLocalOmniRoute();
+  if (out.ok) {
+    const cur = getSetting(db, 'llm_bridge', {});
+    if (!cur?.endpoint) {
+      setSetting(db, 'llm_bridge', {
+        ...cur,
+        provider: cur?.provider || 'omniroute',
+        endpoint: out.configured_base_url || OMNIROUTE_DEFAULT_BASE,
+        model: cur?.model || out.configured_model || 'auto',
+      });
+    }
+    broadcast({ type: 'state_updated', state: getOverviewState(db) });
+  }
+  res.json(out);
 });
 
 // Test OmniRoute / Gemini / OpenAI / Ollama connection cleanly
@@ -1142,7 +1195,7 @@ app.post('/api/posts', async (req, res) => {
     queueItem = { id: queueId, ...payload };
 
     if (isBridgeEnabled(db)) {
-      runOptionalBridge(db, { id: queueId, event_type: 'post_created', app: targetApp, target_id: postId }, payload, broadcast).catch((err) => {
+      runOptionalBridge(db, { id: queueId, event_type: 'post_created', app: targetApp, target_id: postId, created_at: now }, payload, broadcast).catch((err) => {
         console.error('[llm_bridge] failed:', err.message);
       });
     }
@@ -1275,7 +1328,7 @@ app.post('/api/posts/:id/comments', (req, res) => {
   `).run(cQId, post.app, post.id, JSON.stringify(cPayload), now);
 
   if (isBridgeEnabled(db)) {
-    runOptionalBridge(db, { id: cQId, event_type: 'user_comment', app: post.app, target_id: post.id }, cPayload, broadcast).catch(() => {});
+    runOptionalBridge(db, { id: cQId, event_type: 'user_comment', app: post.app, target_id: post.id, created_at: now }, cPayload, broadcast).catch(() => {});
   }
 
   const updated = enrichPost(db, db.prepare('SELECT * FROM posts WHERE id = ?').get(post.id), getPersonaMap(db));
@@ -1369,7 +1422,7 @@ app.post('/api/stories', (req, res) => {
   `).run(queueId, id, JSON.stringify(stPayload), now);
 
   if (isBridgeEnabled(db)) {
-    runOptionalBridge(db, { id: queueId, event_type: 'story_created', app: 'miragram', target_id: id }, stPayload, broadcast).catch(() => {});
+    runOptionalBridge(db, { id: queueId, event_type: 'story_created', app: 'miragram', target_id: id, created_at: now }, stPayload, broadcast).catch(() => {});
   }
 
   broadcast({ type: 'stories_updated' });
@@ -1563,7 +1616,7 @@ app.post('/api/stories/:id/reply', (req, res) => {
   `).run(srQId, msgId, thread.id, JSON.stringify(srPayload), now);
 
   if (isBridgeEnabled(db)) {
-    runOptionalBridge(db, { id: srQId, event_type: 'story_reply', app: 'chatarsis', target_id: msgId, thread_id: thread.id }, srPayload, broadcast).catch(() => {});
+    runOptionalBridge(db, { id: srQId, event_type: 'story_reply', app: 'chatarsis', target_id: msgId, thread_id: thread.id, created_at: now }, srPayload, broadcast).catch(() => {});
   }
 
   broadcast({ type: 'chat_updated', thread_id: thread.id });
@@ -1608,11 +1661,11 @@ app.get('/api/chats', (req, res) => {
           ? { ...last, persona: last.persona_id ? pMap[last.persona_id] || null : null }
           : null,
         typing_persona:
-          typing && typing.deliver_at - Date.now() < 45_000
+          typing && typing.deliver_at > Date.now() && typing.deliver_at - Date.now() < 25_000
             ? pMap[typing.persona_id] || null
             : null,
         is_online: (() => {
-          if (typing && typing.deliver_at - Date.now() < 45_000) return true;
+          if (typing && typing.deliver_at > Date.now() && typing.deliver_at - Date.now() < 25_000) return true;
           const lastPersonaMsg = db
             .prepare(`SELECT MAX(delivered_at) as ts FROM chat_messages WHERE thread_id = ? AND sender_type = 'persona' AND status = 'delivered'`)
             .get(t.id)?.ts || 0;
@@ -1795,25 +1848,17 @@ app.post('/api/chats/:threadId/messages', async (req, res) => {
     VALUES (?, 'chat_message', ?, ?, ?, ?, 'pending', ?)
   `).run(queueId, thread.app || 'chatarsis', msgId, thread.id, JSON.stringify({ ...payload, app: thread.app || 'chatarsis' }), now);
 
-  // Subtle read-receipt progression: delivered at ~1.5s; read only when typing/reply queued or bridge active
+  // Subtle read-receipt progression: delivered at ~1.5s; stays 'delivered' until persona actually reads/starts typing within 25s of replying
   setTimeout(() => {
     try {
       db.prepare(`UPDATE chat_messages SET tick_status = 'delivered' WHERE id = ? AND tick_status = 'sent'`).run(msgId);
       broadcast({ type: 'chat_updated', thread_id: thread.id });
     } catch {}
   }, 1500);
-  if (isBridgeEnabled(db)) {
-    setTimeout(() => {
-      try {
-        db.prepare(`UPDATE chat_messages SET tick_status = 'read' WHERE id = ? AND tick_status = 'delivered'`).run(msgId);
-        broadcast({ type: 'chat_updated', thread_id: thread.id });
-      } catch {}
-    }, 3500);
-  }
 
   if (isBridgeEnabled(db)) {
     const appName = thread.app || 'chatarsis';
-    runOptionalBridge(db, { id: queueId, event_type: 'chat_message', app: appName, target_id: msgId, thread_id: thread.id }, { ...payload, app: appName }, broadcast).catch((err) => {
+    runOptionalBridge(db, { id: queueId, event_type: 'chat_message', app: appName, target_id: msgId, thread_id: thread.id, created_at: now }, { ...payload, app: appName }, broadcast).catch((err) => {
       console.error('[llm_bridge] chat failed:', err.message);
     });
   }
@@ -2245,19 +2290,20 @@ export function runDeliveryTick(db = getDb()) {
   const touchedPosts = new Set();
   const touchedThreads = new Set();
 
-  // 1) Deliver scheduled comments
+  // 1) Deliver scheduled comments (time-anchored to deliver_at for authentic offline catch-up)
   const dueComments = db
     .prepare(`SELECT * FROM comments WHERE status = 'scheduled' AND deliver_at <= ?`)
     .all(now);
   for (const c of dueComments) {
-    db.prepare(`UPDATE comments SET status = 'delivered', delivered_at = ? WHERE id = ?`).run(now, c.id);
+    const effectiveTs = Math.min(now, Number(c.deliver_at) || now);
+    db.prepare(`UPDATE comments SET status = 'delivered', delivered_at = ?, created_at = ? WHERE id = ?`).run(effectiveTs, effectiveTs, c.id);
     const p = db.prepare('SELECT display_name FROM personas WHERE id = ?').get(c.persona_id);
     const post = db.prepare('SELECT app FROM posts WHERE id = ?').get(c.post_id);
     if (post) {
       db.prepare(`
         INSERT INTO notifications (id, app, type, actor_persona_id, target_type, target_id, preview, read, created_at)
         VALUES (?, ?, 'comment', ?, 'post', ?, ?, 0, ?)
-      `).run(uid('n'), post.app, c.persona_id, c.post_id, `${p?.display_name || 'Seseorang'}: ${c.body.slice(0, 72)}`, now);
+      `).run(uid('n'), post.app, c.persona_id, c.post_id, `${p?.display_name || 'Seseorang'}: ${c.body.slice(0, 72)}`, effectiveTs);
       touchedPosts.add(c.post_id);
     }
     changed++;
@@ -2268,7 +2314,8 @@ export function runDeliveryTick(db = getDb()) {
     .prepare(`SELECT * FROM reactions WHERE status = 'scheduled' AND deliver_at <= ?`)
     .all(now);
   for (const r of dueReactions) {
-    db.prepare(`UPDATE reactions SET status = 'delivered', delivered_at = ? WHERE id = ?`).run(now, r.id);
+    const effectiveTs = Math.min(now, Number(r.deliver_at) || now);
+    db.prepare(`UPDATE reactions SET status = 'delivered', delivered_at = ? WHERE id = ?`).run(effectiveTs, r.id);
     if (r.target_type === 'post') {
       const post = db.prepare('SELECT app FROM posts WHERE id = ?').get(r.target_id);
       const p = db.prepare('SELECT display_name FROM personas WHERE id = ?').get(r.persona_id);
@@ -2278,13 +2325,13 @@ export function runDeliveryTick(db = getDb()) {
           db.prepare(`
             INSERT INTO notifications (id, app, type, actor_persona_id, target_type, target_id, preview, read, created_at)
             VALUES (?, ?, 'like', ?, 'post', ?, ?, 0, ?)
-          `).run(uid('n'), post.app, r.persona_id, r.target_id, `${p?.display_name || 'Seseorang'} menyukai postinganmu`, now);
+          `).run(uid('n'), post.app, r.persona_id, r.target_id, `${p?.display_name || 'Seseorang'} menyukai postinganmu`, effectiveTs);
         } else if (r.kind === 'repost') {
           db.prepare('UPDATE posts SET reposts_count = reposts_count + 1 WHERE id = ?').run(r.target_id);
           db.prepare(`
             INSERT INTO notifications (id, app, type, actor_persona_id, target_type, target_id, preview, read, created_at)
             VALUES (?, ?, 'repost', ?, 'post', ?, ?, 0, ?)
-          `).run(uid('n'), post.app, r.persona_id, r.target_id, `${p?.display_name || 'Seseorang'} merepost postinganmu`, now);
+          `).run(uid('n'), post.app, r.persona_id, r.target_id, `${p?.display_name || 'Seseorang'} merepost postinganmu`, effectiveTs);
         } else if (r.kind === 'share') {
           db.prepare('UPDATE posts SET shares_count = shares_count + 1 WHERE id = ?').run(r.target_id);
         } else if (r.kind === 'seen_ignore') {
@@ -2296,10 +2343,10 @@ export function runDeliveryTick(db = getDb()) {
     changed++;
   }
 
-  // 3) Flip user messages to 'read' (blue ticks) when a persona starts typing (within 45s of reply delivery!)
+  // 3) Flip user messages to 'read' (blue ticks) when a persona starts typing (within 25s of reply delivery!)
   const soonTyping = db
-    .prepare(`SELECT DISTINCT thread_id FROM chat_messages WHERE status = 'scheduled' AND deliver_at <= ?`)
-    .all(now + 45_000);
+    .prepare(`SELECT DISTINCT thread_id FROM chat_messages WHERE status = 'scheduled' AND deliver_at > ? AND deliver_at <= ?`)
+    .all(now, now + 25_000);
   for (const st of soonTyping) {
     const upd = db
       .prepare(`UPDATE chat_messages SET tick_status = 'read' WHERE thread_id = ? AND sender_type = 'user' AND tick_status != 'read'`)
@@ -2307,19 +2354,21 @@ export function runDeliveryTick(db = getDb()) {
     if (upd.changes > 0) touchedThreads.add(st.thread_id);
   }
 
-  // 4) Deliver scheduled Chatarsis messages
+  // 4) Deliver scheduled messages with authentic mid-offline timestamp (effectiveTs = Math.min(now, deliver_at))
   const dueMessages = db
     .prepare(`SELECT * FROM chat_messages WHERE status = 'scheduled' AND deliver_at <= ?`)
     .all(now);
   for (const m of dueMessages) {
-    db.prepare(`UPDATE chat_messages SET status = 'delivered', delivered_at = ?, tick_status = 'read' WHERE id = ?`).run(now, m.id);
-    db.prepare(`UPDATE chat_threads SET last_message_at = ?, unread_count = unread_count + 1 WHERE id = ?`).run(now, m.thread_id);
+    const effectiveTs = Math.min(now, Number(m.deliver_at) || now);
+    db.prepare(`UPDATE chat_messages SET status = 'delivered', delivered_at = ?, created_at = ?, tick_status = 'read' WHERE id = ?`).run(effectiveTs, effectiveTs, m.id);
+    db.prepare(`UPDATE chat_threads SET last_message_at = MAX(last_message_at, ?), unread_count = unread_count + 1 WHERE id = ?`).run(effectiveTs, m.thread_id);
     db.prepare(`UPDATE chat_messages SET tick_status = 'read' WHERE thread_id = ? AND sender_type = 'user'`).run(m.thread_id);
+    const th = db.prepare('SELECT app FROM chat_threads WHERE id = ?').get(m.thread_id);
     const p = db.prepare('SELECT display_name FROM personas WHERE id = ?').get(m.persona_id);
     db.prepare(`
       INSERT INTO notifications (id, app, type, actor_persona_id, target_type, target_id, preview, read, created_at)
-      VALUES (?, 'chatarsis', 'message', ?, 'thread', ?, ?, 0, ?)
-    `).run(uid('n'), m.persona_id, m.thread_id, `${p?.display_name || 'Pesan'}: ${m.body.slice(0, 72)}`, now);
+      VALUES (?, ?, 'message', ?, 'thread', ?, ?, 0, ?)
+    `).run(uid('n'), th?.app || 'chatarsis', m.persona_id, m.thread_id, `${p?.display_name || 'Pesan'}: ${m.body.slice(0, 72)}`, effectiveTs);
     touchedThreads.add(m.thread_id);
     changed++;
   }
@@ -2372,7 +2421,13 @@ app.use((err, _req, res, _next) => {
 });
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  getDb();
+  const initDb = getDb();
+  try {
+    runInteractiveFallbackTick(initDb, broadcast);
+    runDeliveryTick(initDb);
+  } catch (err) {
+    console.error('[startup catch-up]', err.message);
+  }
   setInterval(() => {
     try {
       const db = getDb();

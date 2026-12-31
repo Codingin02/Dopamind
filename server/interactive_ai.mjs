@@ -3,7 +3,7 @@
 // Priority order: Antigravity MCP (recent heartbeat) -> OmniRoute/LLM bridge -> Local Interactive AI.
 
 import { getSetting, uid } from './db.mjs';
-import { analyzePsychology, domainLabel } from './psych.mjs';
+import { analyzePsychology, computeStaggeredDelaySeconds, domainLabel } from './psych.mjs';
 import { isBridgeEnabled } from './llm_bridge.mjs';
 
 function safeJson(s, fallback) {
@@ -56,7 +56,6 @@ function composePersonaReply(persona, context) {
     ], recentTexts);
   }
 
-  // Signature specialist voices
   if (pid === 'one_word_guy') {
     return pickUnique(
       isFlex ? ['klasik sih', 'hati-hati aja', 'lumayan pede'] : isSad ? ['berat sih', 'istirahat dulu', 'sabar ya'] : ['valid', 'gas pelan', 'nah ini', 'masuk akal'],
@@ -208,10 +207,10 @@ export function runInteractiveFallbackTick(db, broadcast, opts = {}) {
   const timingMode = getSetting(db, 'timing_mode', 'realistic');
   const lastHb = Number(getSetting(db, 'last_mcp_heartbeat', 0) || 0);
   const mcpRecentlyActive = lastHb > 0 && now - lastHb < 90_000;
-  const graceMs = opts.force ? 0 : mcpRecentlyActive ? 45_000 : timingMode === 'instant' ? 1_200 : 5_000;
+  const graceMs = opts.force ? 0 : mcpRecentlyActive ? 45_000 : timingMode === 'instant' ? 1_000 : 4_000;
 
   const pending = db
-    .prepare(`SELECT * FROM mcp_queue WHERE status = 'pending' AND created_at <= ? ORDER BY created_at ASC LIMIT 6`)
+    .prepare(`SELECT * FROM mcp_queue WHERE status = 'pending' AND created_at <= ? ORDER BY created_at ASC LIMIT 8`)
     .all(now - graceMs);
   if (pending.length === 0) return 0;
 
@@ -219,9 +218,16 @@ export function runInteractiveFallbackTick(db, broadcast, opts = {}) {
   const pMap = Object.fromEntries(personaRows.map((p) => [p.id, p]));
   let handled = 0;
 
+  const claimStmt = db.prepare(`UPDATE mcp_queue SET status = 'claimed' WHERE id = ? AND status = 'pending'`);
+
   for (const q of pending) {
+    // Atomic claim prevents duplicate replies across startup / SSE / bootstrap / interval ticks
+    const claimed = claimStmt.run(q.id);
+    if (claimed.changes !== 1) continue;
+
     const payload = safeJson(q.payload_json, {});
     const et = q.event_type;
+    const originTs = Number(q.created_at) || now;
 
     if (et === 'chat_message' && q.thread_id) {
       const thread = db.prepare('SELECT * FROM chat_threads WHERE id = ?').get(q.thread_id);
@@ -236,9 +242,6 @@ export function runInteractiveFallbackTick(db, broadcast, opts = {}) {
       const recentTexts = recentRows.map((r) => r.body);
       const analysis = analyzePsychology(userText, { app: thread.app || 'chatarsis' });
 
-      // Mark user's message(s) as read immediately so blue ticks + typing dots feel alive!
-      db.prepare(`UPDATE chat_messages SET tick_status = 'read' WHERE thread_id = ? AND sender_type = 'user'`).run(thread.id);
-
       const memberIds = safeJson(thread.member_ids_json, []);
       const responders =
         thread.kind === 'direct'
@@ -249,7 +252,9 @@ export function runInteractiveFallbackTick(db, broadcast, opts = {}) {
               .sort(() => Math.random() - 0.5)
               .slice(0, Math.min(2, memberIds.length || 2));
 
-      let runningDelayMs = opts.force ? 0 : timingMode === 'instant' ? 1_200 : 5_500 + Math.floor(Math.random() * 6_000);
+      let deliveredAny = false;
+      let readNow = false;
+
       responders.forEach((persona, rIdx) => {
         const rawReply = composePersonaReply(persona, {
           text: userText,
@@ -258,12 +263,18 @@ export function runInteractiveFallbackTick(db, broadcast, opts = {}) {
           recentTexts,
         });
         const bubbles = splitForStyle(persona, rawReply);
+        const baseDelaySec = opts.force ? 0 : computeStaggeredDelaySeconds(persona, timingMode, rIdx);
+        let bubbleDeliverAt = originTs + baseDelaySec * 1000;
+
         bubbles.forEach((bubble, bIdx) => {
-          if (rIdx > 0 || bIdx > 0) {
-            runningDelayMs += opts.force ? 0 : timingMode === 'instant' ? 800 : 2_200 + Math.floor(Math.random() * 2_800);
+          if (bIdx > 0) {
+            bubbleDeliverAt += opts.force ? 0 : 3_000 + Math.floor(Math.random() * 5_000);
           }
-          const deliverAt = now + runningDelayMs;
-          const status = runningDelayMs <= 500 ? 'delivered' : 'scheduled';
+          const isDueNow = bubbleDeliverAt <= now;
+          const effectiveTs = isDueNow ? Math.min(now, bubbleDeliverAt) : bubbleDeliverAt;
+          const status = isDueNow ? 'delivered' : 'scheduled';
+          if (isDueNow || bubbleDeliverAt <= now + 25_000) readNow = true;
+
           db.prepare(`
             INSERT INTO chat_messages (
               id, thread_id, sender_type, persona_id, body, media_type, reply_to_id,
@@ -277,19 +288,30 @@ export function runInteractiveFallbackTick(db, broadcast, opts = {}) {
             rIdx === 0 && bIdx === 0 ? payload.user_message_id || null : null,
             persona.short_label || '',
             status,
-            deliverAt,
-            status === 'delivered' ? now : null,
-            now
+            bubbleDeliverAt,
+            isDueNow ? effectiveTs : null,
+            effectiveTs
           );
-          if (status === 'delivered') {
-            db.prepare(`UPDATE chat_threads SET last_message_at = ?, unread_count = unread_count + 1 WHERE id = ?`).run(now, thread.id);
+
+          if (isDueNow) {
+            deliveredAny = true;
+            db.prepare(`UPDATE chat_threads SET last_message_at = MAX(last_message_at, ?), unread_count = unread_count + 1 WHERE id = ?`).run(effectiveTs, thread.id);
+            db.prepare(`
+              INSERT INTO notifications (id, app, type, actor_persona_id, target_type, target_id, preview, read, created_at)
+              VALUES (?, ?, 'message', ?, 'thread', ?, ?, 0, ?)
+            `).run(uid('n'), thread.app || 'chatarsis', persona.id, thread.id, `${persona.display_name}: ${bubble.slice(0, 72)}`, effectiveTs);
           }
           recentTexts.push(bubble);
         });
       });
 
+      // Only flip user's message(s) to blue 'read' ticks if reply is already due or within typing window
+      if (readNow) {
+        db.prepare(`UPDATE chat_messages SET tick_status = 'read' WHERE thread_id = ? AND sender_type = 'user'`).run(thread.id);
+      }
+
       db.prepare(`UPDATE mcp_queue SET status = 'done', completed_at = ? WHERE id = ?`).run(now, q.id);
-      broadcast?.({ type: 'chat_updated', thread_id: thread.id });
+      if (deliveredAny || readNow) broadcast?.({ type: 'chat_updated', thread_id: thread.id });
       handled++;
     } else if (et === 'user_comment' && q.target_id) {
       const post = db.prepare('SELECT * FROM posts WHERE id = ?').get(q.target_id);
@@ -301,6 +323,7 @@ export function runInteractiveFallbackTick(db, broadcast, opts = {}) {
         if (chosen.length === 0 && pMap.realist) chosen.push(pMap.realist);
         const existing = db.prepare('SELECT body FROM comments WHERE post_id = ?').all(post.id).map((r) => r.body);
         const uText = `${payload.user_comment || ''} (topik: ${domainLabel(post.domain)})`;
+        let anyDue = false;
         chosen.forEach((persona, idx) => {
           const body = composePersonaReply(persona, {
             text: payload.user_comment || post.title || uText,
@@ -308,8 +331,10 @@ export function runInteractiveFallbackTick(db, broadcast, opts = {}) {
             patterns: payload.patterns || [],
             recentTexts: existing,
           });
-          const delayMs = opts.force ? 0 : timingMode === 'instant' ? 1_000 : 4_000 + idx * 5_000;
-          const status = delayMs <= 500 ? 'delivered' : 'scheduled';
+          const delaySec = opts.force ? 0 : computeStaggeredDelaySeconds(persona, timingMode, idx);
+          const deliverAt = originTs + delaySec * 1000;
+          const isDueNow = deliverAt <= now;
+          const effectiveTs = isDueNow ? Math.min(now, deliverAt) : deliverAt;
           db.prepare(`
             INSERT INTO comments (
               id, post_id, parent_id, author_type, persona_id, body, sentiment, psych_tag,
@@ -322,19 +347,33 @@ export function runInteractiveFallbackTick(db, broadcast, opts = {}) {
             persona.id,
             body,
             persona.id === 'skeptic' || persona.id === 'sarcastic_roaster' ? 'sarcastic' : 'grounded',
-            status,
-            now + delayMs,
-            status === 'delivered' ? now : null,
-            now
+            isDueNow ? 'delivered' : 'scheduled',
+            deliverAt,
+            isDueNow ? effectiveTs : null,
+            effectiveTs
           );
+          if (isDueNow) {
+            anyDue = true;
+            db.prepare(`
+              INSERT INTO notifications (id, app, type, actor_persona_id, target_type, target_id, preview, read, created_at)
+              VALUES (?, ?, 'comment', ?, 'post', ?, ?, 0, ?)
+            `).run(uid('n'), post.app, persona.id, post.id, `${persona.display_name}: ${body.slice(0, 72)}`, effectiveTs);
+          }
           existing.push(body);
         });
-        db.prepare(`
-          INSERT INTO reactions (id, target_type, target_id, persona_id, kind, note, status, deliver_at, delivered_at, created_at)
-          VALUES (?, 'post', ?, ?, 'like', '', 'delivered', ?, ?, ?)
-        `).run(uid('rx'), post.id, chosen[0].id, now, now, now);
-        db.prepare('UPDATE posts SET likes_count = likes_count + 1 WHERE id = ?').run(post.id);
-        broadcast?.({ type: 'post_updated', post_id: post.id });
+        if (chosen[0]) {
+          const likeDeliverAt = originTs + (opts.force ? 0 : computeStaggeredDelaySeconds(chosen[0], timingMode, 0) * 1000);
+          const likeDue = likeDeliverAt <= now;
+          const likeEff = likeDue ? Math.min(now, likeDeliverAt) : likeDeliverAt;
+          db.prepare(`
+            INSERT INTO reactions (id, target_type, target_id, persona_id, kind, note, status, deliver_at, delivered_at, created_at)
+            VALUES (?, 'post', ?, ?, 'like', '', ?, ?, ?, ?)
+          `).run(uid('rx'), post.id, chosen[0].id, likeDue ? 'delivered' : 'scheduled', likeDeliverAt, likeDue ? likeEff : null, likeEff);
+          if (likeDue) {
+            db.prepare('UPDATE posts SET likes_count = likes_count + 1 WHERE id = ?').run(post.id);
+          }
+        }
+        if (anyDue) broadcast?.({ type: 'post_updated', post_id: post.id });
       }
       db.prepare(`UPDATE mcp_queue SET status = 'done', completed_at = ? WHERE id = ?`).run(now, q.id);
       handled++;
@@ -343,6 +382,7 @@ export function runInteractiveFallbackTick(db, broadcast, opts = {}) {
       if (post) {
         const rec = (payload.recommended_personas || ['stoic', 'skeptic', 'realist']).map((id) => pMap[id]).filter(Boolean).slice(0, 3);
         const existing = db.prepare('SELECT body FROM comments WHERE post_id = ?').all(post.id).map((r) => r.body);
+        let anyDue = false;
         rec.forEach((persona, idx) => {
           const body = composePersonaReply(persona, {
             text: `${post.title} ${post.caption}`,
@@ -350,8 +390,10 @@ export function runInteractiveFallbackTick(db, broadcast, opts = {}) {
             patterns: payload.patterns || [],
             recentTexts: existing,
           });
-          const delayMs = opts.force ? 0 : timingMode === 'instant' ? 1_200 : 4_500 + idx * 6_000;
-          const status = delayMs <= 500 ? 'delivered' : 'scheduled';
+          const delaySec = opts.force ? 0 : computeStaggeredDelaySeconds(persona, timingMode, idx);
+          const deliverAt = originTs + delaySec * 1000;
+          const isDueNow = deliverAt <= now;
+          const effectiveTs = isDueNow ? Math.min(now, deliverAt) : deliverAt;
           db.prepare(`
             INSERT INTO comments (
               id, post_id, parent_id, author_type, persona_id, body, sentiment, psych_tag,
@@ -363,15 +405,25 @@ export function runInteractiveFallbackTick(db, broadcast, opts = {}) {
             persona.id,
             body,
             persona.short_label,
-            status,
-            now + delayMs,
-            status === 'delivered' ? now : null,
-            now
+            isDueNow ? 'delivered' : 'scheduled',
+            deliverAt,
+            isDueNow ? effectiveTs : null,
+            effectiveTs
           );
+          if (isDueNow) {
+            anyDue = true;
+            db.prepare(`
+              INSERT INTO notifications (id, app, type, actor_persona_id, target_type, target_id, preview, read, created_at)
+              VALUES (?, ?, 'comment', ?, 'post', ?, ?, 0, ?)
+            `).run(uid('n'), post.app, persona.id, post.id, `${persona.display_name}: ${body.slice(0, 72)}`, effectiveTs);
+          }
           existing.push(body);
         });
-        db.prepare(`UPDATE posts SET mcp_status = 'responded', likes_count = likes_count + 2 WHERE id = ?`).run(post.id);
-        broadcast?.({ type: 'post_updated', post_id: post.id });
+        db.prepare(`UPDATE posts SET mcp_status = 'responded' WHERE id = ?`).run(post.id);
+        if (anyDue) {
+          db.prepare(`UPDATE posts SET likes_count = likes_count + 2 WHERE id = ?`).run(post.id);
+          broadcast?.({ type: 'post_updated', post_id: post.id });
+        }
       }
       db.prepare(`UPDATE mcp_queue SET status = 'done', completed_at = ? WHERE id = ?`).run(now, q.id);
       handled++;
@@ -384,21 +436,40 @@ export function runInteractiveFallbackTick(db, broadcast, opts = {}) {
             id, app, kind, title, description, persona_id, member_ids_json, avatar_gradient, initials,
             pinned, archived, unread_count, last_message_at, created_at
           ) VALUES (?, 'chatarsis', 'direct', ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?)
-        `).run(threadId, persona.display_name, persona.bio || '', persona.id, JSON.stringify([persona.id]), persona.avatar_gradient, persona.initials, now, now);
+        `).run(threadId, persona.display_name, persona.bio || '', persona.id, JSON.stringify([persona.id]), persona.avatar_gradient, persona.initials, originTs, originTs);
         const reply = composePersonaReply(persona, {
           text: payload.reply || payload.caption || payload.text || 'story kamu',
           domain: payload.domain || 'daily_life',
           patterns: payload.patterns || [],
         });
-        const delayMs = opts.force ? 0 : 4_000;
-        const status = delayMs <= 500 ? 'delivered' : 'scheduled';
+        const delaySec = opts.force ? 0 : computeStaggeredDelaySeconds(persona, timingMode, 0);
+        const deliverAt = originTs + delaySec * 1000;
+        const isDueNow = deliverAt <= now;
+        const effectiveTs = isDueNow ? Math.min(now, deliverAt) : deliverAt;
         db.prepare(`
           INSERT INTO chat_messages (
             id, thread_id, sender_type, persona_id, body, media_type,
             reactions_json, psych_tag, tick_status, status, deliver_at, delivered_at, created_at
           ) VALUES (?, ?, 'persona', ?, ?, 'text', '[]', ?, 'read', ?, ?, ?, ?)
-        `).run(uid('msg'), threadId, persona.id, reply, persona.short_label, status, now + delayMs, status === 'delivered' ? now : null, now);
-        broadcast?.({ type: 'chat_updated', thread_id: threadId });
+        `).run(
+          uid('msg'),
+          threadId,
+          persona.id,
+          reply,
+          persona.short_label,
+          isDueNow ? 'delivered' : 'scheduled',
+          deliverAt,
+          isDueNow ? effectiveTs : null,
+          effectiveTs
+        );
+        if (isDueNow) {
+          db.prepare(`UPDATE chat_threads SET last_message_at = MAX(last_message_at, ?), unread_count = unread_count + 1 WHERE id = ?`).run(effectiveTs, threadId);
+          db.prepare(`
+            INSERT INTO notifications (id, app, type, actor_persona_id, target_type, target_id, preview, read, created_at)
+            VALUES (?, 'chatarsis', 'message', ?, 'thread', ?, ?, 0, ?)
+          `).run(uid('n'), persona.id, threadId, `${persona.display_name}: ${reply.slice(0, 72)}`, effectiveTs);
+          broadcast?.({ type: 'chat_updated', thread_id: threadId });
+        }
       }
       db.prepare(`UPDATE mcp_queue SET status = 'done', completed_at = ? WHERE id = ?`).run(now, q.id);
       handled++;
@@ -411,17 +482,20 @@ export function runInteractiveFallbackTick(db, broadcast, opts = {}) {
             text: payload.user_reply || payload.note || rp.note || 'repost kamu',
             domain: 'daily_life',
           });
+          const delaySec = opts.force ? 0 : computeStaggeredDelaySeconds(persona, timingMode, 0);
+          const deliverAt = originTs + delaySec * 1000;
+          const effectiveTs = Math.min(now, deliverAt);
           db.prepare(`
             INSERT INTO repost_replies (id, repost_id, author_type, author_persona_id, body, created_at)
             VALUES (?, ?, 'persona', ?, ?, ?)
-          `).run(uid('rpr'), rp.id, persona.id, reply, now);
+          `).run(uid('rpr'), rp.id, persona.id, reply, effectiveTs);
           broadcast?.({ type: 'reposts_updated', repost_id: rp.id });
         }
       }
       db.prepare(`UPDATE mcp_queue SET status = 'done', completed_at = ? WHERE id = ?`).run(now, q.id);
       handled++;
     } else {
-      // Mark unhandled pulse events cleanly after creating nothing noisy
+      // Never emit unsolicited cold DMs for unhandled events
       db.prepare(`UPDATE mcp_queue SET status = 'done', completed_at = ? WHERE id = ?`).run(now, q.id);
     }
   }

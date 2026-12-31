@@ -109,43 +109,46 @@ export const LauncherHub: React.FC<LauncherHubProps> = ({
     {
       id: 'tiktoxin' as AppKey,
       name: 'TikToxin',
+      brand: 'tiktoxin' as const,
       subtitle: 'Video pendek, Explore 15 topik & reaksi cepat',
       stats: `${tiktoxinPosts.length} postingan`,
       badge: ttUnread,
       gradient: isDark
-        ? 'from-[#fe2c55]/25 via-[#18181f] to-[#0e1014]'
-        : 'from-rose-50 via-white to-white',
-      border: 'hover:border-[#fe2c55]/60',
-      accent: 'text-[#fe2c55]',
-      btn: 'bg-[#fe2c55] text-white',
+        ? 'from-[#E02424]/18 via-[#181615] to-[#0f0e0d]'
+        : 'from-red-50 via-white to-white',
+      border: 'hover:border-[#E02424]/60',
+      accent: 'text-[#E02424]',
+      btn: 'bg-[#E02424] text-white',
       icon: Film,
     },
     {
       id: 'chatarsis' as AppKey,
       name: 'Chatarsis',
+      brand: 'chatarsis' as const,
       subtitle: 'Obrolan reflektif, 5 grup & voice note transkrip id-ID',
       stats: `${threads.length} ruang chat`,
       badge: state.counts.unread_by_app?.chatarsis ?? state.counts.unread_chats,
       gradient: isDark
-        ? 'from-[#21c063]/25 via-[#141a18] to-[#0e1014]'
-        : 'from-emerald-50 via-white to-white',
-      border: 'hover:border-[#21c063]/60',
-      accent: isDark ? 'text-[#21c063]' : 'text-emerald-600',
-      btn: 'bg-[#21c063] text-black',
+        ? 'from-[#D95B26]/18 via-[#181513] to-[#0f0e0d]'
+        : 'from-orange-50 via-white to-white',
+      border: 'hover:border-[#D95B26]/60',
+      accent: isDark ? 'text-[#E58E26]' : 'text-[#D95B26]',
+      btn: 'bg-[#D95B26] text-white',
       icon: MessageCircle,
     },
     {
       id: 'miragram' as AppKey,
       name: 'Miragram',
+      brand: 'miragram' as const,
       subtitle: 'Foto, story, DM & refleksi keseharian',
       stats: `${miragramPosts.length} unggahan`,
       badge: igUnread,
       gradient: isDark
-        ? 'from-[#4a5df9]/25 via-[#161722] to-[#0e1014]'
-        : 'from-indigo-50 via-white to-white',
-      border: 'hover:border-[#4a5df9]/60',
-      accent: isDark ? 'text-[#708dff]' : 'text-indigo-600',
-      btn: 'bg-[#4a5df9] text-white',
+        ? 'from-[#8F1D3A]/22 via-[#181416] to-[#0f0e0d]'
+        : 'from-amber-50 via-white to-white',
+      border: 'hover:border-[#D49B27]/60',
+      accent: isDark ? 'text-[#D49B27]' : 'text-[#8F1D3A]',
+      btn: 'bg-[#8F1D3A] text-white',
       icon: Camera,
     },
   ];
@@ -158,7 +161,7 @@ export const LauncherHub: React.FC<LauncherHubProps> = ({
         : 'border-emerald-300 bg-emerald-50 text-emerald-700';
 
   return (
-    <div className={`flex h-screen w-screen overflow-hidden transition-colors duration-300 ${isDark ? 'bg-[#0b0d10] text-white' : 'bg-[#f4f6f8] text-zinc-900'}`}>
+    <div className={`flex h-full w-full min-h-0 overflow-hidden transition-colors duration-300 ${isDark ? 'bg-[#0b0d10] text-white' : 'bg-[#f4f6f8] text-zinc-900'}`}>
       {/* Left Vertical Rail (Desktop) */}
       {!isMobile && (
       <aside
@@ -168,7 +171,7 @@ export const LauncherHub: React.FC<LauncherHubProps> = ({
       >
         <div className="flex flex-col items-center gap-5">
           <button onClick={() => setView('home')} title="Dopamind Hub" className="anim-btn-press">
-            <DopamindLogo size="md" isDark={isDark} />
+            <DopamindLogo brand="dopamind" size="md" isDark={isDark} />
           </button>
 
           <nav className="flex flex-col items-center gap-2">
@@ -234,11 +237,12 @@ export const LauncherHub: React.FC<LauncherHubProps> = ({
       )}
 
       {/* Main Launcher Canvas */}
-      <main className={`flex flex-1 flex-col overflow-y-auto px-4 sm:px-8 py-4 sm:py-6 ${isMobile ? 'pb-24' : ''}`}>
+      <main className={`flex flex-1 min-w-0 min-h-0 flex-col overflow-y-auto scroll-safe px-4 sm:px-6 lg:px-8 py-4 sm:py-6 ${isMobile ? 'pb-28' : 'pb-10'}`}>
         <div className="mx-auto w-full max-w-[1220px] space-y-7">
           {/* Top Bar */}
           <header className="anim-slide-up flex flex-wrap items-center justify-between gap-4">
             <DopamindLogo
+              brand="dopamind"
               size="sm"
               isDark={isDark}
               label="Dopamind"
@@ -367,7 +371,7 @@ export const LauncherHub: React.FC<LauncherHubProps> = ({
                     Lihat 42 karakter →
                   </button>
                 </div>
-                <div className="grid gap-4 md:grid-cols-3">
+                <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                   {appCards.map((card, idx) => {
                     const Icon = card.icon;
                     return (
@@ -380,7 +384,7 @@ export const LauncherHub: React.FC<LauncherHubProps> = ({
                         } ${card.gradient} ${card.border}`}
                       >
                         <div className="flex items-center gap-3">
-                          <DopamindLogo size="lg" isDark={isDark} />
+                          <DopamindLogo brand={card.brand} size="lg" isDark={isDark} />
                           <div>
                             <div className="flex items-center gap-2">
                               <span className="text-lg font-extrabold">{card.name}</span>
@@ -747,7 +751,7 @@ export const LauncherHub: React.FC<LauncherHubProps> = ({
       {/* Mobile Bottom 4-Tab Bar */}
       {isMobile && (
         <nav
-          className={`fixed bottom-0 left-0 right-0 z-40 flex items-center justify-around border-t py-2 backdrop-blur ${
+          className={`fixed bottom-0 left-0 right-0 z-40 flex items-center justify-around border-t pt-2 pb-safe backdrop-blur ${
             isDark ? 'border-white/10 bg-[#0f1216]/95 text-zinc-400' : 'border-zinc-200 bg-white/95 text-zinc-500'
           }`}
         >
@@ -762,8 +766,8 @@ export const LauncherHub: React.FC<LauncherHubProps> = ({
               <button
                 key={item.id}
                 onClick={item.action}
-                className={`flex flex-col items-center gap-0.5 px-3 py-1 text-[10px] font-semibold ${
-                  item.active ? 'text-[#21c063]' : ''
+                className={`flex min-h-[44px] min-w-[56px] flex-col items-center justify-center gap-0.5 px-3 py-1 text-[10px] font-semibold ${
+                  item.active ? 'text-[#E58E26]' : ''
                 }`}
               >
                 <Icon className="h-5 w-5" />

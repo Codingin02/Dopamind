@@ -41,7 +41,7 @@ interface MiragramAppProps {
 type Section = 'home' | 'messages' | 'profile';
 
 /** Unified Dopamind brand mark across all apps */
-const MiragramGlyph: React.FC = () => <DopamindLogo size="sm" />;
+const MiragramGlyph: React.FC = () => <DopamindLogo brand="miragram" size="sm" />;
 
 export const MiragramApp: React.FC<MiragramAppProps> = ({
   posts,
@@ -263,7 +263,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
   };
 
   return (
-    <div className="relative flex h-screen w-screen overflow-hidden" style={bgStyle}>
+    <div className="relative flex h-full w-full min-h-0 overflow-hidden" style={bgStyle}>
       {/* Exact 72px Narrow Icon-Only Left Nav Rail (Desktop only) */}
       {!isMobile && (
       <aside className="relative z-20 flex w-[72px] shrink-0 flex-col items-center justify-between py-6">
@@ -454,7 +454,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
       {/* Slide-over Search Drawer */}
       {searchOpen && (
         <div
-          className="anim-slide-left z-10 w-[340px] shrink-0 border-r p-5 overflow-y-auto"
+          className="anim-slide-left z-10 min-h-0 w-[300px] sm:w-[340px] shrink-0 border-r p-5 overflow-y-auto scroll-safe"
           style={{
             backgroundColor: 'var(--ig-primary-background)',
             borderColor: 'var(--ig-separator)',
@@ -496,7 +496,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
       {/* Slide-over Notifications Drawer */}
       {notifOpen && (
         <div
-          className="anim-slide-left z-10 w-[360px] shrink-0 border-r p-5 overflow-y-auto"
+          className="anim-slide-left z-10 min-h-0 w-[300px] sm:w-[360px] shrink-0 border-r p-5 overflow-y-auto scroll-safe"
           style={{
             backgroundColor: 'var(--ig-primary-background)',
             borderColor: 'var(--ig-separator)',
@@ -521,7 +521,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
 
       {/* Home Feed — Exact 2026 Instagram Layout (responsive mobile top bar + full-width feed) */}
       {section === 'home' && (
-        <main className={`flex flex-1 flex-col md:flex-row justify-center overflow-y-auto ${isMobile ? 'px-0 pb-[64px]' : 'px-6 py-6'}`}>
+        <main className={`flex flex-1 min-h-0 min-w-0 flex-col md:flex-row justify-center overflow-y-auto scroll-safe ${isMobile ? 'px-0 pb-[calc(4.25rem+env(safe-area-inset-bottom))]' : 'px-4 sm:px-6 py-6'}`}>
           {isMobile && (
             <header
               className="sticky top-0 z-20 flex h-[52px] w-full shrink-0 items-center justify-between border-b px-4 backdrop-blur"
@@ -552,9 +552,9 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
               </div>
             </header>
           )}
-          <div className={`flex w-full max-w-[1000px] justify-center gap-12 xl:gap-[128px] ${isMobile ? 'pt-3 px-0' : ''}`}>
-            {/* 470px Center Column */}
-            <div className={`${isMobile ? 'w-full max-w-[470px] mx-auto px-2 pb-8' : 'w-[470px] shrink-0 pb-20'} space-y-5`}>
+          <div className={`flex w-full max-w-[1000px] justify-center gap-8 xl:gap-[96px] ${isMobile ? 'pt-3 px-0' : ''}`}>
+            {/* Fluid Center Column (max 470px) */}
+            <div className={`${isMobile ? 'w-full max-w-[470px] mx-auto px-2 pb-24' : 'w-full max-w-[470px] shrink-0 pb-16'} space-y-5`}>
               {/* Compact Stories Strip (clean, borderless on #0C1014) */}
               {stories.length > 0 && (
                 <div className="flex items-center gap-3.5 overflow-x-auto pb-2 no-scrollbar">
@@ -878,7 +878,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
             </div>
 
             {/* Right Sidebar (exact 300px profile + Switch #708DFF + Suggested + muted footer) */}
-            <aside className="hidden w-[300px] shrink-0 pt-3 lg:block">
+            <aside className="hidden w-[300px] shrink-0 pt-3 xl:block">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <Avatar
@@ -955,10 +955,10 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
 
       {/* Native 2026 Instagram Direct Messages View */}
       {section === 'messages' && (
-        <main className={`flex min-w-0 flex-1 overflow-hidden ${isMobile && !mobileDmRoom ? 'pb-[56px]' : ''}`}>
+        <main className={`flex min-h-0 min-w-0 flex-1 overflow-hidden ${isMobile && !mobileDmRoom ? 'pb-[calc(3.75rem+env(safe-area-inset-bottom))]' : ''}`}>
           {(!isMobile || !mobileDmRoom) && (
           <aside
-            className={`flex ${isMobile ? 'w-full' : 'w-[400px] border-r'} shrink-0 flex-col`}
+            className={`flex min-h-0 ${isMobile ? 'w-full' : 'w-[280px] lg:w-[330px] xl:w-[380px] border-r'} shrink-0 flex-col`}
             style={{ backgroundColor: 'var(--ig-primary-background)', borderColor: 'var(--ig-separator)' }}
           >
             <div className="flex items-center justify-between px-6 pt-7 pb-3">
@@ -1044,7 +1044,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
               <span className="text-[13px] font-semibold" style={{ color: 'var(--ig-secondary-text)' }}>Requests</span>
             </div>
 
-            <div className="flex-1 overflow-y-auto px-2 pb-4">
+            <div className="flex-1 min-h-0 overflow-y-auto scroll-safe px-2 pb-4">
               {threads
                 .filter((t) => !dmSearch.trim() || t.title.toLowerCase().includes(dmSearch.toLowerCase()))
                 .map((t) => {
@@ -1139,7 +1139,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
                   </div>
                 </header>
 
-                <div className="flex-1 overflow-y-auto px-5 py-5 space-y-2.5">
+                <div className="flex-1 min-h-0 overflow-y-auto scroll-safe px-5 py-5 space-y-2.5">
                   {/* Centered Profile Intro Card matching step_84_shot_1.png */}
                   <div className="flex flex-col items-center gap-2 pt-4 pb-8 text-center">
                     <Avatar initials={activeDmThread.initials} gradient={activeDmThread.avatar_gradient} size="xl" className="!h-[96px] !w-[96px] !text-2xl" />
@@ -1370,7 +1370,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
 
       {/* Profile Page — Exact 2026 Instagram Web (680px header, 150px avatar + Note pill, full-width Edit/Archive buttons, icon-only tabs!) */}
       {section === 'profile' && (
-        <main className="flex-1 overflow-y-auto px-8 py-9">
+        <main className="flex-1 min-h-0 min-w-0 overflow-y-auto scroll-safe px-4 sm:px-8 py-6 sm:py-9 pb-24 md:pb-12">
           <div className="mx-auto max-w-[935px] space-y-10">
             <div className="mx-auto max-w-[680px] space-y-6">
               <div className="flex items-center gap-10">
@@ -1846,7 +1846,7 @@ export const MiragramApp: React.FC<MiragramAppProps> = ({
       {/* Mobile Instagram Bottom 5-Tab Bar */}
       {isMobile && !(section === 'messages' && mobileDmRoom) && (
         <nav
-          className="fixed bottom-0 left-0 right-0 z-40 flex h-[54px] items-center justify-around border-t"
+          className="fixed bottom-0 left-0 right-0 z-40 flex min-h-[54px] items-center justify-around border-t pt-1 pb-safe"
           style={{ backgroundColor: 'var(--ig-primary-background)', borderColor: 'var(--ig-separator)' }}
         >
           <button onClick={() => { setSection('home'); setSearchOpen(false); setNotifOpen(false); }} aria-label="Home">

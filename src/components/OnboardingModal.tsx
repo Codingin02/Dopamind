@@ -169,6 +169,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
         {/* Header */}
         <div className={`flex items-center justify-between border-b px-5 py-4 ${isDark ? 'border-white/10' : 'border-zinc-200'}`}>
           <DopamindLogo
+            brand="dopamind"
             size="sm"
             isDark={isDark}
             label={mode === 'onboarding' ? 'Kenalan Tanpa Login' : 'Edit Profil Lokal'}

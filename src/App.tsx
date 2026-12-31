@@ -204,8 +204,8 @@ export const App: React.FC = () => {
 
   if (!state) {
     return (
-      <div className="flex h-screen w-screen flex-col items-center justify-center bg-[#0b0d10] text-white gap-3">
-        <DopamindLogo size="xl" />
+      <div className="flex h-[100dvh] w-screen flex-col items-center justify-center bg-[#0b0d10] text-white gap-3">
+        <DopamindLogo brand="dopamind" size="xl" />
         <p className="text-sm font-medium text-zinc-400">Menyiapkan cermin realitas...</p>
       </div>
     );
@@ -213,20 +213,21 @@ export const App: React.FC = () => {
 
   return (
     <>
-      {!state.onboarding_done && !profileModalOpen && (
-        <div className="fixed top-0 left-0 right-0 z-[72] flex items-center justify-center gap-3 bg-amber-500/95 px-3 py-1.5 text-[11px] font-semibold text-black shadow">
-          <span>Belum masuk profil lokal (Mode Tamu)</span>
-          <button
-            type="button"
-            onClick={() => { setProfileModalMode('onboarding'); setProfileModalOpen(true); }}
-            className="rounded-full bg-black px-2.5 py-0.5 text-[10.5px] font-bold text-white hover:bg-zinc-800"
-          >
-            Masuk / Atur Profil
-          </button>
-        </div>
-      )}
+      <div className="flex h-[100dvh] w-screen flex-col overflow-hidden">
+        {!state.onboarding_done && !profileModalOpen && (
+          <div className="shrink-0 z-[72] flex items-center justify-center gap-3 bg-amber-500 px-3 py-1.5 text-[11px] font-semibold text-black shadow">
+            <span>Belum masuk profil lokal (Mode Tamu)</span>
+            <button
+              type="button"
+              onClick={() => { setProfileModalMode('onboarding'); setProfileModalOpen(true); }}
+              className="rounded-full bg-black px-2.5 py-0.5 text-[10.5px] font-bold text-white hover:bg-zinc-800"
+            >
+              Masuk / Atur Profil
+            </button>
+          </div>
+        )}
 
-      <div key={activeApp} className={`anim-page-enter h-screen w-screen overflow-hidden ${!state.onboarding_done && !profileModalOpen ? 'pt-7' : ''}`}>
+        <div key={activeApp} className="anim-page-enter relative flex-1 min-h-0 w-full overflow-hidden">
         {activeApp === 'hub' && (
           <LauncherHub
             state={state}
@@ -309,6 +310,7 @@ export const App: React.FC = () => {
             onReadAllNotifs={readAllNotifs}
           />
         )}
+        </div>
       </div>
 
       <OnboardingModal
@@ -432,7 +434,7 @@ export const App: React.FC = () => {
       )}
 
       {toast && (
-        <div className="anim-toast-in fixed bottom-5 left-1/2 z-[60] -translate-x-1/2 rounded-full border border-white/15 bg-[#18181b]/95 px-5 py-2.5 text-xs font-semibold text-white shadow-2xl backdrop-blur">
+        <div className="anim-toast-in fixed bottom-20 sm:bottom-5 left-1/2 z-[60] -translate-x-1/2 rounded-full border border-white/15 bg-[#18181b]/95 px-5 py-2.5 text-xs font-semibold text-white shadow-2xl backdrop-blur">
           {toast}
         </div>
       )}

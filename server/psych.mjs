@@ -365,24 +365,30 @@ export function planReactionCast({ domain, patterns, ego_heat, app }) {
 
 export function computeStaggeredDelaySeconds(persona, timingMode = 'realistic', index = 0) {
   if (timingMode === 'instant') {
-    return index === 0 ? 1 : 1 + index * 2;
+    return 2 + index * 2;
   }
-
-  const minBase = persona?.min_delay_sec ?? 45;
-  const maxBase = persona?.max_delay_sec ?? 600;
-  const jitter = Math.random();
-  // Skew slightly earlier for some reactions, later for reflective ones
-  const raw = minBase + (maxBase - minBase) * (0.2 + 0.8 * jitter);
 
   if (timingMode === 'fast') {
-    // Scaled to 4s–95s so user can watch staggered organic arrivals live
-    const scaled = Math.max(4, Math.min(95, Math.round((raw / 2400) * 85) + 4 + index * 7));
-    return scaled + Math.floor(Math.random() * 6);
+    // Realistic short testing window (~18–75s), never 1-second robotic spam
+    return 18 + index * 14 + Math.floor(Math.random() * 16);
   }
 
-  // realistic mode: spread randomly from ~25 seconds up to ~40 minutes
-  const spread = Math.max(25, Math.round(raw + index * (40 + Math.random() * 140)));
-  return spread;
+  // realistic mode: authentic human wall-clock delays anchored to persona chat_style
+  const styleRanges = {
+    fast_typer: [120, 480],      // 2–8 min
+    bubble_spammer: [180, 720],  // 3–12 min
+    long_writer: [420, 1500],    // 7–25 min
+    moody_cryptic: [360, 2100],  // 6–35 min
+    slow_replier: [900, 3300],   // 15–55 min
+  };
+  const styleRange = persona?.chat_style ? styleRanges[persona.chat_style] : null;
+  const minBase = styleRange ? styleRange[0] : Math.max(120, persona?.min_delay_sec ?? 180);
+  const maxBase = styleRange
+    ? styleRange[1]
+    : Math.min(3300, Math.max(600, persona?.max_delay_sec ?? 1800));
+  const raw = minBase + (maxBase - minBase) * Math.random();
+  const spread = Math.round(raw + index * (90 + Math.floor(Math.random() * 240)));
+  return Math.max(120, Math.min(3540, spread));
 }
 
 export function domainLabel(domain) {
