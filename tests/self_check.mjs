@@ -9,10 +9,10 @@ const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dopamind-test-'));
 const tmpDb = path.join(tmpDir, 'test.db');
 process.env.DOPAMIND_DB_PATH = tmpDb;
 
-const { analyzePsychology, computeStaggeredDelaySeconds } = await import('../server/psych.mjs');
-const { getDb, uid } = await import('../server/db.mjs');
+const { analyzePsychology, computeStaggeredDelaySeconds } = await import('../server/ai/psych.mjs');
+const { getDb, uid } = await import('../server/db/db.mjs');
 const { runDeliveryTick } = await import('../server/server.mjs');
-const { runInteractiveFallbackTick, answerTakoQuestion } = await import('../server/interactive_ai.mjs');
+const { runInteractiveFallbackTick, answerTakoQuestion } = await import('../server/ai/interactive_ai.mjs');
 
 // 1) Psychological Signal Analyzer checks
 const cryptoFlex = analyzePsychology(
@@ -73,18 +73,19 @@ assert.equal(travelChat.conversation_mode, 'casual_human', `Expected casual_huma
 const resourceChat = analyzePsychology('Cariin link video ESP32 dong', { app: 'chatarsis' });
 assert.equal(resourceChat.conversation_mode, 'resource_request', `Expected resource_request, got ${resourceChat.conversation_mode}`);
 
-const { ANTI_BOT_HUMAN_RULES } = await import('../server/psychology_canon.mjs');
+const { ANTI_BOT_HUMAN_RULES } = await import('../server/ai/psychology_canon.mjs');
 const rulesJoined = ANTI_BOT_HUMAN_RULES.join('\n');
 assert.ok(rulesJoined.includes('DILARANG PLAY VICTIM'), 'Missing anti-play-victim rule');
 assert.ok(rulesJoined.includes('dopamind://tiktoxin/'), 'Missing internal deep-link rule');
 
-const mediaPickersSrc = fs.readFileSync(path.resolve('src/components/MediaPickers.tsx'), 'utf8');
+const mediaPickersSrc = fs.readFileSync(path.resolve('src/components/media/MediaPickers.tsx'), 'utf8');
 assert.ok(mediaPickersSrc.includes('https://media.giphy.com/media/') && mediaPickersSrc.includes('/200w.webp'), 'MediaPickers must use official animated WebP stickers');
 assert.ok(!mediaPickersSrc.includes('EGO +100') && !mediaPickersSrc.includes('HUMBLE?'), 'MediaPickers must remove homemade gradient sticker cards');
 
 const ttAppSrc = fs.readFileSync(path.resolve('src/apps/tiktoxin/TikToxinApp.tsx'), 'utf8');
+const ttSheetsSrc = fs.readFileSync(path.resolve('src/apps/tiktoxin/TikToxinSheets.tsx'), 'utf8');
 const mgAppSrc = fs.readFileSync(path.resolve('src/apps/miragram/MiragramApp.tsx'), 'utf8');
-assert.ok(ttAppSrc.includes('onSticker={sendStickerComment}') && ttAppSrc.includes('registerBackHandler'), 'TikToxinApp must wire comment stickers and mobile back handler');
+assert.ok(ttSheetsSrc.includes('onSticker={') && ttSheetsSrc.includes('stk:') && ttAppSrc.includes('registerBackHandler'), 'TikToxinApp/TikToxinSheets must wire comment stickers and mobile back handler');
 assert.ok(mgAppSrc.includes('onSticker={sendStickerComment}') && mgAppSrc.includes('registerBackHandler'), 'MiragramApp must wire comment stickers and mobile back handler');
 
 // 2) Staggered randomized delay checks
@@ -103,8 +104,59 @@ const threadCols = db.prepare('PRAGMA table_info(chat_threads)').all().map((c) =
 assert.ok(threadCols.includes('archived') && threadCols.includes('app') && threadCols.includes('streak_count') && threadCols.includes('muted'), 'chat_threads missing archived/app/streak/muted columns');
 const msgCols = db.prepare('PRAGMA table_info(chat_messages)').all().map((c) => c.name);
 assert.ok(msgCols.includes('pinned') && msgCols.includes('starred'), 'chat_messages missing pinned/starred columns');
-assert.ok(storyCols.includes('close_friends'), 'stories missing close_friends column');
-assert.ok(db.prepare(`SELECT MAX(streak_count) as ms FROM chat_threads`).get().ms >= 20, 'Expected active seeded DM streaks');
+assert.ok(storyCols.includes('close_friends') && storyCols.includes('app'), 'stories missing close_friends/app column');
+// Verify strict realistic streaks: ZERO fake pre-seeded streaks!
+assert.equal(db.prepare(`SELECT COALESCE(MAX(streak_count), 0) as ms FROM chat_threads`).get().ms, 0, 'Pre-seeded fake streaks must be zero');
+
+// Verify per-app story separation & multi-story author groups
+const ttStories = db.prepare(`SELECT id, author_persona_id FROM stories WHERE app = 'tiktoxin'`).all();
+const igStories = db.prepare(`SELECT id, author_persona_id FROM stories WHERE app = 'miragram'`).all();
+const waStories = db.prepare(`SELECT id, author_persona_id FROM stories WHERE app = 'chatarsis'`).all();
+assert.ok(ttStories.length >= 4 && igStories.length >= 5 && waStories.length >= 5, `Expected distinct stories across all 3 apps: tt=${ttStories.length}, ig=${igStories.length}, wa=${waStories.length}`);
+const ttFarhanCount = ttStories.filter((s) => s.author_persona_id === 'elektro_senior').length;
+assert.ok(ttFarhanCount >= 2, 'Expected multi-story group for elektro_senior in TikToxin');
+
+// Verify strict streak lifecycle: 0 -> 3 bubbles (still 0) -> 5 bubbles (unlocks 1!) -> stale day resets to 0
+const { evaluateAndBumpStreak, expireStaleStreaks, getDailyBubbleStats } = await import('../server/db/streak_utils.mjs');
+const streakTestNow = Date.now();
+const sThread = 'thread_streak_test';
+db.prepare(`INSERT OR REPLACE INTO chat_threads (id, app, kind, title, persona_id, member_ids_json, avatar_gradient, initials, pinned, archived, unread_count, streak_count, streak_last_day, last_message_at, created_at) VALUES (?, 'chatarsis', 'direct', 'Streak Test', 'blunt', '["blunt"]', 'from-zinc-700 to-black', 'ST', 0, 0, 0, 0, NULL, ?, ?)`).run(sThread, streakTestNow, streakTestNow);
+const insStreakMsg = db.prepare(`
+  INSERT INTO chat_messages (id, thread_id, sender_type, persona_id, body, media_type, status, deliver_at, delivered_at, created_at)
+  VALUES (?, ?, ?, ?, ?, 'text', 'delivered', ?, ?, ?)
+`);
+insStreakMsg.run(uid('sm'), sThread, 'user', null, 'halo 1', streakTestNow, streakTestNow, streakTestNow);
+insStreakMsg.run(uid('sm'), sThread, 'persona', 'blunt', 'ya 2', streakTestNow, streakTestNow, streakTestNow);
+insStreakMsg.run(uid('sm'), sThread, 'user', null, 'lanjut 3', streakTestNow, streakTestNow, streakTestNow);
+let sr = evaluateAndBumpStreak(db, sThread, streakTestNow);
+assert.equal(getDailyBubbleStats(db, sThread, streakTestNow).total, 3);
+assert.equal(sr.streak_count, 0, 'Streak must NOT unlock at 3 bubbles');
+insStreakMsg.run(uid('sm'), sThread, 'persona', 'blunt', 'oke 4', streakTestNow, streakTestNow, streakTestNow);
+insStreakMsg.run(uid('sm'), sThread, 'user', null, 'gas 5', streakTestNow, streakTestNow, streakTestNow);
+let unlockedPayload = null;
+sr = evaluateAndBumpStreak(db, sThread, streakTestNow, (ev) => { if (ev.type === 'streak_unlocked') unlockedPayload = ev; });
+assert.equal(sr.streak_count, 1, 'Streak MUST unlock to 1 at 5 bubbles');
+assert.equal(sr.unlocked, true, 'unlocked flag should be true');
+assert.ok(unlockedPayload && unlockedPayload.streak_count === 1, 'Expected streak_unlocked broadcast event');
+// Simulate missed day (3 days ago) -> midnight expire resets to 0
+db.prepare(`UPDATE chat_threads SET streak_last_day = '2020-01-01', streak_count = 7 WHERE id = ?`).run(sThread);
+expireStaleStreaks(db, streakTestNow);
+assert.equal(db.prepare(`SELECT streak_count FROM chat_threads WHERE id = ?`).get(sThread).streak_count, 0, 'Stale streak must reset to 0 after midnight');
+// Clean test thread so later counts remain pristine
+db.prepare(`DELETE FROM chat_threads WHERE id = ?`).run(sThread);
+
+// Verify cross-app memory helper
+const { getCrossAppMemory } = await import('../server/ai/agent_tools.mjs');
+const benoMem = getCrossAppMemory(db, 'trend_chaser', 'thread_trend_chaser');
+assert.ok(benoMem.cross_app_chats.some((m) => m.app === 'tiktoxin'), 'Expected Beno cross-app memory from TikToxin');
+
+// Verify research_tools.mjs exports
+const researchMod = await import('../server/ai/research_tools.mjs');
+assert.equal(typeof researchMod.searchAcademicJournals, 'function');
+assert.equal(typeof researchMod.fetchWorldBankMacro, 'function');
+assert.equal(typeof researchMod.searchNewsAndWeb, 'function');
+assert.equal(typeof researchMod.searchMusicNoLogin, 'function');
+assert.equal(typeof researchMod.gatherLiveResearch, 'function');
 assert.ok(db.prepare(`SELECT 1 FROM chat_threads WHERE id = 'tt_thread_trend_chaser' AND app = 'tiktoxin'`).get(), 'Missing separate TikToxin DM thread for Beno');
 assert.ok(db.prepare(`SELECT 1 FROM chat_threads WHERE id = 'ig_thread_trend_chaser' AND app = 'miragram'`).get(), 'Missing separate Miragram DM thread for Beno');
 assert.ok(db.prepare(`SELECT 1 FROM reposts WHERE id = 'rp_seed_beno_tt'`).get(), 'Missing seeded quote repost');
@@ -134,10 +186,10 @@ for (const sid of ['seed_st_real_tt_ee', 'seed_st_real_tt_stoic', 'seed_st_real_
 }
 const externalStories = db.prepare(`SELECT COUNT(*) as c FROM stories WHERE media_url LIKE 'http%'`).get().c;
 assert.equal(externalStories, 0, `Expected 0 external link stories, got ${externalStories}`);
-const storyCreatorSrc = fs.readFileSync(path.resolve('src/components/StoryCreatorModal.tsx'), 'utf8');
+const storyCreatorSrc = fs.readFileSync(path.resolve('src/components/modals/StoryCreatorModal.tsx'), 'utf8');
 assert.ok(!storyCreatorSrc.includes('Link TikTok/IG'), 'StoryCreatorModal must not include Link TikTok/IG tab');
 assert.ok(storyCreatorSrc.includes("useState<'media' | 'text'>('media')"), 'StoryCreatorModal must default to device media mode');
-const storyViewerSrc = fs.readFileSync(path.resolve('src/components/StoryViewerModal.tsx'), 'utf8');
+const storyViewerSrc = fs.readFileSync(path.resolve('src/components/modals/StoryViewerModal.tsx'), 'utf8');
 assert.ok(!storyViewerSrc.includes('EmbedPlayer'), 'StoryViewerModal must not render EmbedPlayer iframes');
 assert.ok(db.prepare(`SELECT 1 FROM reposts WHERE id = 'rp_seed_real_ee_esp32'`).get(), 'Missing real embed quote repost');
 assert.ok(db.prepare(`SELECT 1 FROM posts WHERE id = 'seed_tt_lazy'`).get(), 'Missing lazy persona debate post');
@@ -148,7 +200,7 @@ assert.ok(db.prepare(`SELECT 1 FROM posts WHERE id = 'seed_ig_meaning'`).get(), 
 assert.ok(db.prepare(`SELECT 1 FROM chat_threads WHERE id = 'thread_sport_club'`).get(), 'Missing Komunitas Lari & Gym group');
 assert.ok(db.prepare(`SELECT 1 FROM chat_threads WHERE id = 'thread_life_circle'`).get(), 'Missing Obrolan Hidup & Relasi group');
 assert.ok(db.prepare(`SELECT 1 FROM chat_threads WHERE id = 'thread_tech_hustle'`).get(), 'Missing Meja Karier, Tech & Tren group');
-const { getSetting } = await import('../server/db.mjs');
+const { getSetting } = await import('../server/db/db.mjs');
 assert.equal(getSetting(db, 'spoiler_tags', true), false, 'spoiler_tags must default to false for realism');
 const posts = db.prepare('SELECT * FROM posts').all();
 assert.ok(posts.length >= 6, `Expected >=6 starter posts, got ${posts.length}`);
@@ -194,6 +246,7 @@ assert.ok(tools.tools.some((t) => t.name === 'dopamind_create_agent_dialogue'), 
 assert.ok(tools.tools.some((t) => t.name === 'dopamind_update_transcript'), 'Missing voice transcript MCP tool');
 assert.ok(tools.tools.some((t) => t.name === 'dopamind_create_repost'), 'Missing quote repost MCP tool');
 assert.ok(tools.tools.some((t) => t.name === 'dopamind_add_social_embed'), 'Missing add_social_embed MCP tool');
+assert.ok(tools.tools.some((t) => t.name === 'dopamind_search_references'), 'Missing dopamind_search_references MCP tool');
 
 // Test dopamind_add_social_embed MCP tool round-trip
 const addEmRes = await client.callTool({
@@ -238,8 +291,30 @@ db.prepare(`
   VALUES (?, 'user_comment', 'tiktoxin', 'seed_real_tt_1', NULL, ?, 'pending', ?)
 `).run(fQComId, JSON.stringify({ comment_id: fComId, user_comment: 'Pin 3.3V ESP32 ku pernah kena 5V juga bang', recommended_personas: ['elektro_senior'] }), Date.now());
 
-const iaHandled = runInteractiveFallbackTick(db, null, { force: true });
+const iaHandled = await runInteractiveFallbackTick(db, null, { force: true });
 assert.ok(iaHandled >= 2, `Expected interactive fallback to handle >=2 events, got ${iaHandled}`);
+
+// Verify Smart Fallback: protest/correction, photo honesty, and real evidence doc (NOT word-slot gibberish!)
+const protestMsgId = uid('msg_protest');
+const protestQId = uid('mcpq_protest');
+db.prepare(`INSERT INTO chat_messages (id, thread_id, sender_type, persona_id, body, media_type, status, deliver_at, delivered_at, created_at) VALUES (?, 'thread_advisor', 'user', NULL, 'dan kaga nyambung jawabn lu', 'text', 'delivered', ?, ?, ?)`).run(protestMsgId, Date.now(), Date.now(), Date.now());
+db.prepare(`INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at) VALUES (?, 'chat_message', 'chatarsis', ?, 'thread_advisor', ?, 'pending', ?)`).run(protestQId, protestMsgId, JSON.stringify({ user_message_id: protestMsgId, user_message: 'dan kaga nyambung jawabn lu' }), Date.now());
+const photoMsgId = uid('msg_photo');
+const photoQId = uid('mcpq_photo');
+db.prepare(`INSERT INTO chat_messages (id, thread_id, sender_type, persona_id, body, media_type, status, deliver_at, delivered_at, created_at) VALUES (?, 'thread_advisor', 'user', NULL, 'Coba lu fotoin meja kerja', 'text', 'delivered', ?, ?, ?)`).run(photoMsgId, Date.now(), Date.now(), Date.now());
+db.prepare(`INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at) VALUES (?, 'chat_message', 'chatarsis', ?, 'thread_advisor', ?, 'pending', ?)`).run(photoQId, photoMsgId, JSON.stringify({ user_message_id: photoMsgId, user_message: 'Coba lu fotoin meja kerja' }), Date.now());
+const docMsgId = uid('msg_doc');
+const docQId = uid('mcpq_doc');
+db.prepare(`INSERT INTO chat_messages (id, thread_id, sender_type, persona_id, body, media_type, status, deliver_at, delivered_at, created_at) VALUES (?, 'thread_advisor', 'user', NULL, 'kasih dokumen bukti inflasi indonesia', 'text', 'delivered', ?, ?, ?)`).run(docMsgId, Date.now(), Date.now(), Date.now());
+db.prepare(`INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at) VALUES (?, 'chat_message', 'chatarsis', ?, 'thread_advisor', ?, 'pending', ?)`).run(docQId, docMsgId, JSON.stringify({ user_message_id: docMsgId, user_message: 'kasih dokumen bukti inflasi indonesia' }), Date.now());
+
+await runInteractiveFallbackTick(db, null, { force: true });
+const protestReply = db.prepare(`SELECT body FROM chat_messages WHERE reply_to_id = ?`).get(protestMsgId)?.body || '';
+assert.ok(protestReply && !/posisi\s+"kaga"|ego|defensif/i.test(protestReply), `Bad protest reply: ${protestReply}`);
+const photoReply = db.prepare(`SELECT body FROM chat_messages WHERE reply_to_id = ?`).get(photoMsgId)?.body || '';
+assert.ok(photoReply && !/meja\s+kerja\s+gua\s+lagi\s+berantakan/i.test(photoReply) && /belum bisa|foto/i.test(photoReply), `Bad photo reply: ${photoReply}`);
+const docReply = db.prepare(`SELECT body, media_type, media_url FROM chat_messages WHERE reply_to_id = ?`).get(docMsgId);
+assert.ok(docReply && !/Rangkuman - kasih|Rangkuman - bukan/i.test(docReply.body), `Bad doc reply: ${JSON.stringify(docReply)}`);
 assert.equal(db.prepare('SELECT tick_status FROM chat_messages WHERE id = ?').get(fMsgId).tick_status, 'read', 'Interactive AI should mark user message read');
 assert.ok(db.prepare(`SELECT COUNT(*) as c FROM chat_messages WHERE thread_id = 'thread_antigravity' AND sender_type = 'persona' AND reply_to_id = ?`).get(fMsgId).c >= 1, 'Expected persona reply to chat');
 assert.ok(db.prepare(`SELECT COUNT(*) as c FROM comments WHERE post_id = 'seed_real_tt_1' AND parent_id = ?`).get(fComId).c >= 1, 'Expected nested reply to user comment');
@@ -265,7 +340,25 @@ const updTrRes = await client.callTool({
 assert.equal(JSON.parse(updTrRes.content[0].text).ok, true, 'MCP update_transcript failed');
 assert.ok(db.prepare('SELECT body FROM chat_messages WHERE id = ?').get(voiceMsgId).body.includes('agak sombong'), 'Transcript not saved');
 
-// Verify psychology canon resource embeds real books
+// Verify 18-book canon across 3 pillars & dopamind://guide/training MCP resource
+const { PSYCHOLOGY_BOOKS } = await import('../server/ai/psychology_canon.mjs');
+assert.equal(PSYCHOLOGY_BOOKS.length, 18, `Expected 18 books in canon, got ${PSYCHOLOGY_BOOKS.length}`);
+assert.equal(PSYCHOLOGY_BOOKS.filter((b) => b.pillar === 'communication').length, 6);
+assert.equal(PSYCHOLOGY_BOOKS.filter((b) => b.pillar === 'critical_thinking').length, 2);
+assert.equal(PSYCHOLOGY_BOOKS.filter((b) => b.pillar === 'psychology').length, 10);
+
+const trainingMod = await import('../server/ai/agent_training.mjs');
+assert.equal(trainingMod.CORE_INTELLIGENCE_RULES.length, 10);
+assert.equal(trainingMod.FEW_SHOT_TRAINING_EXAMPLES.length, 5);
+const customBlock = trainingMod.buildTrainingPromptBlock({ customRules: ['Jangan pakai kata anjir'] });
+assert.ok(customBlock.includes('Jangan pakai kata anjir'), 'Custom rule missing from training prompt');
+const manualSummary = trainingMod.getTrainingManualSummary(['Aturan uji']);
+assert.equal(manualSummary.books_count, 18);
+assert.equal(manualSummary.custom_rules[0], 'Aturan uji');
+
+const trainingRes = await client.readResource({ uri: 'dopamind://guide/training' });
+assert.ok(trainingRes.contents[0].text.includes('Supercommunicators') && trainingRes.contents[0].text.includes('SALAH:'), 'MCP training guide resource incomplete');
+
 const guideRes = await client.readResource({ uri: 'dopamind://guide/personas' });
 const guideText = guideRes.contents[0].text;
 assert.ok(guideText.includes('Filosofi Teras'), 'Missing Filosofi Teras in MCP guide');
@@ -320,7 +413,7 @@ const tokRow = db.prepare('SELECT COUNT(*) as c, COALESCE(SUM(total_tokens), 0) 
 assert.ok(tokRow.c >= 2 && tokRow.t > 0, `Expected MCP token usage logged, got ${JSON.stringify(tokRow)}`);
 
 // Verify evaluation & word/sentence stats computation
-const { computeUserEvaluation } = await import('../server/psych.mjs');
+const { computeUserEvaluation } = await import('../server/ai/psych.mjs');
 const ev = computeUserEvaluation(db);
 assert.ok(ev.clarity_score >= 0 && ev.clarity_score <= 100, `Invalid clarity_score: ${ev.clarity_score}`);
 assert.equal(ev.dimensions.length, 5, 'Expected 5 radar dimensions');
@@ -332,10 +425,10 @@ assert.ok(ev.ego_trend.length > 0, 'Expected ego trend points');
 assert.equal(ev.word_stats.hour_histogram.length, 24, 'Expected 24-hour histogram');
 
 // Verify OmniRoute testBridgeConnection & detectLocalOmniRoute return cleanly without exposing secrets
-const { testBridgeConnection, detectLocalOmniRoute, extractJsonObject, getActiveAiEngine, isBridgeEnabled, OMNIROUTE_DEFAULT_BASE, OMNIROUTE_DEFAULT_MODEL } = await import('../server/llm_bridge.mjs');
+const { testBridgeConnection, detectLocalOmniRoute, extractJsonObject, getActiveAiEngine, isBridgeEnabled, OMNIROUTE_DEFAULT_BASE, OMNIROUTE_DEFAULT_MODEL } = await import('../server/ai/llm_bridge.mjs');
 assert.equal(OMNIROUTE_DEFAULT_BASE, 'http://127.0.0.1:20128/v1');
-assert.equal(OMNIROUTE_DEFAULT_MODEL, 'antigravity/gemini-3.1-flash-lite');
-const { setSetting } = await import('../server/db.mjs');
+assert.equal(OMNIROUTE_DEFAULT_MODEL, 'antigravity/gemini-3-flash');
+const { setSetting } = await import('../server/db/db.mjs');
 assert.equal(getActiveAiEngine(db), 'omniroute', 'Default AI engine must be omniroute');
 assert.equal(isBridgeEnabled(db), true, 'Default OmniRoute bridge must be enabled');
 setSetting(db, 'ai_engine', 'antigravity');
@@ -355,14 +448,14 @@ assert.ok(offTest.error && offTest.error.includes('29999'), 'Expected descriptiv
 assert.ok(!/env_key|sk-|api_key/i.test(JSON.stringify(detectLocalOmniRoute())), 'detectLocalOmniRoute must not expose secrets');
 
 // Verify TikTok direct stream proxy helpers & safety checks
-const { isValidTikTokId, buildCanonicalTikTokUrl, isSafePublicHttpsUrl } = await import('../server/tiktok_stream.mjs');
+const { isValidTikTokId, buildCanonicalTikTokUrl, isSafePublicHttpsUrl } = await import('../server/media/tiktok_stream.mjs');
 assert.equal(isValidTikTokId('7600204827045530901'), true);
 assert.equal(isValidTikTokId('abc123'), false);
 assert.equal(buildCanonicalTikTokUrl('7600204827045530901', 'https://www.tiktok.com/@iot_kita/video/7600204827045530901'), 'https://www.tiktok.com/@iot_kita/video/7600204827045530901');
 assert.equal(isSafePublicHttpsUrl('https://v16m.tiktokcdn.com/video.mp4'), true);
 assert.equal(isSafePublicHttpsUrl('http://127.0.0.1:20128/v1'), false);
 assert.equal(isSafePublicHttpsUrl('https://192.168.1.2/video.mp4'), false);
-const embedPlayerSrc = fs.readFileSync(path.resolve('src/components/EmbedPlayer.tsx'), 'utf8');
+const embedPlayerSrc = fs.readFileSync(path.resolve('src/components/media/EmbedPlayer.tsx'), 'utf8');
 assert.ok(embedPlayerSrc.includes('/api/tiktok/stream/'), 'EmbedPlayer must stream TikTok videos inline via local proxy');
 const miragramSrc = fs.readFileSync(path.resolve('src/apps/miragram/MiragramApp.tsx'), 'utf8');
 assert.ok(miragramSrc.includes('startReplyToComment') && miragramSrc.includes('parent_id:'), 'MiragramApp must support threaded comment replies (Balas)');
@@ -395,7 +488,7 @@ db.prepare(`
   INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at)
   VALUES (?, 'chat_message', 'chatarsis', ?, 'thread_realist', ?, 'pending', ?)
 `).run(offQId, offMsgId, JSON.stringify({ user_message_id: offMsgId, user_message: 'Bro tadi gue abis cutloss kecil tapi hati masih panas' }), origin60mAgo);
-const offHandled = runInteractiveFallbackTick(db, null);
+const offHandled = await runInteractiveFallbackTick(db, null);
 assert.ok(offHandled >= 1, 'Expected offline catch-up to handle backdated event');
 runDeliveryTick(db);
 const offReply = db.prepare(`SELECT * FROM chat_messages WHERE reply_to_id = ?`).get(offMsgId);
@@ -423,7 +516,7 @@ db.prepare(`
   INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at)
   VALUES (?, 'chat_message', 'chatarsis', ?, 'thread_stoic', ?, 'pending', ?)
 `).run(freshQId, freshMsgId, JSON.stringify({ user_message_id: freshMsgId, user_message: 'Lagi mikirin arah hidup pelan pelan nih' }), origin50sAgo);
-runInteractiveFallbackTick(db, null);
+await runInteractiveFallbackTick(db, null);
 runDeliveryTick(db);
 const freshReply = db.prepare(`SELECT * FROM chat_messages WHERE reply_to_id = ?`).get(freshMsgId);
 assert.ok(freshReply, 'Expected scheduled reply for realistic fresh message');
@@ -455,12 +548,46 @@ assert.ok(manifestXml.includes('android:allowBackup="false"'), 'AndroidManifest 
 for (const badPerm of ['ACCESS_FINE_LOCATION', 'READ_CONTACTS', 'READ_PHONE_STATE', 'AD_ID', 'ACCESS_WIFI_STATE', 'MODIFY_AUDIO_SETTINGS']) {
   assert.ok(!manifestXml.includes(badPerm), `AndroidManifest should not request ${badPerm}`);
 }
-const embedTsx = fs.readFileSync(path.resolve('src/components/EmbedPlayer.tsx'), 'utf8');
+const embedTsx = fs.readFileSync(path.resolve('src/components/media/EmbedPlayer.tsx'), 'utf8');
 assert.ok(embedTsx.includes('referrerPolicy') && embedTsx.includes('MEASURE') && embedTsx.includes('Putar Ulang'), 'EmbedPlayer must include referrerPolicy, dynamic MEASURE height, and inline replay');
 const embedTs = fs.readFileSync(path.resolve('src/lib/embed.ts'), 'utf8');
 assert.ok(embedTs.includes('embed_from=oembed') && embedTs.includes('embedV2Url'), 'embed.ts should include official oEmbed param and v2 fallback');
-const uploadTsx = fs.readFileSync(path.resolve('src/components/UploadModal.tsx'), 'utf8');
+const uploadTsx = fs.readFileSync(path.resolve('src/components/modals/UploadModal.tsx'), 'utf8');
 assert.ok(uploadTsx.includes("'4:3'"), 'UploadModal should support 4:3 aspect ratio');
+
+// Verify Chatarsis 2026 seed v20, Dopamind AI neutrality, channels, calls & user-scheduled delivery
+const aiPersona = db.prepare(`SELECT id, weight FROM personas WHERE id = 'dopamind_ai'`).get();
+assert.ok(aiPersona && aiPersona.weight === 0, 'dopamind_ai persona must exist with weight === 0');
+const aiThread = db.prepare(`SELECT id, thread_type FROM chat_threads WHERE id = 'thread_dopamind_ai'`).get();
+assert.equal(aiThread?.thread_type, 'ai', 'thread_dopamind_ai must have thread_type=ai');
+const selfThread = db.prepare(`SELECT id, thread_type FROM chat_threads WHERE id = 'thread_self'`).get();
+assert.equal(selfThread?.thread_type, 'self', 'thread_self must have thread_type=self');
+const chanCount = db.prepare(`SELECT COUNT(*) as c FROM chat_threads WHERE thread_type = 'channel'`).get().c;
+assert.ok(chanCount >= 3, `Expected >=3 seeded channels, got ${chanCount}`);
+const callCount = db.prepare(`SELECT COUNT(*) as c FROM call_logs`).get().c;
+assert.ok(callCount >= 6, `Expected >=6 seeded call_logs, got ${callCount}`);
+
+const chAppSrc = fs.readFileSync(path.resolve('src/apps/chatarsis/ChatarsisApp.tsx'), 'utf8');
+const chSheetsSrc = fs.readFileSync(path.resolve('src/apps/chatarsis/ChatarsisSheets.tsx'), 'utf8');
+for (const sym of ['ScheduleMessageSheet', 'AttachMediaSheet', 'UpdatesTabView', 'CommunitiesTabView', 'CallsTabView', 'ChatarsisSettingsView', 'Dopamind AI']) {
+  assert.ok(chAppSrc.includes(sym) || chSheetsSrc.includes(sym), `Chatarsis 2026 missing ${sym}`);
+}
+assert.ok(chAppSrc.includes('variant="whatsapp"'), 'ChatarsisApp must pass variant="whatsapp" to StoryViewerModal');
+
+// Verify user-scheduled message delivers cleanly without bumping unread_count and queues mcp_queue
+const schedUnreadBefore = db.prepare(`SELECT unread_count FROM chat_threads WHERE id = 'thread_stoic'`).get().unread_count;
+const schedMsgId = uid('msg_usched');
+const dueTs = Date.now() - 2000;
+db.prepare(`
+  INSERT INTO chat_messages (
+    id, thread_id, sender_type, persona_id, body, media_type, reactions_json, psych_tag, tick_status, status, deliver_at, delivered_at, created_at
+  ) VALUES (?, 'thread_stoic', 'user', NULL, 'Tes pesan terjadwal dari user', 'text', '[]', '', 'sent', 'scheduled', ?, NULL, ?)
+`).run(schedMsgId, dueTs, dueTs - 5000);
+runDeliveryTick(db);
+const schedAfter = db.prepare(`SELECT status, tick_status FROM chat_messages WHERE id = ?`).get(schedMsgId);
+assert.equal(schedAfter.status, 'delivered', 'User-scheduled message must be delivered when due');
+assert.equal(db.prepare(`SELECT unread_count FROM chat_threads WHERE id = 'thread_stoic'`).get().unread_count, schedUnreadBefore, 'User-scheduled message must NOT bump unread_count');
+assert.ok(db.prepare(`SELECT id FROM mcp_queue WHERE target_id = ?`).get(schedMsgId), 'User-scheduled message must enqueue mcp_queue for persona thread');
 
 await client.close();
 db.close();

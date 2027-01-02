@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ExternalLink, Loader2, Play, RotateCw, Volume2, VolumeX } from 'lucide-react';
-import type { SocialEmbedInfo } from '../lib/embed';
-import { openExternalSocialApp } from '../lib/platform';
+import type { SocialEmbedInfo } from '../../lib/embed';
+import { openExternalSocialApp } from '../../lib/platform';
 
 interface EmbedPlayerProps {
   embed: SocialEmbedInfo;
@@ -10,7 +10,11 @@ interface EmbedPlayerProps {
   className?: string;
   compact?: boolean;
   nativeMobile?: boolean;
-  onDoubleTap?: () => void;
+  hideTopControls?: boolean;
+  shrunk?: boolean;
+  cleanTheater?: boolean;
+  onDoubleTap?: (pos?: { x: number; y: number }) => void;
+  onPauseStateChange?: (paused: boolean) => void;
 }
 
 const IG_FALLBACK_HEIGHT: Record<string, number> = {
@@ -37,7 +41,11 @@ export const EmbedPlayer: React.FC<EmbedPlayerProps> = ({
   className = '',
   compact = false,
   nativeMobile = false,
+  hideTopControls = false,
+  shrunk = false,
+  cleanTheater = false,
   onDoubleTap,
+  onPauseStateChange,
 }) => {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -206,11 +214,15 @@ export const EmbedPlayer: React.FC<EmbedPlayerProps> = ({
     });
   };
 
-  const handleMobileTap = () => {
+  useEffect(() => {
+    onPauseStateChange?.(ttPaused);
+  }, [ttPaused, onPauseStateChange]);
+
+  const handleMobileTap = (e: React.MouseEvent<HTMLVideoElement>) => {
     const now = Date.now();
     if (now - lastTapRef.current < 260) {
       lastTapRef.current = 0;
-      onDoubleTap?.();
+      onDoubleTap?.({ x: e.clientX, y: e.clientY });
       return;
     }
     lastTapRef.current = now;
@@ -222,6 +234,16 @@ export const EmbedPlayer: React.FC<EmbedPlayerProps> = ({
       v.pause();
       setTtPaused(true);
     }
+  };
+
+  const handleMobileSeek = (e: React.MouseEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    const v = videoRef.current;
+    if (!v || !Number.isFinite(v.duration) || v.duration <= 0) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    v.currentTime = ratio * v.duration;
+    setTtProgress(ratio * 100);
   };
 
   const topBar = (
@@ -340,54 +362,66 @@ export const EmbedPlayer: React.FC<EmbedPlayerProps> = ({
           )}
 
           {/* Compact floating glass pills positioned safely below status cutout */}
-          <div
-            className="absolute right-3 z-30 flex items-center gap-1.5"
-            style={{ top: 'calc(var(--dm-safe-top) + 10px)' }}
-          >
-            <button
-              type="button"
-              onClick={toggleMute}
-              aria-label={muted ? 'Nyalakan suara' : 'Bisukan'}
-              className="flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md active:scale-95"
+          {!hideTopControls && !shrunk && (
+            <div
+              className="absolute right-3 z-30 flex items-center gap-1.5"
+              style={{ top: 'calc(var(--dm-safe-top) + 10px)' }}
             >
-              {muted ? <VolumeX className="h-4 w-4 text-[#E58E26]" /> : <Volume2 className="h-4 w-4" />}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setTtLoading(true);
-                setReloadTick((n) => n + 1);
-              }}
-              aria-label="Muat ulang video"
-              className="flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md active:scale-95"
-            >
-              <RotateCw className="h-3.5 w-3.5" />
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={toggleMute}
+                aria-label={muted ? 'Nyalakan suara' : 'Bisukan'}
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md active:scale-95"
+              >
+                {muted ? <VolumeX className="h-4 w-4 text-[#E58E26]" /> : <Volume2 className="h-4 w-4" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTtLoading(true);
+                  setReloadTick((n) => n + 1);
+                }}
+                aria-label="Muat ulang video"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md active:scale-95"
+              >
+                <RotateCw className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
 
-          {autoplayMutedHint && muted && !ttLoading && (
+          {!shrunk && autoplayMutedHint && muted && !ttLoading && (
             <button
               type="button"
               onClick={toggleMute}
               className="absolute left-3 z-30 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/70 px-3 py-1.5 text-[11px] font-semibold text-white backdrop-blur"
-              style={{ top: 'calc(var(--dm-safe-top) + 46px)' }}
+              style={{ top: 'calc(var(--dm-safe-top) + 52px)' }}
             >
               <VolumeX className="h-3.5 w-3.5 text-[#E58E26]" />
               <span>Aktifkan Suara</span>
             </button>
           )}
 
-          {/* Crisp 2.5px playback progress bar */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-[2.5px] bg-white/15">
-            <div className="h-full bg-[#fe2c55] transition-all duration-150" style={{ width: `${Math.min(100, ttProgress)}%` }} />
-          </div>
+          {/* Interactive TikTok 2026 white progress scrub bar with thumb dot */}
+          {!shrunk && (
+            <div
+              onClick={handleMobileSeek}
+              className="absolute inset-x-0 bottom-0 z-30 flex h-4 cursor-pointer items-end"
+              title="Geser/ketuk posisi video"
+            >
+              <div className="relative h-[2px] w-full bg-white/25">
+                <div className="relative h-full bg-white" style={{ width: `${Math.min(100, ttProgress)}%` }}>
+                  <span className="absolute right-0 top-1/2 h-[6px] w-[6px] -translate-y-1/2 translate-x-1/2 rounded-full bg-white shadow" />
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       );
     }
 
     return (
-      <div data-video-error={ttErrorDetail || undefined} className={`flex h-full w-full min-h-0 flex-col overflow-hidden bg-black ${className}`}>
-        {topBar}
+      <div data-video-error={ttErrorDetail || undefined} className={`relative flex h-full w-full min-h-0 flex-col overflow-hidden bg-black ${className}`}>
+        {!cleanTheater && topBar}
         <div className="relative flex flex-1 min-h-0 w-full items-center justify-center overflow-hidden bg-black">
           <video
             ref={bindVideoRef}
@@ -396,19 +430,70 @@ export const EmbedPlayer: React.FC<EmbedPlayerProps> = ({
             autoPlay
             loop
             playsInline
-            controls
+            controls={!cleanTheater}
             muted={muted}
             preload="auto"
+            onClick={cleanTheater ? handleMobileTap : undefined}
             onLoadStart={() => setTtLoading(true)}
             onLoadedData={handleDirectReady}
             onCanPlay={() => setTtLoading(false)}
+            onTimeUpdate={(e) => {
+              const v = e.currentTarget;
+              if (v.duration > 0) setTtProgress((v.currentTime / v.duration) * 100);
+            }}
             onError={handleDirectError}
-            className="h-full w-full bg-black object-contain"
+            className="h-full w-full cursor-pointer bg-black object-contain"
           />
           {ttLoading && (
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/55 text-xs text-zinc-200">
               <Loader2 className="h-6 w-6 animate-spin text-[#E58E26]" />
               <span>Memuat video TikTok asli...</span>
+            </div>
+          )}
+          {cleanTheater && ttPaused && !ttLoading && (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm">
+                <Play className="ml-1 h-8 w-8 fill-white" />
+              </div>
+            </div>
+          )}
+          {cleanTheater && (
+            <div className="absolute top-3 right-3 z-30 flex items-center gap-1.5 opacity-55 transition hover:opacity-100">
+              <button
+                type="button"
+                onClick={toggleMute}
+                className="flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur hover:bg-black/85"
+                title={muted ? 'Nyalakan suara' : 'Bisukan'}
+              >
+                {muted ? <VolumeX className="h-3.5 w-3.5 text-[#E58E26]" /> : <Volume2 className="h-3.5 w-3.5" />}
+              </button>
+              <button
+                type="button"
+                onClick={cycleTtMode}
+                className="rounded-full bg-black/60 px-2 py-1 text-[10px] font-bold uppercase text-zinc-200 backdrop-blur hover:bg-black/85"
+                title="Ganti mode pemutar"
+              >
+                {ttMode}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTtLoading(true);
+                  setReloadTick((n) => n + 1);
+                }}
+                className="flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur hover:bg-black/85"
+                title="Putar ulang"
+              >
+                <RotateCw className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => openExternalSocialApp(embed.originalUrl)}
+                className="flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur hover:bg-black/85"
+                title="Buka di aplikasi asli"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+              </button>
             </div>
           )}
           {autoplayMutedHint && muted && !ttLoading && (
@@ -421,19 +506,32 @@ export const EmbedPlayer: React.FC<EmbedPlayerProps> = ({
               <span>Aktifkan Suara</span>
             </button>
           )}
+          {cleanTheater && (
+            <div
+              onClick={handleMobileSeek}
+              className="absolute inset-x-0 bottom-0 z-30 flex h-4 cursor-pointer items-end"
+              title="Geser/ketuk posisi video"
+            >
+              <div className="relative h-[2px] w-full bg-white/25">
+                <div className="relative h-full bg-white" style={{ width: `${Math.min(100, ttProgress)}%` }}>
+                  <span className="absolute right-0 top-1/2 h-[6px] w-[6px] -translate-y-1/2 translate-x-1/2 rounded-full bg-white shadow" />
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     );
   }
 
-  // Theater / Story mode (TikTok V1/V2 fallback, Miragram Detail Modal, Stories)
+  // Theater / Story mode (TikTok V1/V2 fallback, Miragram Detail Modal, Reels, Stories)
   return (
     <div
       data-video-error={ttErrorDetail || undefined}
-      style={nativeMobile ? { paddingTop: 'calc(var(--dm-safe-top) + 42px)' } : undefined}
+      style={nativeMobile && !hideTopControls ? { paddingTop: 'calc(var(--dm-safe-top) + 42px)' } : undefined}
       className={`flex h-full w-full min-h-0 flex-col overflow-hidden bg-black ${className}`}
     >
-      {topBar}
+      {!cleanTheater && !hideTopControls && topBar}
       <div className="flex flex-1 min-h-0 w-full items-center justify-center overflow-hidden bg-black">
         <iframe
           ref={iframeRef}
@@ -443,7 +541,7 @@ export const EmbedPlayer: React.FC<EmbedPlayerProps> = ({
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; fullscreen; gyroscope; picture-in-picture; web-share"
           allowFullScreen
           loading="lazy"
-          scrolling={embed.provider === 'instagram' ? 'yes' : 'no'}
+          scrolling={embed.provider === 'instagram' && !shrunk ? 'yes' : 'no'}
           referrerPolicy={referrerPolicy}
           className={`h-full w-full border-0 ${
             embed.provider === 'instagram'

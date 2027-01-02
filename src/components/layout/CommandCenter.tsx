@@ -3,11 +3,11 @@ import {
   X, Cpu, Activity, Users, User, Copy, Check, Zap, Clock,
   Download, RotateCcw, Sun, Moon, Eye, EyeOff, Volume2, VolumeX, RefreshCw,
   Wifi, LogOut, Smartphone, Lightbulb, Palette, HardDrive, Search, Power,
-  AlertTriangle, CheckCircle2, Sparkles,
+  AlertTriangle, CheckCircle2, Sparkles, BookOpen, Plus, Trash2,
 } from 'lucide-react';
-import { api, countdownLabel, heatColor, heatLabel, timeAgo } from '../lib/api';
-import { copyTextSafe, isAndroidClient, openAndroidServerSettings } from '../lib/platform';
-import type { AnalyticsData, AppStateOverview, Persona, TimingMode } from '../lib/types';
+import { api, countdownLabel, heatColor, heatLabel, timeAgo } from '../../lib/api';
+import { copyTextSafe, isAndroidClient, openAndroidServerSettings } from '../../lib/platform';
+import type { AnalyticsData, AppStateOverview, Persona, TimingMode } from '../../lib/types';
 import { Avatar } from './Avatar';
 import { DopamindLogo } from './DopamindLogo';
 
@@ -15,6 +15,7 @@ type SettingsSection =
   | 'account'
   | 'ego'
   | 'community'
+  | 'training'
   | 'queue'
   | 'display'
   | 'ai'
@@ -185,6 +186,17 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
     error_code?: string;
   } | null>(null);
   const [togglingPersonaId, setTogglingPersonaId] = useState<string | null>(null);
+  const [trainingGuide, setTrainingGuide] = useState<{
+    pillars: { id: string; label: string; description: string }[];
+    books_count: number;
+    books: { id: string; pillar: string; title: string; author: string; focus: string; rule: string }[];
+    core_rules: { id: string; title: string; rule: string }[];
+    few_shot_examples: { id: string; scenario: string; user_said: string; bad_reply: string; why_bad: string; good_reply: string }[];
+    custom_rules: string[];
+  } | null>(null);
+  const [bookPillarFilter, setBookPillarFilter] = useState<'all' | 'communication' | 'critical_thinking' | 'psychology'>('all');
+  const [newRuleDraft, setNewRuleDraft] = useState('');
+  const [savingRules, setSavingRules] = useState(false);
 
   useEffect(() => {
     setSection(mapInitialTab(initialTab));
@@ -205,6 +217,9 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
     } else if (section === 'ai') {
       const st = await api<BridgeStatusResp>('/api/llm-bridge/status').catch(() => null);
       if (st) setBridgeStatus(st);
+    } else if (section === 'training') {
+      const tg = await api<any>('/api/training-guide').catch(() => null);
+      if (tg) setTrainingGuide(tg);
     } else if (section === 'network' && !androidMode) {
       api('/api/network-info').then(setLanInfo).catch(() => {});
     } else if (section === 'storage' && !androidMode) {
@@ -228,6 +243,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
       { id: 'account' as SettingsSection, label: 'Akun & Profil', sub: 'Identitas lokal & sesi', icon: User },
       { id: 'ego' as SettingsSection, label: 'Cermin Ego', sub: 'Radar, tren & statistik kata', icon: Activity },
       { id: 'community' as SettingsSection, label: `Komunitas (${personas.length})`, sub: 'Warga, gaya & jadwal', icon: Users },
+      { id: 'training' as SettingsSection, label: 'Training & Buku', sub: '18 buku, aturan anti-halu & kustom', icon: BookOpen },
       { id: 'queue' as SettingsSection, label: 'Antrian & Ritme', sub: 'Jeda balasan & catch-up offline', icon: Clock, badge: state.counts.pending_mcp },
       { id: 'display' as SettingsSection, label: 'Tampilan', sub: 'Tema, suara & ruang obrolan', icon: Palette },
       { id: 'ai' as SettingsSection, label: 'AI, MCP & Router', sub: 'OmniRoute, Gemini, Whisper', icon: Cpu },
@@ -313,7 +329,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
           ...prev,
           provider: 'omniroute',
           endpoint: res.configured_base_url || prev.endpoint || 'http://127.0.0.1:20128/v1',
-          model: !prev.model || prev.model === 'auto' ? 'antigravity/gemini-3.1-flash-lite' : prev.model,
+          model: !prev.model || prev.model === 'auto' ? 'antigravity/gemini-3-flash' : prev.model,
         }));
       }
       await loadSectionData();
@@ -921,6 +937,186 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
               </div>
             )}
 
+            {section === 'training' && (
+              <div className="space-y-5">
+                {!trainingGuide ? (
+                  <p className="text-xs text-zinc-400">Memuat panduan training & buku...</p>
+                ) : (
+                  <>
+                    {/* Custom Rules Editor */}
+                    <div className={`rounded-xl border p-4 space-y-3 ${cardCls}`}>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-bold">Aturan Khusus Kamu (Custom Rules)</p>
+                          <p className="text-[11px] text-zinc-400">
+                            Instruksi prioritas tinggi yang otomatis disuntikkan ke semua agen saat membalas (OmniRoute & MCP).
+                          </p>
+                        </div>
+                        <span className="rounded-full bg-[#E58E26]/15 px-2 py-0.5 text-[10.5px] font-bold text-[#E58E26]">
+                          {(state.custom_agent_rules || []).length}/20 aturan
+                        </span>
+                      </div>
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          const rule = newRuleDraft.trim();
+                          if (!rule || savingRules) return;
+                          setSavingRules(true);
+                          try {
+                            const nextRules = [...(state.custom_agent_rules || []), rule].slice(0, 20);
+                            await updateSettings({ custom_agent_rules: nextRules });
+                            setTrainingGuide((prev) => (prev ? { ...prev, custom_rules: nextRules } : prev));
+                            setNewRuleDraft('');
+                          } finally {
+                            setSavingRules(false);
+                          }
+                        }}
+                        className="flex gap-2"
+                      >
+                        <input
+                          value={newRuleDraft}
+                          onChange={(e) => setNewRuleDraft(e.target.value)}
+                          placeholder="mis. Jawab santai tanpa bahasa puitis, akui salah kalau gak nyambung..."
+                          className={`flex-1 rounded-lg border px-3 py-2 text-xs outline-none ${inputCls}`}
+                        />
+                        <button
+                          type="submit"
+                          disabled={!newRuleDraft.trim() || savingRules || (state.custom_agent_rules || []).length >= 20}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#D95B26] px-3.5 py-2 text-xs font-bold text-white hover:brightness-110 disabled:opacity-50"
+                        >
+                          <Plus className="h-3.5 w-3.5" /> Tambah
+                        </button>
+                      </form>
+                      {(state.custom_agent_rules || []).length === 0 ? (
+                        <p className="text-[11px] text-zinc-500">Belum ada aturan khusus. Tambahkan aturanmu sendiri di atas.</p>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {(state.custom_agent_rules || []).map((rule, idx) => (
+                            <div
+                              key={`${idx}-${rule.slice(0, 12)}`}
+                              className={`flex items-start justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
+                                isDark ? 'border-white/10 bg-black/30 text-zinc-200' : 'border-zinc-200 bg-white text-zinc-800'
+                              }`}
+                            >
+                              <span className="leading-relaxed">
+                                <strong className="text-[#E58E26] mr-1.5">{idx + 1}.</strong>
+                                {rule}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const nextRules = (state.custom_agent_rules || []).filter((_, i) => i !== idx);
+                                  await updateSettings({ custom_agent_rules: nextRules });
+                                  setTrainingGuide((prev) => (prev ? { ...prev, custom_rules: nextRules } : prev));
+                                }}
+                                className="shrink-0 rounded p-1 text-zinc-500 hover:bg-rose-500/15 hover:text-rose-400"
+                                title="Hapus aturan"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 10 Core Intelligence Rules */}
+                    <div className={`rounded-xl border p-4 space-y-2.5 ${cardCls}`}>
+                      <p className="text-xs font-bold">10 Aturan Kecerdasan & Anti-Halu</p>
+                      <div className="grid gap-2 md:grid-cols-2">
+                        {trainingGuide.core_rules.map((r, i) => (
+                          <div
+                            key={r.id}
+                            className={`rounded-lg border p-3 text-xs ${isDark ? 'border-white/[0.07] bg-black/25' : 'border-zinc-200 bg-white'}`}
+                          >
+                            <p className="font-bold text-[#E58E26]">
+                              {i + 1}. {r.title}
+                            </p>
+                            <p className={`mt-1 text-[11px] leading-relaxed ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>{r.rule}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Few-shot SALAH vs BENAR */}
+                    <div className={`rounded-xl border p-4 space-y-3 ${cardCls}`}>
+                      <p className="text-xs font-bold">Contoh Training: Salah vs Benar</p>
+                      <div className="space-y-2.5">
+                        {trainingGuide.few_shot_examples.map((ex) => (
+                          <div
+                            key={ex.id}
+                            className={`rounded-lg border p-3 space-y-1.5 text-[11px] ${isDark ? 'border-white/[0.07] bg-black/25' : 'border-zinc-200 bg-white'}`}
+                          >
+                            <p className="font-bold text-[#F4EDE2]">{ex.scenario}</p>
+                            <p className="text-zinc-400">User: &ldquo;{ex.user_said}&rdquo;</p>
+                            <p className="text-rose-400"><strong>SALAH:</strong> &ldquo;{ex.bad_reply}&rdquo;</p>
+                            <p className="text-emerald-400"><strong>BENAR:</strong> &ldquo;{ex.good_reply}&rdquo;</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* 18-Book Canon across 3 Pillars */}
+                    <div className={`rounded-xl border p-4 space-y-3 ${cardCls}`}>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-bold">3 Pilar & {trainingGuide.books_count} Buku Panduan</p>
+                        <div className="flex flex-wrap gap-1">
+                          {([
+                            { id: 'all', label: `Semua (${trainingGuide.books_count})` },
+                            { id: 'communication', label: 'Komunikasi & Empati (6)' },
+                            { id: 'critical_thinking', label: 'Kritis & Fakta (2)' },
+                            { id: 'psychology', label: 'Psikologi & Risiko (10)' },
+                          ] as const).map((tab) => (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              onClick={() => setBookPillarFilter(tab.id)}
+                              className={`rounded-full px-2.5 py-1 text-[10.5px] font-semibold transition ${
+                                bookPillarFilter === tab.id
+                                  ? 'bg-[#D95B26] text-white'
+                                  : isDark
+                                    ? 'bg-white/[0.06] text-zinc-300 hover:bg-white/[0.12]'
+                                    : 'bg-zinc-200 text-zinc-700'
+                              }`}
+                            >
+                              {tab.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="grid gap-2.5 md:grid-cols-2">
+                        {trainingGuide.books
+                          .filter((b) => bookPillarFilter === 'all' || b.pillar === bookPillarFilter)
+                          .map((b) => {
+                            const pillarBadge =
+                              b.pillar === 'communication'
+                                ? { lbl: 'Komunikasi', cls: 'bg-cyan-500/15 text-cyan-300' }
+                                : b.pillar === 'critical_thinking'
+                                  ? { lbl: 'Kritis & Fakta', cls: 'bg-emerald-500/15 text-emerald-300' }
+                                  : { lbl: 'Psikologi', cls: 'bg-amber-500/15 text-amber-300' };
+                            return (
+                              <div
+                                key={b.id}
+                                className={`rounded-lg border p-3 space-y-1 text-xs ${isDark ? 'border-white/[0.07] bg-black/25' : 'border-zinc-200 bg-white'}`}
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <p className="font-bold leading-snug">{b.title}</p>
+                                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-[9.5px] font-bold ${pillarBadge.cls}`}>
+                                    {pillarBadge.lbl}
+                                  </span>
+                                </div>
+                                <p className="text-[10.5px] text-zinc-400">{b.author} · {b.focus}</p>
+                                <p className={`text-[11px] leading-relaxed ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>{b.rule}</p>
+                              </div>
+                            );
+                          })}
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
             {section === 'queue' && (
               <div className="space-y-4">
                 <div className="grid gap-3 sm:grid-cols-3">
@@ -1305,7 +1501,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                               : nextP === 'ollama'
                                 ? 'http://127.0.0.1:11434'
                                 : '',
-                          model: nextP === 'omniroute' ? 'antigravity/gemini-3.1-flash-lite' : llmForm.model,
+                          model: nextP === 'omniroute' ? 'antigravity/gemini-3-flash' : llmForm.model,
                         });
                       }}
                       className={`rounded-lg border px-3 py-2 text-xs outline-none ${inputCls}`}
@@ -1318,7 +1514,7 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                     <input
                       value={llmForm.model}
                       onChange={(e) => setLlmForm({ ...llmForm, model: e.target.value })}
-                      placeholder="Model (mis. antigravity/gemini-3.1-flash-lite)"
+                      placeholder="Model (mis. antigravity/gemini-3-flash)"
                       className={`rounded-lg border px-3 py-2 text-xs outline-none ${inputCls}`}
                     />
                     <input
@@ -1339,9 +1535,10 @@ export const CommandCenter: React.FC<CommandCenterProps> = ({
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="text-[10.5px] text-zinc-400">Preset cepat:</span>
                       {[
-                        { id: 'antigravity/gemini-3.1-flash-lite', label: 'Flash Lite (Cepat & Stabil)' },
-                        { id: 'kilocode/openrouter/free', label: 'OpenRouter Free (Cadangan)' },
-                        { id: 'auto/chat', label: 'Auto Chat' },
+                        { id: 'antigravity/gemini-3-flash', label: 'Gemini 3 Flash (Rekomendasi)' },
+                        { id: 'antigravity/gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
+                        { id: 'antigravity/gemini-3.1-flash-lite', label: 'Flash Lite (Cepat)' },
+                        { id: 'kilocode/openrouter/free', label: 'OpenRouter Free' },
                       ].map((preset) => (
                         <button
                           key={preset.id}

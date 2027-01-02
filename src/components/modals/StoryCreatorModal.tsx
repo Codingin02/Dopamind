@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X, Upload, Music, Loader2, Film, Image as ImageIcon, Type } from 'lucide-react';
-import { api, uploadMediaFile } from '../lib/api';
-import { MUSIC_LIBRARY, fetchAllMusicTracks, type MusicTrack } from '../lib/music';
+import { api, uploadMediaFile } from '../../lib/api';
+import { MUSIC_LIBRARY, fetchAllMusicTracks, type MusicTrack } from '../../lib/music';
 
 interface StoryCreatorModalProps {
   open: boolean;
+  app?: 'tiktoxin' | 'miragram' | 'chatarsis';
   title?: string;
   isDark: boolean;
   onClose: () => void;
@@ -24,6 +25,7 @@ const STORY_BGS = [
  */
 export const StoryCreatorModal: React.FC<StoryCreatorModalProps> = ({
   open,
+  app = 'miragram',
   title = 'Buat Status / Story Baru',
   isDark,
   onClose,
@@ -100,6 +102,7 @@ export const StoryCreatorModal: React.FC<StoryCreatorModalProps> = ({
       await api('/api/stories', {
         method: 'POST',
         body: JSON.stringify({
+          app,
           media_type: mode === 'text' ? 'text' : mediaType,
           media_url: mode === 'text' ? null : mediaUrl,
           text: caption.trim(),

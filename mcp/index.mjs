@@ -1,10 +1,13 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { estimateTokens, getDb, getSetting, recordTokenUsage, setSetting, uid } from '../server/db.mjs';
-import { computeStaggeredDelaySeconds, detectConversationMode, domainLabel, patternLabel } from '../server/psych.mjs';
-import { buildCanonPromptBlock, PSYCHOLOGY_BOOKS } from '../server/psychology_canon.mjs';
-import { describeStickerIfAny, searchInternalPosts } from '../server/agent_tools.mjs';
+import { estimateTokens, getDb, getSetting, recordTokenUsage, setSetting, uid } from '../server/db/db.mjs';
+import { computeStaggeredDelaySeconds, detectConversationMode, domainLabel, patternLabel } from '../server/ai/psych.mjs';
+import { buildCanonPromptBlock, PSYCHOLOGY_BOOKS } from '../server/ai/psychology_canon.mjs';
+import { buildTrainingPromptBlock, getTrainingManualSummary } from '../server/ai/agent_training.mjs';
+import { createMarkdownDocument, describeStickerIfAny, getCrossAppMemory, searchInternalPosts } from '../server/ai/agent_tools.mjs';
+import { gatherLiveResearch } from '../server/ai/research_tools.mjs';
+import { evaluateAndBumpStreak } from '../server/db/streak_utils.mjs';
 
 const WEB_NOTIFY_URL = process.env.DOPAMIND_SERVER_URL || 'http://127.0.0.1:3740';
 
@@ -59,6 +62,25 @@ server.resource('personas-guide', 'dopamind://guide/personas', async () => {
   ].join('\n');
   return {
     contents: [{ uri: 'dopamind://guide/personas', mimeType: 'text/markdown', text: guide }],
+  };
+});
+
+// Resource: Complete 18-book Agent Training Manual & Custom Rules
+server.resource('training-guide', 'dopamind://guide/training', async () => {
+  const db = getDb();
+  const customRules = getSetting(db, 'custom_agent_rules', []);
+  const summary = getTrainingManualSummary(Array.isArray(customRules) ? customRules : []);
+  const text = [
+    `# Panduan Training & ${summary.books_count} Buku Dopamind`,
+    '',
+    buildTrainingPromptBlock({
+      conversationMode: 'advice_support',
+      includePsychologyBooks: true,
+      customRules: summary.custom_rules,
+    }),
+  ].join('\n');
+  return {
+    contents: [{ uri: 'dopamind://guide/training', mimeType: 'text/markdown', text }],
   };
 });
 
@@ -154,6 +176,13 @@ server.tool(
         ego_heat: payload.ego_heat ?? 22,
       });
       const matching_dopamind_posts = searchInternalPosts(db, rawQuery, 5);
+      const crossAppPersonaId =
+        payload.persona_id ||
+        payload.reply_to_persona_id ||
+        (context.thread?.persona_id || null);
+      const cross_app_memory = crossAppPersonaId
+        ? getCrossAppMemory(db, crossAppPersonaId, q.thread_id || null)
+        : null;
       return {
         queue_id: q.id,
         event_type: q.event_type,
@@ -162,6 +191,10 @@ server.tool(
         thread_id: q.thread_id,
         conversation_mode,
         matching_dopamind_posts,
+        cross_app_memory,
+        user_media_url: payload.media_url || null,
+        story_owner_type: payload.story_owner_type || null,
+        story_owner_name: payload.story_owner_name || null,
         created_at: new Date(q.created_at).toISOString(),
         payload,
         context,
@@ -185,8 +218,9 @@ server.tool(
         timing_mode: timingMode,
         pending_count: events.length,
         psychology_books_count: PSYCHOLOGY_BOOKS.length,
+        custom_agent_rules: getSetting(db, 'custom_agent_rules', []),
         user_profile: getSetting(db, 'user_profile', {}),
-        reminder: 'Baca resource dopamind://guide/personas dan dopamind://guide/voice. Jangan pernah sebut AI/MCP/agen/transkrip; untuk voice note baca payload.transcript dan balas seperti manusia mendengar suara teman.',
+        reminder: 'WAJIB baca dopamind://guide/training, dopamind://guide/personas, dan dopamind://guide/voice sebelum membalas. Hormati single_identity_dm, anti-gaslighting (Scout Mindset + NVC), jujur soal batas kamera/foto, dan pakai data live untuk bukti/riset.',
         events,
         personas,
       },
@@ -502,13 +536,16 @@ server.tool(
     app: z.enum(['chatarsis', 'miragram', 'tiktoxin']).optional(),
     persona_id: z.string(),
     bubbles: z.array(z.string().min(1)).min(1),
+    media_type: z.enum(['text', 'image', 'document', 'music', 'sticker']).optional(),
+    media_url: z.string().optional(),
+    document: z.object({ title: z.string().min(1), content: z.string().min(1) }).optional(),
     reply_to_message_id: z.string().optional(),
     ref_post_id: z.string().optional(),
     psych_tag: z.string().optional(),
     first_delay_seconds: z.number().int().min(0).max(86400).optional(),
     queue_id: z.string().optional(),
   },
-  async ({ thread_id, app, persona_id, bubbles, reply_to_message_id, ref_post_id, psych_tag, first_delay_seconds, queue_id }) => {
+  async ({ thread_id, app, persona_id, bubbles, media_type = 'text', media_url, document: docSpec, reply_to_message_id, ref_post_id, psych_tag, first_delay_seconds, queue_id }) => {
     const db = getDb();
     touchHeartbeat(db);
     const persona = db.prepare('SELECT * FROM personas WHERE id = ?').get(persona_id);
@@ -524,16 +561,25 @@ server.tool(
       const deliverAt = now + runningDelay * 1000;
       const status = runningDelay <= 1 ? 'delivered' : 'scheduled';
       const id = uid('msg');
+      let bType = idx === 0 ? media_type : 'text';
+      let bUrl = idx === 0 ? media_url || null : null;
+      if (idx === 0 && docSpec) {
+        const saved = createMarkdownDocument(docSpec.title, docSpec.content);
+        bType = 'document';
+        bUrl = saved.media_url;
+      }
       db.prepare(`
         INSERT INTO chat_messages (
-          id, thread_id, sender_type, persona_id, body, media_type, ref_post_id, reply_to_id,
+          id, thread_id, sender_type, persona_id, body, media_type, media_url, ref_post_id, reply_to_id,
           reactions_json, psych_tag, tick_status, status, deliver_at, delivered_at, created_at
-        ) VALUES (?, ?, 'persona', ?, ?, 'text', ?, ?, '[]', ?, 'read', ?, ?, ?, ?)
+        ) VALUES (?, ?, 'persona', ?, ?, ?, ?, ?, ?, '[]', ?, 'read', ?, ?, ?, ?)
       `).run(
         id,
         resolvedThreadId,
         persona_id,
         bubble,
+        bType,
+        bUrl,
         idx === 0 ? ref_post_id || null : null,
         idx === 0 ? reply_to_message_id || null : null,
         psych_tag || persona.short_label,
@@ -543,7 +589,8 @@ server.tool(
         now
       );
       if (status === 'delivered') {
-        db.prepare(`UPDATE chat_threads SET last_message_at = ?, unread_count = unread_count + 1 WHERE id = ?`).run(now, resolvedThreadId);
+        db.prepare(`UPDATE chat_threads SET unread_count = unread_count + 1 WHERE id = ?`).run(resolvedThreadId);
+        evaluateAndBumpStreak(db, resolvedThreadId, now, (ev) => notifyUi(ev));
       }
       ids.push({ id, delay_seconds: runningDelay, status });
     });
@@ -1022,6 +1069,21 @@ server.tool(
         text: JSON.stringify({ ok: true, id: postId, canonical_url: canonical, provider: isTikTok ? 'tiktok' : 'instagram', views_count: views, likes_count: likes, comments_added: addedComments.length }),
       }],
     };
+  }
+);
+
+// 19) dopamind_search_references (live zero-login journals, World Bank macro, news, Wikipedia, & music preview)
+server.tool(
+  'dopamind_search_references',
+  'Cari referensi nyata tanpa login: jurnal ilmiah (OpenAlex/CrossRef), data makro ekonomi Indonesia (World Bank CPI/GDP), berita Google News ID, Wikipedia ID, dan preview musik iTunes + link Spotify.',
+  {
+    query: z.string().min(2),
+  },
+  async ({ query }) => {
+    const db = getDb();
+    touchHeartbeat(db);
+    const out = await gatherLiveResearch(query);
+    return { content: [{ type: 'text', text: JSON.stringify(out, null, 2) }] };
   }
 );
 

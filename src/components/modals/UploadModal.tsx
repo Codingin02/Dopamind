@@ -1,11 +1,11 @@
 import React, { useRef, useState } from 'react';
 import { X, Upload, Film, Image as ImageIcon, Type, Sparkles, Loader2, ShieldAlert, Music, Link2 } from 'lucide-react';
-import { api, uploadMediaFile } from '../lib/api';
-import { MUSIC_LIBRARY, fetchAllMusicTracks, type MusicTrack } from '../lib/music';
-import { parseSocialEmbed } from '../lib/embed';
-import { isAndroidClient, openAndroidServerSettings, readClipboardSafe } from '../lib/platform';
-import { EmbedPlayer } from './EmbedPlayer';
-import type { Post } from '../lib/types';
+import { api, uploadMediaFile } from '../../lib/api';
+import { MUSIC_LIBRARY, fetchAllMusicTracks, type MusicTrack } from '../../lib/music';
+import { parseSocialEmbed } from '../../lib/embed';
+import { isAndroidClient, openAndroidServerSettings, readClipboardSafe } from '../../lib/platform';
+import { EmbedPlayer } from '../media/EmbedPlayer';
+import type { Post } from '../../lib/types';
 
 interface UploadModalProps {
   open: boolean;

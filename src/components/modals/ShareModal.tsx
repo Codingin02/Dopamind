@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { X, Send, Check, Repeat2 } from 'lucide-react';
-import { api } from '../lib/api';
-import type { ChatThread, Post } from '../lib/types';
-import { Avatar } from './Avatar';
+import { api } from '../../lib/api';
+import type { ChatThread, Post } from '../../lib/types';
+import { Avatar } from '../layout/Avatar';
 
 interface ShareModalProps {
   post: Post | null;

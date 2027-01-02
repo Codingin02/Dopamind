@@ -1,6 +1,6 @@
-import React from 'react';
-import { Download, FileText, Play } from 'lucide-react';
-import type { Post } from '../lib/types';
+import React, { useRef, useState } from 'react';
+import { Download, ExternalLink, FileText, Music, Pause, Play } from 'lucide-react';
+import type { Post } from '../../lib/types';
 import { StickerBubble, resolveAnimatedSticker } from './MediaPickers';
 
 interface RichMessageBodyProps {
@@ -148,3 +148,109 @@ export const DocumentAttachmentCard: React.FC<{ title: string; url: string }> = 
     <Download className="h-4 w-4 shrink-0 text-zinc-300" />
   </a>
 );
+
+export interface MusicAttachmentMeta {
+  title: string;
+  artist?: string;
+  album?: string;
+  artwork?: string;
+  preview_url?: string;
+  itunes_url?: string;
+  spotify_url?: string;
+}
+
+export const MusicAttachmentCard: React.FC<{ rawJson: string }> = ({ rawJson }) => {
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const [playing, setPlaying] = useState(false);
+
+  let track: MusicAttachmentMeta | null = null;
+  try {
+    const parsed = JSON.parse(rawJson);
+    if (parsed && typeof parsed === 'object' && parsed.title) track = parsed;
+  } catch {
+    return null;
+  }
+  if (!track) return null;
+
+  const spotifyHref =
+    track.spotify_url ||
+    `https://open.spotify.com/search/${encodeURIComponent(`${track.title} ${track.artist || ''}`.trim())}`;
+
+  function togglePlay(e: React.MouseEvent) {
+    e.stopPropagation();
+    const el = audioRef.current;
+    if (!el || !track?.preview_url) return;
+    if (playing) {
+      el.pause();
+      setPlaying(false);
+    } else {
+      el.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+    }
+  }
+
+  return (
+    <div
+      onClick={(e) => e.stopPropagation()}
+      className="mb-1.5 overflow-hidden rounded-xl border border-white/15 bg-black/35 p-2.5 text-left"
+    >
+      <div className="flex items-center gap-2.5">
+        <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-zinc-800">
+          {track.artwork ? (
+            <img src={track.artwork} alt={track.title} className="h-full w-full object-cover" />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center text-[#1DB954]">
+              <Music className="h-5 w-5" />
+            </div>
+          )}
+          {track.preview_url && (
+            <button
+              type="button"
+              onClick={togglePlay}
+              title={playing ? 'Jeda preview' : 'Putar preview 30 detik (tanpa login)'}
+              className="absolute inset-0 flex items-center justify-center bg-black/45 text-white transition hover:bg-black/60"
+            >
+              {playing ? <Pause className="h-5 w-5 fill-white" /> : <Play className="ml-0.5 h-5 w-5 fill-white" />}
+            </button>
+          )}
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[12px] font-bold text-white">{track.title}</p>
+          <p className="truncate text-[10.5px] text-zinc-400">
+            {track.artist || 'Musik'}
+            {track.album ? ` · ${track.album}` : ''}
+          </p>
+          <div className="mt-1.5 flex items-center gap-1.5">
+            {track.preview_url && (
+              <button
+                type="button"
+                onClick={togglePlay}
+                className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-white/20"
+              >
+                {playing ? <Pause className="h-2.5 w-2.5" /> : <Play className="h-2.5 w-2.5" />}
+                {playing ? 'Pause' : 'Preview'}
+              </button>
+            )}
+            <a
+              href={spotifyHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-full bg-[#1DB954] px-2.5 py-0.5 text-[10px] font-bold text-black hover:brightness-110"
+            >
+              Spotify <ExternalLink className="h-2.5 w-2.5" />
+            </a>
+          </div>
+        </div>
+      </div>
+      {track.preview_url && (
+        <audio
+          ref={audioRef}
+          src={track.preview_url}
+          preload="none"
+          onEnded={() => setPlaying(false)}
+          onPause={() => setPlaying(false)}
+          className="hidden"
+        />
+      )}
+    </div>
+  );
+};

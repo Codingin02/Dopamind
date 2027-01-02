@@ -14,15 +14,16 @@ import type {
 import { TikToxinApp } from './apps/tiktoxin/TikToxinApp';
 import { ChatarsisApp } from './apps/chatarsis/ChatarsisApp';
 import { MiragramApp } from './apps/miragram/MiragramApp';
-import { UploadModal } from './components/UploadModal';
-import { ShareModal } from './components/ShareModal';
-import { CommandCenter } from './components/CommandCenter';
-import { WeeklyWrapped } from './components/WeeklyWrapped';
-import { DopamindLogo } from './components/DopamindLogo';
-import { LauncherHub } from './components/LauncherHub';
-import { OnboardingModal } from './components/OnboardingModal';
-import { RepostModal } from './components/RepostModal';
-import { PersonaProfileModal } from './components/PersonaProfileModal';
+import { UploadModal } from './components/modals/UploadModal';
+import { ShareModal } from './components/modals/ShareModal';
+import { CommandCenter } from './components/layout/CommandCenter';
+import { WeeklyWrapped } from './components/modals/WeeklyWrapped';
+import { DopamindLogo } from './components/layout/DopamindLogo';
+import { LauncherHub } from './components/layout/LauncherHub';
+import { OnboardingModal } from './components/modals/OnboardingModal';
+import { RepostModal } from './components/modals/RepostModal';
+import { PersonaProfileModal } from './components/modals/PersonaProfileModal';
+import { StreakCelebrationModal, type StreakModalPayload } from './components/modals/StreakCelebrationModal';
 
 export const App: React.FC = () => {
   const [activeApp, setActiveApp] = useState<AppKey>('hub');
@@ -45,7 +46,11 @@ export const App: React.FC = () => {
   const [profileModalMode, setProfileModalMode] = useState<'onboarding' | 'edit'>('edit');
   const [repostTarget, setRepostTarget] = useState<{ type: 'post' | 'story'; id: string; app: 'tiktoxin' | 'miragram' | 'chatarsis'; preview: string } | null>(null);
   const [profilePersonaId, setProfilePersonaId] = useState<string | null>(null);
+  const [streakModal, setStreakModal] = useState<StreakModalPayload | null>(null);
   const [weekendRecapReady, setWeekendRecapReady] = useState(false);
+  const [omniOfflineBanner, setOmniOfflineBanner] = useState(false);
+  const [omniBannerDismissed, setOmniBannerDismissed] = useState(false);
+  const [launchingOmniBanner, setLaunchingOmniBanner] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [sessionSec, setSessionSec] = useState(0);
   const [nudgeDismissed, setNudgeDismissed] = useState(false);
@@ -87,6 +92,7 @@ export const App: React.FC = () => {
   // Android native back button event handler — closes active sheet/room/input first before returning to app home or Hub
   useEffect(() => {
     const onBack = (e: Event) => {
+      if (streakModal) { e.preventDefault(); setStreakModal(null); return; }
       if (profilePersonaId) { e.preventDefault(); setProfilePersonaId(null); return; }
       if (commandOpen) { e.preventDefault(); setCommandOpen(false); return; }
       if (uploadOpen) { e.preventDefault(); setUploadOpen(false); return; }
@@ -110,7 +116,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('dopamind:back', onBack);
     return () => window.removeEventListener('dopamind:back', onBack);
-  }, [profilePersonaId, commandOpen, uploadOpen, sharePost, repostTarget, wrappedOpen, profileModalOpen, activeApp]);
+  }, [streakModal, profilePersonaId, commandOpen, uploadOpen, sharePost, repostTarget, wrappedOpen, profileModalOpen, activeApp]);
 
   // Gentle anti-doomscroll awareness timer inside social apps
   useEffect(() => {
@@ -204,6 +210,23 @@ export const App: React.FC = () => {
       .catch(() => {});
   }, [refreshAll]);
 
+  const checkOmniRouteHealth = useCallback(async () => {
+    if (!state || state.ai_engine !== 'omniroute') {
+      setOmniOfflineBanner(false);
+      return;
+    }
+    try {
+      const res = await api<{ probe?: { ok?: boolean } }>('/api/llm-bridge/status');
+      setOmniOfflineBanner(!res?.probe?.ok);
+    } catch {
+      setOmniOfflineBanner(true);
+    }
+  }, [state?.ai_engine]);
+
+  useEffect(() => {
+    checkOmniRouteHealth();
+  }, [checkOmniRouteHealth]);
+
   // Real-time SSE connection for staggered organic arrivals & instant offline catch-up
   useEffect(() => {
     const es = new EventSource('/api/events');
@@ -223,6 +246,19 @@ export const App: React.FC = () => {
             if (msg.post_ids?.length) refreshPosts();
             if (msg.thread_ids?.length) refreshChats();
           }
+        } else if (msg.type === 'streak_unlocked') {
+          setStreakModal({
+            threadId: msg.thread_id,
+            app: msg.app || 'chatarsis',
+            partnerName: msg.partner_name || 'Teman',
+            partnerInitials: msg.partner_initials || 'DM',
+            partnerGradient: msg.partner_gradient || 'from-orange-600 to-rose-700',
+            streakCount: Number(msg.streak_count || 1),
+            dailyBubbles: Number(msg.daily_bubbles || 5),
+            unlocked: true,
+          });
+          refreshChats();
+          refreshBootstrap();
         } else if (
           ['post_created', 'post_updated', 'post_deleted', 'chat_updated', 'mcp_batch_submitted', 'full_refresh', 'state_updated', 'personas_updated', 'notifications_updated', 'stories_updated', 'reposts_updated'].includes(msg.type)
         ) {
@@ -312,6 +348,52 @@ export const App: React.FC = () => {
           </div>
         )}
 
+        {state.ai_engine === 'omniroute' && omniOfflineBanner && !omniBannerDismissed && (
+          <div className="shrink-0 z-[71] flex flex-wrap items-center justify-center gap-2 border-b border-red-500/35 bg-[#2a1215] px-3 py-1.5 text-[11px] font-medium text-red-100">
+            <span>OmniRoute belum menyala (port 20128) — balasan memakai fallback lokal.</span>
+            {!isAndroidClient() && (
+              <button
+                type="button"
+                disabled={launchingOmniBanner}
+                onClick={async () => {
+                  setLaunchingOmniBanner(true);
+                  try {
+                    const out = await api<{ ok: boolean; error?: string }>('/api/llm-bridge/launch-omniroute', { method: 'POST' });
+                    if (out.ok) {
+                      setOmniOfflineBanner(false);
+                      showToast('OmniRoute berhasil dinyalakan!');
+                    } else {
+                      showToast(out.error || 'Gagal menyalakan OmniRoute.');
+                    }
+                  } catch {
+                    showToast('Gagal menyalakan OmniRoute.');
+                  } finally {
+                    setLaunchingOmniBanner(false);
+                  }
+                }}
+                className="rounded-full bg-[#D92D20] px-2.5 py-0.5 text-[10.5px] font-bold text-white hover:brightness-110 disabled:opacity-60"
+              >
+                {launchingOmniBanner ? 'Menyalakan...' : 'Nyalakan OmniRoute'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => switchAiEngine('antigravity')}
+              className="rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-[10.5px] font-semibold text-white hover:bg-white/20"
+            >
+              Pindah ke Antigravity MCP
+            </button>
+            <button
+              type="button"
+              onClick={() => setOmniBannerDismissed(true)}
+              className="rounded-full px-1.5 text-red-200 hover:bg-white/10 hover:text-white"
+              aria-label="Tutup peringatan OmniRoute"
+            >
+              ×
+            </button>
+          </div>
+        )}
+
         <div key={activeApp} className="anim-page-enter relative flex-1 min-h-0 w-full overflow-hidden">
         {activeApp === 'hub' && (
           <LauncherHub
@@ -352,7 +434,8 @@ export const App: React.FC = () => {
             onRefreshPosts={() => { refreshPosts(); refreshBootstrap(); }}
             onRefreshChats={() => { refreshChats(); refreshBootstrap(); }}
             onRefreshStories={refreshStories}
-            stories={stories}
+            stories={stories.filter((s) => (s.app || 'miragram') === 'tiktoxin')}
+            onOpenStreakModal={setStreakModal}
             onOpenUpload={(app) => { setUploadApp(app); setUploadOpen(true); }}
             onSharePost={(p) => setSharePost(p)}
             onOpenRepost={(t) => setRepostTarget(t)}
@@ -360,6 +443,8 @@ export const App: React.FC = () => {
             onOpenCommand={(tab = 'mcp') => { setCommandTab(tab); setCommandOpen(true); }}
             onOpenProfileEdit={() => { setProfileModalMode('edit'); setProfileModalOpen(true); }}
             onOpenPersonaProfile={(id) => setProfilePersonaId(id)}
+            onOpenWrapped={() => setWrappedOpen(true)}
+            onToast={showToast}
             onReadAllNotifs={readAllNotifs}
           />
         )}
@@ -367,7 +452,8 @@ export const App: React.FC = () => {
         {activeApp === 'chatarsis' && (
           <ChatarsisApp
             threads={threads.filter((t) => (t.app || 'chatarsis') === 'chatarsis')}
-            stories={stories}
+            stories={stories.filter((s) => (s.app || 'miragram') === 'chatarsis')}
+            onOpenStreakModal={setStreakModal}
             personas={personas}
             allPostsIndex={allPostsIndex}
             state={state}
@@ -394,7 +480,8 @@ export const App: React.FC = () => {
           <MiragramApp
             posts={miragramPosts}
             allPostsIndex={allPostsIndex}
-            stories={stories}
+            stories={stories.filter((s) => (s.app || 'miragram') === 'miragram')}
+            onOpenStreakModal={setStreakModal}
             personas={personas}
             threads={threads.filter((t) => t.app === 'miragram')}
             notifications={notifications}
@@ -418,6 +505,7 @@ export const App: React.FC = () => {
             onOpenCommand={(tab = 'mcp') => { setCommandTab(tab); setCommandOpen(true); }}
             onOpenProfileEdit={() => { setProfileModalMode('edit'); setProfileModalOpen(true); }}
             onToggleTheme={toggleTheme}
+            onToast={showToast}
             onReadAllNotifs={readAllNotifs}
           />
         )}
@@ -483,6 +571,15 @@ export const App: React.FC = () => {
         }}
       />
 
+      <StreakCelebrationModal
+        data={streakModal}
+        onClose={() => setStreakModal(null)}
+        onStoryShared={(targetApp) => {
+          refreshStories();
+          showToast(`Streak dibagikan ke Story ${targetApp === 'tiktoxin' ? 'TikToxin' : targetApp === 'miragram' ? 'Miragram' : 'Chatarsis'}!`);
+        }}
+      />
+
       <CommandCenter
         open={commandOpen}
         initialTab={commandTab}
@@ -515,7 +612,7 @@ export const App: React.FC = () => {
       {weekendRecapReady && !wrappedOpen && (
         <button
           onClick={() => setWrappedOpen(true)}
-          className="fixed right-6 top-5 z-[55] rounded-full bg-gradient-to-r from-[#25f4ee] via-emerald-400 to-[#4a5df9] px-4 py-2 text-xs font-extrabold text-black shadow-2xl transition hover:scale-105"
+          className="fixed bottom-[86px] left-3 z-[55] rounded-full bg-gradient-to-r from-[#25f4ee] via-emerald-400 to-[#4a5df9] px-3.5 py-1.5 text-[11.5px] font-extrabold text-black shadow-2xl transition hover:scale-105 md:bottom-[76px] md:left-auto md:right-4"
         >
           Rekap Mingguan 3D Siap
         </button>

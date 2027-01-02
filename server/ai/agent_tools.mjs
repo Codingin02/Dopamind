@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { UPLOADS_DIR, uid } from './db.mjs';
+import { UPLOADS_DIR, uid } from '../db/db.mjs';
 
 export const STICKER_LABELS = {
   // Official TikTok channel animated WebP stickers
@@ -140,5 +140,59 @@ export function createMarkdownDocument(title, content) {
     filename,
     media_url: `/media/${filename}`,
     media_type: 'document',
+  };
+}
+
+/**
+ * Cross-app memory snapshot for a persona so Chatarsis, Miragram, and TikToxin
+ * feel like ONE continuous friend who remembers previous chats & comments across apps,
+ * while keeping actual DM threads & stories strictly separate per app.
+ */
+export function getCrossAppMemory(db, personaId, currentThreadId = null) {
+  if (!personaId) return { cross_app_chats: [], recent_post_comments: [] };
+  const threadIds = [
+    { app: 'chatarsis', id: `thread_${personaId}` },
+    { app: 'miragram', id: `ig_thread_${personaId}` },
+    { app: 'tiktoxin', id: `tt_thread_${personaId}` },
+  ].filter((t) => t.id !== currentThreadId);
+
+  const cross_app_chats = [];
+  for (const t of threadIds) {
+    const msgs = db
+      .prepare(
+        `SELECT sender_type, body, created_at FROM chat_messages
+         WHERE thread_id = ? AND status = 'delivered' AND sender_type IN ('user', 'persona')
+         ORDER BY created_at DESC LIMIT 3`
+      )
+      .all(t.id)
+      .reverse();
+    for (const m of msgs) {
+      cross_app_chats.push({
+        app: t.app,
+        sender: m.sender_type === 'user' ? 'user' : personaId,
+        body: describeStickerIfAny(m.body).slice(0, 140),
+        created_at: m.created_at,
+      });
+    }
+  }
+  cross_app_chats.sort((a, b) => a.created_at - b.created_at);
+
+  const recent_post_comments = db
+    .prepare(
+      `SELECT p.app, p.title, c.body, c.created_at
+       FROM comments c JOIN posts p ON p.id = c.post_id
+       WHERE c.persona_id = ? AND c.status = 'delivered'
+       ORDER BY c.created_at DESC LIMIT 3`
+    )
+    .all(personaId)
+    .map((r) => ({
+      app: r.app,
+      post_title: String(r.title || '').slice(0, 60),
+      body: describeStickerIfAny(r.body).slice(0, 120),
+    }));
+
+  return {
+    cross_app_chats: cross_app_chats.slice(-6),
+    recent_post_comments,
   };
 }

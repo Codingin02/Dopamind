@@ -1,4 +1,6 @@
 import React, { useMemo, useState } from 'react';
+import { Loader2, Search } from 'lucide-react';
+import { api } from '../../lib/api';
 
 export type PlatformKind = 'tiktoxin' | 'chatarsis' | 'miragram';
 export type StickerCategory = 'all' | 'tiktok' | 'funny' | 'cat';
@@ -82,6 +84,17 @@ const LEGACY_STICKER_MAP: Record<string, string> = {
 export function resolveAnimatedSticker(code: string): AnimatedSticker | null {
   const rawId = String(code || '').replace(/^stk:/i, '').trim();
   if (!rawId) return null;
+  if (rawId.startsWith('giphy:')) {
+    const gid = rawId.slice(6).replace(/[^a-zA-Z0-9_-]/g, '');
+    if (!gid) return null;
+    return {
+      id: `giphy:${gid}`,
+      giphyId: gid,
+      url: `https://media.giphy.com/media/${gid}/200w.webp`,
+      label: 'Stiker Gerak',
+      category: 'funny',
+    };
+  }
   if (STICKER_MAP[rawId]) return STICKER_MAP[rawId];
   const mapped = LEGACY_STICKER_MAP[rawId];
   return mapped ? STICKER_MAP[mapped] || null : null;
@@ -153,6 +166,27 @@ export const MediaPicker: React.FC<MediaPickerProps> = ({
   const [tab, setTab] = useState<'emoji' | 'sticker'>(onSticker && defaultTab === 'sticker' ? 'sticker' : 'emoji');
   const [category, setCategory] = useState<StickerCategory>('all');
   const [query, setQuery] = useState('');
+  const [onlineStickers, setOnlineStickers] = useState<AnimatedSticker[]>([]);
+  const [searchingOnline, setSearchingOnline] = useState(false);
+  const [onlineTried, setOnlineTried] = useState(false);
+  const [onlineError, setOnlineError] = useState('');
+
+  async function searchOnlineStickers(overrideQ?: string) {
+    const q = (overrideQ ?? query).trim() || 'tiktok funny';
+    setSearchingOnline(true);
+    setOnlineError('');
+    setOnlineTried(true);
+    try {
+      const res = await api<{ ok: boolean; stickers: AnimatedSticker[] }>(
+        `/api/stickers/search?q=${encodeURIComponent(q)}`
+      );
+      setOnlineStickers(Array.isArray(res.stickers) ? res.stickers : []);
+    } catch (e: any) {
+      setOnlineError(e?.message || 'Gagal memuat stiker online.');
+    } finally {
+      setSearchingOnline(false);
+    }
+  }
 
   const skin =
     platform === 'tiktoxin'
@@ -213,12 +247,36 @@ export const MediaPicker: React.FC<MediaPickerProps> = ({
           ))
         ) : (
           <div className="space-y-2">
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Cari stiker gerak..."
-              className="h-8 w-full rounded-xl bg-white/[0.08] px-3 text-[11.5px] text-white placeholder-white/45 outline-none focus:bg-white/[0.12]"
-            />
+            <div className="flex items-center gap-1.5">
+              <input
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  if (!e.target.value.trim()) {
+                    setOnlineStickers([]);
+                    setOnlineTried(false);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    searchOnlineStickers();
+                  }
+                }}
+                placeholder="Cari stiker gerak online..."
+                className="h-8 flex-1 rounded-xl bg-white/[0.08] px-3 text-[11.5px] text-white placeholder-white/45 outline-none focus:bg-white/[0.12]"
+              />
+              <button
+                type="button"
+                onClick={() => searchOnlineStickers()}
+                disabled={searchingOnline}
+                title="Cari stiker gerak GIPHY/TikTok secara langsung"
+                className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-xl px-2.5 text-[10.5px] font-bold transition disabled:opacity-50 ${skin.pill}`}
+              >
+                {searchingOnline ? <Loader2 className="h-3 w-3 animate-spin" /> : <Search className="h-3 w-3" />}
+                Cari Online
+              </button>
+            </div>
             <div className="flex flex-wrap gap-1">
               {([
                 { id: 'all', label: 'Semua' },
@@ -229,17 +287,24 @@ export const MediaPicker: React.FC<MediaPickerProps> = ({
                 <button
                   key={c.id}
                   type="button"
-                  onClick={() => setCategory(c.id)}
+                  onClick={() => {
+                    setCategory(c.id);
+                    setOnlineStickers([]);
+                    setOnlineTried(false);
+                  }}
                   className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold transition ${
-                    category === c.id ? skin.pill : 'bg-white/[0.08] text-white/75 hover:bg-white/[0.15]'
+                    category === c.id && !onlineTried ? skin.pill : 'bg-white/[0.08] text-white/75 hover:bg-white/[0.15]'
                   }`}
                 >
                   {c.label}
                 </button>
               ))}
             </div>
+            {onlineError && (
+              <p className="text-[10.5px] text-rose-400">{onlineError}</p>
+            )}
             <div className="grid grid-cols-3 gap-2 pt-0.5">
-              {filteredStickers.map((st) => (
+              {(onlineTried ? onlineStickers : filteredStickers).map((st) => (
                 <button
                   key={st.id}
                   type="button"
@@ -257,8 +322,10 @@ export const MediaPicker: React.FC<MediaPickerProps> = ({
                 </button>
               ))}
             </div>
-            {filteredStickers.length === 0 && (
-              <p className="py-6 text-center text-[11px] text-white/45">Stiker tidak ditemukan.</p>
+            {!searchingOnline && (onlineTried ? onlineStickers : filteredStickers).length === 0 && (
+              <p className="py-5 text-center text-[11px] text-white/45">
+                {onlineTried ? 'Tidak ada stiker online untuk kata kunci itu.' : 'Klik "Cari Online" untuk mencari stiker gerak lain.'}
+              </p>
             )}
           </div>
         )}

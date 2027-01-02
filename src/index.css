@@ -149,14 +149,20 @@ body.android-native [contenteditable="true"] {
 
 /* Chatarsis (2026 WhatsApp Web redesign) authentic subtle line-art doodle wallpaper */
 .wa-wallpaper-dark {
-  background-color: #161717;
+  background-color: #0b141a;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180' fill='none' stroke='%23ffffff' stroke-opacity='0.048' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='14' y='16' width='22' height='16' rx='5'/%3E%3Cpath d='M18 32l-3 5 7-5'/%3E%3Ccircle cx='78' cy='28' r='10'/%3E%3Cpath d='M78 22v6l4 2'/%3E%3Cpath d='M124 22l12-6-4 18-4-7-4-5z'/%3E%3Cpath d='M154 44c0-5 8-5 8 0s-8 8-8 10c0-2-8-5-8-10s8-5 8 0z'/%3E%3Cpath d='M24 78h16v12a6 6 0 0 1-6 6h-4a6 6 0 0 1-6-6V78zM40 82h4a3 3 0 0 1 0 6h-4'/%3E%3Cpolyline points='66,94 76,82 84,88 96,74'/%3E%3Crect x='122' y='74' width='24' height='18' rx='4'/%3E%3Ccircle cx='134' cy='83' r='4'/%3E%3Cpath d='M160 112l3 6 6 1-4.5 4 1 6-5.5-3-5.5 3 1-6-4.5-4 6-1z'/%3E%3Cpath d='M18 134h18v14H18zM22 134v-4a5 5 0 0 1 10 0v4'/%3E%3Ccircle cx='76' cy='140' r='9'/%3E%3Cpath d='M72 138h0M80 138h0M72 144c2 2 6 2 8 0'/%3E%3Cpath d='M122 146a10 10 0 0 1 20 0v4h-4v-6M122 146v4h4v-6'/%3E%3Cpath d='M158 158l8-10 8 10'/%3E%3C/svg%3E");
   background-size: 220px 220px;
 }
 .wa-wallpaper-light {
-  background-color: #f5f1eb;
+  background-color: #efeae2;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180' fill='none' stroke='%23111b21' stroke-opacity='0.06' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='14' y='16' width='22' height='16' rx='5'/%3E%3Cpath d='M18 32l-3 5 7-5'/%3E%3Ccircle cx='78' cy='28' r='10'/%3E%3Cpath d='M78 22v6l4 2'/%3E%3Cpath d='M124 22l12-6-4 18-4-7-4-5z'/%3E%3Cpath d='M24 78h16v12a6 6 0 0 1-6 6h-4a6 6 0 0 1-6-6V78zM40 82h4a3 3 0 0 1 0 6h-4'/%3E%3Cpolyline points='66,94 76,82 84,88 96,74'/%3E%3Crect x='122' y='74' width='24' height='18' rx='4'/%3E%3Ccircle cx='134' cy='83' r='4'/%3E%3Cpath d='M18 134h18v14H18zM22 134v-4a5 5 0 0 1 10 0v4'/%3E%3Ccircle cx='76' cy='140' r='9'/%3E%3Cpath d='M72 144c2 2 6 2 8 0'/%3E%3Cpath d='M122 146a10 10 0 0 1 20 0v4h-4v-6'/%3E%3C/svg%3E");
   background-size: 220px 220px;
+}
+.wa-tail-in {
+  border-top-left-radius: 4px !important;
+}
+.wa-tail-out {
+  border-top-right-radius: 4px !important;
 }
 
 @keyframes dm-heart-pop {
@@ -309,3 +315,54 @@ body.android-native [contenteditable="true"] {
 }
 .typing-dot:nth-child(2) { animation-delay: 0.16s; }
 .typing-dot:nth-child(3) { animation-delay: 0.32s; }
+
+/* TikTok-style blazing streak celebration keyframes */
+@keyframes dm-flame {
+  0%, 100% { transform: scale(1) rotate(-1.5deg); }
+  25% { transform: scale(1.06, 1.1) rotate(1.5deg); }
+  50% { transform: scale(0.98, 1.04) rotate(-1deg); }
+  75% { transform: scale(1.08, 1.12) rotate(2deg); }
+}
+@keyframes dm-flame-glow {
+  0%, 100% { transform: scale(0.95); opacity: 0.25; }
+  50% { transform: scale(1.22); opacity: 0.5; }
+}
+@keyframes dm-spark {
+  0% { transform: translateY(8px) scale(0.6); opacity: 0; }
+  35% { opacity: 1; }
+  100% { transform: translateY(-28px) scale(0.2); opacity: 0; }
+}
+.dm-flame {
+  animation: dm-flame 1.4s ease-in-out infinite;
+}
+.dm-flame-glow {
+  animation: dm-flame-glow 1.8s ease-in-out infinite;
+}
+.dm-spark {
+  animation: dm-spark 1.6s ease-out infinite;
+}
+.dm-spark-1 { animation-delay: 0s; }
+.dm-spark-2 { animation-delay: 0.5s; }
+.dm-spark-3 { animation-delay: 1s; }
+
+/* TikTok 2026 spinning vinyl audio disc & double-tap coordinate heart burst */
+@keyframes tt-disc-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.animate-tt-disc {
+  animation: tt-disc-spin 5.5s linear infinite;
+}
+.animate-tt-disc-paused {
+  animation-play-state: paused;
+}
+
+@keyframes tt-heart-burst {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.45) rotate(var(--r, -12deg)); }
+  22% { opacity: 1; transform: translate(-50%, -55%) scale(1.18) rotate(var(--r, -12deg)); }
+  65% { opacity: 0.95; transform: translate(-50%, -70%) scale(1.0) rotate(var(--r, -12deg)); }
+  100% { opacity: 0; transform: translate(-50%, -115%) scale(1.25) rotate(var(--r, -12deg)); }
+}
+.animate-tt-heart-burst {
+  animation: tt-heart-burst 0.78s cubic-bezier(0.2, 0.9, 0.3, 1) forwards;
+}

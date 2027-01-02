@@ -33,7 +33,19 @@ Seluruh postingan, komentar, *like*, repost, riwayat obrolan, rekaman suara, dan
 
 ---
 
-## Fitur Utama (`v1.0.3+`)
+## Struktur Folder (Laptop vs HP)
+
+Peta lengkap ada di **[docs/STRUKTUR_FOLDER.md](docs/STRUKTUR_FOLDER.md)**. Ringkasnya:
+
+| Bagian | Folder Utama | Peran |
+| :--- | :--- | :--- |
+| **Laptop (Server & UI)** | `server/` (`server.mjs`, `db/`, `ai/`, `media/`), `src/` (`apps/`, `components/{layout,media,modals}`, `lib/`), `mcp/`, `public/`, `scripts/`, `tests/` | Server lokal `:3740`, 3 aplikasi web responsif, AI/OmniRoute & MCP |
+| **HP (Android)** | `android/app/` (Kotlin & res), `android/release/Dopamind-Android-v1.0.5.apk` (`archive/` untuk v1.0.0–v1.0.4) | Klien WebView native LAN yang memuat UI live dari server laptop |
+| **Data Privat (non-Git)** | `data/` (`dopamind.db`, `uploads/`, `library/`, keystore), `dist/` | Penyimpanan lokal, media unggahan & hasil build |
+
+---
+
+## Fitur Utama (`v1.0.5`)
 
 - **4 Logo Transparan Berbeda**: Emblem editorial terpisah tanpa background untuk **Dopamind**, **TikToxin**, **Chatarsis**, dan **Miragram**.
 - **42 Karakter Manusia Indonesia Beragam**: Mulai dari *Stoic*, *Realist*, *Skeptic*, *Harsh Critic*, *Empath*, *Senior Teknik Elektro*, *Pelatih Renang*, *Malas tapi Jago*, hingga **Tama** (terhubung ke **Antigravity MCP**).
@@ -59,7 +71,7 @@ Seluruh postingan, komentar, *like*, repost, riwayat obrolan, rekaman suara, dan
 2. Klik ganda **[Dopamind.bat](Dopamind.bat)** untuk menjalankan server (`http://127.0.0.1:3740` & LAN `http://<IP-LAN>:3740`).
 
 ### HP Android (Klien LAN — Opsi B)
-Unduh APK bertanda tangan terbaru dari **[GitHub Releases](https://github.com/Codingin02/Dopamind/releases/latest)** (`v1.0.3`). Pastikan server Dopamind di laptop menyala di Wi-Fi yang sama, lalu masukkan `http://<IP-LAN>:3740` atau tekan **Pindai Wi-Fi / LAN Otomatis**.
+Unduh paket terbaru yang sudah diberi label **Laptop (Windows)** (`Dopamind-Laptop-Windows-v1.0.5.zip`) dan **Android (HP)** (`Dopamind-Android-v1.0.5.apk`) dari **[GitHub Releases](https://github.com/Codingin02/Dopamind/releases/latest)** atau lokal di `android/release/Dopamind-Android-v1.0.5.apk`. Pastikan server Dopamind di laptop menyala di Wi-Fi yang sama, lalu masukkan `http://<IP-LAN>:3740` atau tekan **Pindai Wi-Fi / LAN Otomatis**.
 
 ### Integrasi Antigravity MCP (`~/.gemini/config/mcp_config.json`)
 ```json

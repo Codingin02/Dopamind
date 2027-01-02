@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { X, ArrowRight, ArrowLeft, Check, Sparkles } from 'lucide-react';
-import type { AppStateOverview, TimingMode, UserProfile } from '../lib/types';
-import { api } from '../lib/api';
-import { DopamindLogo } from './DopamindLogo';
+import type { AppStateOverview, TimingMode, UserProfile } from '../../lib/types';
+import { api } from '../../lib/api';
+import { DopamindLogo } from '../layout/DopamindLogo';
 
 interface OnboardingModalProps {
   open: boolean;

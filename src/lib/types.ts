@@ -71,6 +71,7 @@ export interface AppStateOverview {
   chat_theme?: 'default' | 'midnight' | 'forest' | 'slate' | 'warm';
   interactive_fallback?: boolean;
   ai_engine: AiEngine;
+  custom_agent_rules?: string[];
   spoiler_tags: boolean;
   sound_enabled: boolean;
   onboarding_done: boolean;
@@ -167,6 +168,7 @@ export interface Post {
 
 export interface Story {
   id: string;
+  app?: 'tiktoxin' | 'miragram' | 'chatarsis';
   author_type: 'user' | 'persona';
   author_persona_id: string | null;
   persona: Persona | null;
@@ -193,6 +195,10 @@ export interface ChatThread {
   id: string;
   app?: 'chatarsis' | 'miragram' | 'tiktoxin';
   kind: 'direct' | 'group';
+  thread_type?: 'chat' | 'self' | 'ai' | 'channel' | 'community_announce' | 'community_group';
+  community_id?: string | null;
+  disappearing_sec?: number;
+  is_favorite?: number;
   title: string;
   description: string;
   persona_id: string | null;
@@ -205,6 +211,7 @@ export interface ChatThread {
   muted?: number;
   streak_count?: number;
   streak_last_day?: string | null;
+  daily_bubbles_today?: number;
   unread_count: number;
   last_message_at: number;
   last_message: {
@@ -246,7 +253,40 @@ export interface ChatMessage {
   pinned?: number;
   starred?: number;
   edited?: number;
+  deleted?: number;
+  is_hd?: number;
+  view_once?: number;
+  view_once_opened?: number;
+  meta?: Record<string, any>;
   tick_status: 'sent' | 'delivered' | 'read';
+  created_at: number;
+}
+
+export interface CommunityItem {
+  id: string;
+  name: string;
+  description: string;
+  avatar_gradient: string;
+  initials: string;
+  active: number;
+  allow_member_add: number;
+  allow_member_groups: number;
+  created_at: number;
+  groups: (ChatThread & { last_message?: { body: string; sender_type: string; created_at: number } | null })[];
+}
+
+export interface CallLogItem {
+  id: string;
+  thread_id: string | null;
+  persona_id: string | null;
+  display_name: string;
+  initials: string;
+  avatar_gradient: string;
+  call_type: 'voice' | 'video';
+  direction: 'outgoing' | 'incoming';
+  status: 'answered' | 'missed' | 'scheduled';
+  duration_sec: number;
+  scheduled_at: number | null;
   created_at: number;
 }
 

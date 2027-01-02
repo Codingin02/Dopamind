@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { X, ChevronLeft, ChevronRight, Pause, Play, Download, Send, Sparkles } from 'lucide-react';
-import { api } from '../lib/api';
+import { api } from '../../lib/api';
 
 export interface WrappedData {
   week_key: string;

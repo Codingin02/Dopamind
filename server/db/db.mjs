@@ -7,7 +7,7 @@ import { seedRealSocialEmbeds, migrateStoriesToDirectMedia } from './real_embeds
 export { seedRealSocialEmbeds, migrateStoriesToDirectMedia };
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-export const PROJECT_ROOT = path.resolve(__dirname, '..');
+export const PROJECT_ROOT = path.resolve(__dirname, '..', '..');
 export const DATA_DIR = path.join(PROJECT_ROOT, 'data');
 export const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
 export const DB_PATH = process.env.DOPAMIND_DB_PATH || path.join(DATA_DIR, 'dopamind.db');
@@ -258,6 +258,33 @@ function initSchema(db) {
       FOREIGN KEY (author_persona_id) REFERENCES personas(id)
     );
 
+    CREATE TABLE IF NOT EXISTS communities (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      avatar_gradient TEXT NOT NULL DEFAULT 'from-emerald-700 via-teal-800 to-zinc-950',
+      initials TEXT NOT NULL DEFAULT 'KM',
+      active INTEGER NOT NULL DEFAULT 1,
+      allow_member_add INTEGER NOT NULL DEFAULT 0,
+      allow_member_groups INTEGER NOT NULL DEFAULT 1,
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS call_logs (
+      id TEXT PRIMARY KEY,
+      thread_id TEXT,
+      persona_id TEXT,
+      display_name TEXT NOT NULL,
+      initials TEXT NOT NULL DEFAULT 'CH',
+      avatar_gradient TEXT NOT NULL DEFAULT 'from-emerald-700 to-teal-950',
+      call_type TEXT NOT NULL DEFAULT 'voice',
+      direction TEXT NOT NULL DEFAULT 'outgoing',
+      status TEXT NOT NULL DEFAULT 'answered',
+      duration_sec INTEGER NOT NULL DEFAULT 0,
+      scheduled_at INTEGER,
+      created_at INTEGER NOT NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_posts_app_created ON posts(app, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_comments_post ON comments(post_id, status, deliver_at);
     CREATE INDEX IF NOT EXISTS idx_comments_status_deliver ON comments(status, deliver_at);
@@ -330,12 +357,13 @@ function seedIfEmpty(db) {
     chat_theme: 'default',
     interactive_fallback: true,
     ai_engine: 'omniroute',
+    custom_agent_rules: [],
     user_profile: DEFAULT_USER_PROFILE,
     llm_bridge: {
       enabled: true,
       provider: 'omniroute',
       endpoint: 'http://127.0.0.1:20128/v1',
-      model: 'antigravity/gemini-3.1-flash-lite',
+      model: 'antigravity/gemini-3-flash',
       api_key: '',
     },
     last_mcp_heartbeat: null,
@@ -447,6 +475,7 @@ function seedIfEmpty(db) {
   if (!storyCols.includes('user_reposted')) db.exec(`ALTER TABLE stories ADD COLUMN user_reposted INTEGER NOT NULL DEFAULT 0;`);
   if (!storyCols.includes('repost_of_id')) db.exec(`ALTER TABLE stories ADD COLUMN repost_of_id TEXT;`);
   if (!storyCols.includes('close_friends')) db.exec(`ALTER TABLE stories ADD COLUMN close_friends INTEGER NOT NULL DEFAULT 0;`);
+  if (!storyCols.includes('app')) db.exec(`ALTER TABLE stories ADD COLUMN app TEXT NOT NULL DEFAULT 'miragram';`);
 
   const threadCols = db.prepare(`PRAGMA table_info(chat_threads)`).all().map((c) => c.name);
   if (!threadCols.includes('archived')) db.exec(`ALTER TABLE chat_threads ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;`);
@@ -454,12 +483,21 @@ function seedIfEmpty(db) {
   if (!threadCols.includes('streak_count')) db.exec(`ALTER TABLE chat_threads ADD COLUMN streak_count INTEGER NOT NULL DEFAULT 0;`);
   if (!threadCols.includes('streak_last_day')) db.exec(`ALTER TABLE chat_threads ADD COLUMN streak_last_day TEXT;`);
   if (!threadCols.includes('muted')) db.exec(`ALTER TABLE chat_threads ADD COLUMN muted INTEGER NOT NULL DEFAULT 0;`);
+  if (!threadCols.includes('thread_type')) db.exec(`ALTER TABLE chat_threads ADD COLUMN thread_type TEXT NOT NULL DEFAULT 'chat';`);
+  if (!threadCols.includes('community_id')) db.exec(`ALTER TABLE chat_threads ADD COLUMN community_id TEXT;`);
+  if (!threadCols.includes('disappearing_sec')) db.exec(`ALTER TABLE chat_threads ADD COLUMN disappearing_sec INTEGER NOT NULL DEFAULT 0;`);
+  if (!threadCols.includes('is_favorite')) db.exec(`ALTER TABLE chat_threads ADD COLUMN is_favorite INTEGER NOT NULL DEFAULT 0;`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_chat_threads_app ON chat_threads(app, pinned DESC, last_message_at DESC);`);
 
   const msgCols = db.prepare(`PRAGMA table_info(chat_messages)`).all().map((c) => c.name);
   if (!msgCols.includes('pinned')) db.exec(`ALTER TABLE chat_messages ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;`);
   if (!msgCols.includes('starred')) db.exec(`ALTER TABLE chat_messages ADD COLUMN starred INTEGER NOT NULL DEFAULT 0;`);
   if (!msgCols.includes('edited')) db.exec(`ALTER TABLE chat_messages ADD COLUMN edited INTEGER NOT NULL DEFAULT 0;`);
+  if (!msgCols.includes('deleted')) db.exec(`ALTER TABLE chat_messages ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0;`);
+  if (!msgCols.includes('is_hd')) db.exec(`ALTER TABLE chat_messages ADD COLUMN is_hd INTEGER NOT NULL DEFAULT 0;`);
+  if (!msgCols.includes('view_once')) db.exec(`ALTER TABLE chat_messages ADD COLUMN view_once INTEGER NOT NULL DEFAULT 0;`);
+  if (!msgCols.includes('view_once_opened')) db.exec(`ALTER TABLE chat_messages ADD COLUMN view_once_opened INTEGER NOT NULL DEFAULT 0;`);
+  if (!msgCols.includes('meta_json')) db.exec(`ALTER TABLE chat_messages ADD COLUMN meta_json TEXT NOT NULL DEFAULT '{}';`);
 
   // Seed initial world on a fresh database BEFORE running v1->v2 thread migration
   const postCount = db.prepare('SELECT COUNT(*) as c FROM posts').get().c;
@@ -581,6 +619,18 @@ function seedIfEmpty(db) {
       if (p) updVoice.run(p.voice_guide, id);
     }
     setSetting(db, 'seed_version', 17);
+  }
+  if (getSetting(db, 'seed_version', 1) < 18) {
+    migratePerAppStoriesAndStrictStreaks(db, now, min, hr);
+    setSetting(db, 'seed_version', 18);
+  }
+  if (getSetting(db, 'seed_version', 1) < 19) {
+    migrateAgentTrainingV19(db);
+    setSetting(db, 'seed_version', 19);
+  }
+  if (getSetting(db, 'seed_version', 1) < 20) {
+    migrateChatarsis2026V20(db, now, min, hr);
+    setSetting(db, 'seed_version', 20);
   }
   // Always sync any locally downloaded videos in data/library/manifest.json into SQLite (idempotent INSERT OR IGNORE)
   syncDownloadedLibraryToDb(db, now, min, hr);
@@ -707,30 +757,80 @@ export function seedExpandedCommunity(db, now = Date.now(), min = 60_000, hr = 3
   insRR.run('rpr_seed_sw1', 'rp_seed_dika_swim', 'swim_coach', 'naik tangga aja buang napas pelan dik wkwk', now - 31 * min);
 }
 
-export function seedStreaksAnd2026Parity(db) {
-  const today = new Date().toISOString().slice(0, 10);
-  const streaks = [
-    // TikToxin Streaks (flame fire icons!)
-    ['tt_thread_trend_chaser', 12],
-    ['tt_thread_stoic', 27],
-    ['tt_thread_skeptic', 5],
-    ['tt_thread_chill_comedian', 8],
-    ['tt_thread_fomo_gambler', 3],
-    // Miragram Streaks
-    ['ig_thread_idealist_thinker', 18],
-    ['ig_thread_skeptic', 9],
-    ['ig_thread_stoic', 15],
-    ['ig_thread_lazy_mager', 3],
-    ['ig_thread_supporter', 7],
-    // Chatarsis WA Streaks
-    ['thread_antigravity', 21],
-    ['thread_stoic', 34],
-    ['thread_skeptic', 14],
-    ['thread_realist', 6],
-    ['thread_advisor', 11],
+export function migrateAgentTrainingV19(db) {
+  const bridge = getSetting(db, 'llm_bridge', null);
+  if (bridge && (bridge.provider || 'omniroute') === 'omniroute') {
+    if (!bridge.model || bridge.model === 'auto' || bridge.model === 'antigravity/gemini-3.1-flash-lite') {
+      setSetting(db, 'llm_bridge', { ...bridge, model: 'antigravity/gemini-3-flash' });
+    }
+  }
+  if (!db.prepare('SELECT 1 FROM settings WHERE key = ?').get('custom_agent_rules')) {
+    setSetting(db, 'custom_agent_rules', []);
+  }
+  const updVoice = db.prepare('UPDATE personas SET voice_guide = ? WHERE id = ?');
+  for (const p of DEFAULT_PERSONAS) {
+    updVoice.run(p.voice_guide, p.id);
+  }
+  // Remove broken queued fallback messages from before the training upgrade
+  db.prepare(`
+    DELETE FROM chat_messages
+    WHERE status = 'scheduled'
+      AND (
+        body LIKE '%Rangkuman - kasih%'
+        OR body LIKE '%Rangkuman - bukan%'
+        OR body LIKE '%Simpan angkanya di jurnal biar bulan depan%'
+        OR body LIKE '%Kalau diukur objektif soal kasih%'
+      )
+  `).run();
+}
+
+export function migratePerAppStoriesAndStrictStreaks(db, now = Date.now(), min = 60_000, hr = 3_600_000) {
+  // 1) Remove all fake pre-seeded streaks — streaks unlock ONLY via >= 5 real dialogue bubbles today
+  db.prepare(`UPDATE chat_threads SET streak_count = 0, streak_last_day = NULL`).run();
+
+  // 2) Assign distinct stories strictly per app (no mixing across TikToxin, Miragram, Chatarsis)
+  const appAssignments = [
+    ['seed_st_real_tt_ee', 'tiktoxin'],
+    ['seed_st_real_tt_stoic', 'tiktoxin'],
+    ['seed_st_beno', 'tiktoxin'],
+    ['seed_st_real_ig_swim', 'miragram'],
+    ['seed_st_real_ig_finance', 'miragram'],
+    ['seed_st_maya', 'miragram'],
+    ['seed_st_skeptic', 'miragram'],
+    ['seed_st_empath', 'chatarsis'],
+    ['seed_st_fajar', 'chatarsis'],
+    ['seed_st_advisor', 'chatarsis'],
+    ['seed_st_stoic', 'chatarsis'],
+    ['seed_st_user', 'chatarsis'],
   ];
-  const upd = db.prepare(`UPDATE chat_threads SET streak_count = ?, streak_last_day = ? WHERE id = ?`);
-  for (const [id, count] of streaks) upd.run(count, today, id);
+  const updApp = db.prepare(`UPDATE stories SET app = ? WHERE id = ?`);
+  for (const [sid, appName] of appAssignments) updApp.run(appName, sid);
+
+  // 3) Add 2nd stories for multi-story author groups so segmented bars & count pills showcase properly
+  const personaIds = new Set(db.prepare('SELECT id FROM personas').all().map((p) => p.id));
+  const insSt = db.prepare(`
+    INSERT OR IGNORE INTO stories (
+      id, app, author_type, author_persona_id, media_type, media_url, text, caption,
+      music_title, music_url, bg_gradient, views_count, seen_by_user,
+      likes_count, user_liked, reposts_count, user_reposted, close_friends, expires_at, created_at
+    ) VALUES (?, ?, 'persona', ?, ?, ?, ?, ?, ?, ?, 'from-zinc-950 via-neutral-950 to-black', ?, 0, ?, 0, 0, 0, 0, ?, ?)
+  `);
+  const extras = [
+    ['seed_st_tt_farhan_2', 'tiktoxin', 'elektro_senior', 'image', '/seed/story-tech.svg', 'Habis ukur arus idle ESP32 di lab — ternyata tidur deep sleep jauh lebih irit.', 'Catatan Tenang — Study Tape', '/seed/audio/focus-beat.mp3', 98, 16, 6],
+    ['seed_st_tt_beno_2', 'tiktoxin', 'trend_chaser', 'video', '/seed/story-city-night.mp4', 'Oke jujur minggu ini nyoba gak checkout app produktivitas baru dulu wkwk', 'Lampu Kota 23:00 — Midnight Synth', '/seed/audio/city-synth.mp3', 114, 21, 3],
+    ['seed_st_ig_bayu_2', 'miragram', 'swim_coach', 'image', '/seed/story-run.svg', 'Sesi sore 600m easy pace — bahu rileks, buang napas tuntas di dalam air.', 'Tempo 124 (Drive) — Run Club Loop', '/seed/audio/gym-drive.mp3', 86, 15, 11],
+    ['seed_st_ig_nadia_2', 'miragram', 'skeptic', 'image', '/seed/story-books.svg', 'Lagi baca ulang catatan lama. Lucu banget dulu masalah kecil kerasa kayak kiamat.', 'Lo-fi Malam — Dopamind Sessions', '/seed/audio/lofi-malam.mp3', 132, 24, 5],
+    ['seed_st_wa_lara_2', 'chatarsis', 'empath', 'image', '/seed/story-coffee.svg', 'Kopi sore pelan aja — gak semua notif wajib dibalas detik ini juga.', 'Hujan Pelan — Ambient Ruang', '/seed/audio/rain-calm.mp3', 74, 18, 9],
+  ];
+  for (const [id, appName, pid, mtype, url, cap, mt, murl, views, likes, offsetMin] of extras) {
+    if (!personaIds.has(pid)) continue;
+    insSt.run(id, appName, pid, mtype, url, cap, cap, mt, murl, views, likes, now + 24 * hr, now - offsetMin * min);
+  }
+}
+
+export function seedStreaksAnd2026Parity(db) {
+  // Never seed fake pre-baked streaks — streaks unlock only through real daily dialogue (>= 5 bubbles)
+  db.prepare(`UPDATE chat_threads SET streak_count = 0, streak_last_day = NULL`).run();
 
   // Close Friends green star ring stories
   db.prepare(`UPDATE stories SET close_friends = 1 WHERE id IN ('seed_st_maya', 'seed_st_empath')`).run();
@@ -1930,4 +2030,178 @@ export function seedMultiDomainWorld(db, now = Date.now(), min = 60_000, hr = 3_
   insC.run('seed_ig_mn_c1', 'seed_ig_meaning', null, 'overthinker', 'jujur baca ini sedikit melegakan, dari kemarin ngerasa kayak cuma aku doang yang ketinggalan.', 'melancholic', 9, now - 740 * min, now - 740 * min, now - 740 * min);
   insC.run('seed_ig_mn_c2', 'seed_ig_meaning', null, 'realist', 'orang yang lagi pusing soal utang atau bingung arah hidup emang jarang upload foto estetik. jadi wajar feed kelihatan penuh pemenang.', 'grounded', 17, now - 700 * min, now - 700 * min, now - 700 * min);
   insC.run('seed_ig_mn_c3', 'seed_ig_meaning', null, 'supporter', 'Pelan-pelan aja, selama tahun ini kamu lebih jujur dan lebih tenang dari tahun lalu, itu sudah maju.', 'warm', 12, now - 660 * min, now - 660 * min, now - 660 * min);
+}
+
+export function migrateChatarsis2026V20(db, now = Date.now(), min = 60_000, hr = 3_600_000) {
+  const insThread = db.prepare(`
+    INSERT OR IGNORE INTO chat_threads (
+      id, app, kind, thread_type, title, description, persona_id, member_ids_json,
+      avatar_gradient, initials, pinned, archived, unread_count, streak_count, last_message_at, created_at
+    ) VALUES (?, 'chatarsis', ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, 0, ?, ?)
+  `);
+
+  // 1) Dopamind AI — neutral assistant thread (empty messages so welcome prompt cards appear!)
+  insThread.run(
+    'thread_dopamind_ai',
+    'direct',
+    'ai',
+    'Dopamind AI',
+    'Asisten informasi netral, rinci, dan objektif.',
+    'dopamind_ai',
+    JSON.stringify(['dopamind_ai']),
+    'from-violet-600 via-fuchsia-600 to-cyan-500',
+    'AI',
+    0,
+    now - 10 * min,
+    now - 10 * min
+  );
+
+  // 2) Anda Sendiri — private note-to-self thread
+  insThread.run(
+    'thread_self',
+    'direct',
+    'self',
+    'Anda Sendiri',
+    'Kirim pesan, catatan, foto, dan dokumen ke diri sendiri.',
+    null,
+    '[]',
+    'from-zinc-700 via-slate-800 to-black',
+    'AK',
+    0,
+    now - 2 * hr,
+    now - 2 * hr
+  );
+
+  const insMsg = db.prepare(`
+    INSERT OR IGNORE INTO chat_messages (
+      id, thread_id, sender_type, persona_id, body, media_type, media_url,
+      reactions_json, psych_tag, tick_status, status, deliver_at, delivered_at, is_seed, created_at, meta_json
+    ) VALUES (?, ?, ?, NULL, ?, 'text', NULL, '[]', '', 'read', 'delivered', ?, ?, 1, ?, ?)
+  `);
+
+  insMsg.run(
+    'msg_self_seed_1',
+    'thread_self',
+    'user',
+    'Catatan pribadi tersimpan lokal di sini — bisa kirim foto HD, dokumen, polling, atau jadwal pesan.',
+    now - 2 * hr,
+    now - 2 * hr,
+    now - 2 * hr,
+    '{}'
+  );
+
+  // 3) Read-only Channels (Pembaruan -> Saluran)
+  const channels = [
+    {
+      id: 'chan_idx_market',
+      title: 'IDX & Pasar Global',
+      desc: '130 rb pengikut · Ringkasan makro, saham, dan risiko pasar.',
+      grad: 'from-blue-700 via-sky-900 to-slate-950',
+      initials: 'IX',
+      unread: 3,
+      posts: [
+        {
+          id: 'ch_idx_1',
+          ts: now - 14 * hr,
+          body: 'Ringkasan Pekan Ini: Yield obligasi pemerintah AS bergerak terbatas sementara pelaku pasar menunggu rilis data inflasi inti bulanan dan arah suku bunga acuan.',
+          meta: { title: 'Fokus Makro: Inflasi & Suku Bunga', site: 'idx-brief.local', verified: true, followers: '130 rb pengikut' },
+        },
+        {
+          id: 'ch_idx_2',
+          ts: now - 6 * hr,
+          body: 'Catatan Likuiditas: Pergerakan saham berkapitalisasi besar masih didominasi aliran dana institusional. Perhatikan rasio utang dan arus kas operasi sebelum menambah eksposur.',
+          meta: { title: 'Disiplin Arus Kas Emiten', site: 'riset-pasar.local', verified: true, followers: '130 rb pengikut' },
+        },
+        {
+          id: 'ch_idx_3',
+          ts: now - 90 * min,
+          body: 'Checklist Manajemen Risiko: Tetapkan batas kerugian per transaksi sebelum pasar buka dan hindari menaikkan ukuran lot setelah satu kali hasil positif beruntun.',
+          meta: { title: 'Checklist Risiko Harian', site: 'risk-desk.local', verified: true, followers: '130 rb pengikut' },
+        },
+      ],
+    },
+    {
+      id: 'chan_elektro_lab',
+      title: 'Teknik Elektro & Lab Notes',
+      desc: '48 rb pengikut · ESP32, PCB layout, sistem kontrol & daya.',
+      grad: 'from-cyan-700 via-teal-900 to-slate-950',
+      initials: 'EE',
+      unread: 2,
+      posts: [
+        {
+          id: 'ch_ee_1',
+          ts: now - 20 * hr,
+          body: 'Tip PCB Layout: Pisahkan jalur return arus besar (relay/motor) dari ground analog ADC dengan koneksi star-ground agar pembacaan sensor tidak melompat.',
+          meta: { title: 'Star-Ground untuk Sensor & Relay', site: 'ee-notes.local', verified: true, followers: '48 rb pengikut' },
+        },
+        {
+          id: 'ch_ee_2',
+          ts: now - 8 * hr,
+          body: 'ESP32 Power Debug: Reset mendadak saat Wi-Fi aktif paling sering disebabkan drop tegangan di regulator LDO. Cek dengan osiloskop dan tambah kapasitor bulk 470µF.',
+          meta: { title: 'Mengatasi Brownout ESP32', site: 'iot-lab.local', verified: true, followers: '48 rb pengikut' },
+        },
+        {
+          id: 'ch_ee_3',
+          ts: now - 3 * hr,
+          body: 'Proteksi Tegangan Tinggi: Sebelum menyalakan rangkaian inverter atau pengujian arrester, pastikan jalur grounding terverifikasi dan fuse sesuai rating arus beban.',
+          meta: { title: 'Prosedur Aman Uji Daya', site: 'hv-lab.local', verified: true, followers: '48 rb pengikut' },
+        },
+      ],
+    },
+    {
+      id: 'chan_psych_research',
+      title: 'Psikologi & Riset Kognitif',
+      desc: '82 rb pengikut · Bias kognitif, pengambilan keputusan & kebiasaan.',
+      grad: 'from-indigo-700 via-slate-900 to-black',
+      initials: 'PK',
+      unread: 2,
+      posts: [
+        {
+          id: 'ch_pk_1',
+          ts: now - 16 * hr,
+          body: 'Overconfidence Bias: Studi behavioral finance mencatat frekuensi transaksi berlebih meningkat tajam tepat setelah rangkaian keuntungan jangka pendek.',
+          meta: { title: 'Jebakan Setelah Menang Beruntun', site: 'psych-digest.local', verified: true, followers: '82 rb pengikut' },
+        },
+        {
+          id: 'ch_pk_2',
+          ts: now - 7 * hr,
+          body: 'Hedonic Adaptation: Lonjakan kepuasan dari pembelian impulsif atau validasi singkat umumnya turun ke baseline dalam hitungan jam sampai beberapa hari.',
+          meta: { title: 'Mengapa Dopamin Instan Cepat Habis', site: 'kognitif.local', verified: true, followers: '82 rb pengikut' },
+        },
+        {
+          id: 'ch_pk_3',
+          ts: now - 110 * min,
+          body: 'Jeda 10 Menit: Memberi jeda singkat sebelum membalas komentar emosional atau membuka posisi baru menurunkan keputusan reaktif secara signifikan.',
+          meta: { title: 'Protokol Jeda Reaktif', site: 'mind-notes.local', verified: true, followers: '82 rb pengikut' },
+        },
+      ],
+    },
+  ];
+
+  for (const ch of channels) {
+    const lastTs = ch.posts[ch.posts.length - 1].ts;
+    insThread.run(ch.id, 'group', 'channel', ch.title, ch.desc, null, '[]', ch.grad, ch.initials, ch.unread, lastTs, lastTs - 2 * hr);
+    for (const p of ch.posts) {
+      insMsg.run(p.id, ch.id, 'system', p.body, p.ts, p.ts, p.ts, JSON.stringify(p.meta));
+    }
+  }
+
+  // 4) Call Logs seed (6 realistic entries)
+  const insCall = db.prepare(`
+    INSERT OR IGNORE INTO call_logs (
+      id, thread_id, persona_id, display_name, initials, avatar_gradient,
+      call_type, direction, status, duration_sec, scheduled_at, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+  `);
+  const calls = [
+    ['call_seed_1', 'thread_advisor', 'advisor', 'Hendra Gunawan', 'HG', 'from-amber-700 via-orange-950 to-zinc-950', 'voice', 'incoming', 'missed', 0, now - 45 * min],
+    ['call_seed_2', 'thread_stoic', 'stoic', 'Raka Pratama', 'RP', 'from-slate-600 via-blue-900 to-slate-950', 'video', 'outgoing', 'answered', 412, now - 4 * hr],
+    ['call_seed_3', 'thread_skeptic', 'skeptic', 'Nadia Kusuma', 'NK', 'from-rose-600 via-fuchsia-900 to-zinc-950', 'voice', 'outgoing', 'answered', 185, now - 12 * hr],
+    ['call_seed_4', 'thread_elektro_senior', 'elektro_senior', 'Farhan Hidayat', 'FH', 'from-sky-700 via-slate-900 to-black', 'video', 'incoming', 'answered', 920, now - 26 * hr],
+    ['call_seed_5', 'thread_swim_coach', 'swim_coach', 'Bayu Pratama', 'BP', 'from-cyan-700 via-blue-950 to-black', 'voice', 'incoming', 'missed', 0, now - 38 * hr],
+    ['call_seed_6', 'thread_council', null, 'Grup Nongkrong Malam', 'GN', 'from-emerald-700 via-teal-900 to-zinc-950', 'video', 'outgoing', 'answered', 1260, now - 56 * hr],
+  ];
+  for (const c of calls) {
+    insCall.run(...c);
+  }
 }

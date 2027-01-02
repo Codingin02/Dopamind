@@ -1,6 +1,6 @@
 import React from 'react';
 import { BadgeCheck } from 'lucide-react';
-import type { Persona } from '../lib/types';
+import type { Persona } from '../../lib/types';
 
 interface AvatarProps {
   initials: string;
@@ -74,24 +74,60 @@ export const PersonaTag: React.FC<{
   );
 };
 
-/** TikTok / IG / WA style flame streak counter (amber -> orange -> purple Super Streak at 21+ days). */
-export const StreakBadge: React.FC<{ count?: number; compact?: boolean }> = ({ count = 0, compact = false }) => {
-  if (!count || count <= 0) return null;
-  const tier =
-    count >= 21
+/** TikTok / IG / WA style flame streak counter (dim progress chip before 5 bubbles; amber -> orange -> purple Super Streak at 21+ days). */
+export const StreakBadge: React.FC<{
+  count?: number;
+  progress?: number;
+  compact?: boolean;
+  onClick?: (e: React.MouseEvent) => void;
+}> = ({ count = 0, progress = 0, compact = false, onClick }) => {
+  const active = Number(count || 0) > 0;
+  const prog = Math.min(5, Math.max(0, Number(progress || 0)));
+  if (!active && prog <= 0) return null;
+
+  const tier = active
+    ? count >= 21
       ? 'bg-fuchsia-500/18 text-fuchsia-300 border-fuchsia-400/40'
       : count >= 7
         ? 'bg-orange-500/18 text-orange-300 border-orange-400/40'
-        : 'bg-amber-500/15 text-amber-300 border-amber-400/35';
+        : 'bg-amber-500/15 text-amber-300 border-amber-400/35'
+    : 'bg-white/[0.06] text-zinc-400 border-white/12';
+
+  const label = active ? `${count}` : `${prog}/5`;
+  const title = active
+    ? `Streak ${count} hari berturut-turut (reset 00:00 malam) — klik untuk detail & Upload ke Story`
+    : `Progres streak hari ini: ${prog}/5 gelembung dialog (butuh 5 untuk menyala)`;
+
+  const content = (
+    <>
+      <span aria-hidden="true" className={active ? '' : 'opacity-55 grayscale'}>🔥</span>
+      {label}
+    </>
+  );
+
+  const cls = `inline-flex shrink-0 items-center gap-0.5 rounded-full border font-bold tabular-nums transition ${
+    onClick ? 'cursor-pointer hover:brightness-125' : ''
+  } ${tier} ${compact ? 'px-1.5 py-[0.5px] text-[9.5px]' : 'px-2 py-0.5 text-[10.5px]'}`;
+
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onClick(e);
+        }}
+        title={title}
+        className={cls}
+      >
+        {content}
+      </button>
+    );
+  }
+
   return (
-    <span
-      title={`Streak ${count} hari berturut-turut`}
-      className={`inline-flex shrink-0 items-center gap-0.5 rounded-full border font-bold tabular-nums ${tier} ${
-        compact ? 'px-1.5 py-[0.5px] text-[9.5px]' : 'px-2 py-0.5 text-[10.5px]'
-      }`}
-    >
-      <span aria-hidden="true">🔥</span>
-      {count}
+    <span title={title} className={cls}>
+      {content}
     </span>
   );
 };

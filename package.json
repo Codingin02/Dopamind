@@ -1,6 +1,6 @@
 {
   "name": "dopamind",
-  "version": "1.0.0",
+  "version": "1.0.5",
   "description": "Personal psychological reality-mirror social ecosystem (TikToxin, Chatarsis, Miragram) with Antigravity MCP integration.",
   "type": "module",
   "scripts": {

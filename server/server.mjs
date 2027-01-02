@@ -5,12 +5,17 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getDb, getSetting, setSetting, seedSampleWorld, seedAutonomousDebates, seedMultiDomainWorld, upgradeSeedStoriesAndMusic, seedAuthenticSocialPosts, seedPerAppThreadsAndReposts, upgradeMetricsDiversityAndTrimDms, seedStreaksAnd2026Parity, seedExpandedCommunity, seedRealSocialEmbeds, syncDownloadedLibraryToDb, DATA_DIR, UPLOADS_DIR, PROJECT_ROOT, uid } from './db.mjs';
-import { analyzePsychology, computeStaggeredDelaySeconds, computeUserEvaluation, domainLabel, patternLabel } from './psych.mjs';
-import { detectLocalOmniRoute, getActiveAiEngine, hasLocalOmniRouteAuth, isBridgeEnabled, launchLocalOmniRoute, OMNIROUTE_DEFAULT_BASE, OMNIROUTE_DEFAULT_MODEL, runOptionalBridge, testBridgeConnection, transcribeViaBridge } from './llm_bridge.mjs';
-import { isValidTikTokId, streamTikTokVideo } from './tiktok_stream.mjs';
-import { runInteractiveFallbackTick, answerTakoQuestion } from './interactive_ai.mjs';
-import { DEFAULT_PERSONAS, DEFAULT_USER_PROFILE } from './personas.mjs';
+import { getDb, getSetting, setSetting, seedSampleWorld, seedAutonomousDebates, seedMultiDomainWorld, upgradeSeedStoriesAndMusic, seedAuthenticSocialPosts, seedPerAppThreadsAndReposts, upgradeMetricsDiversityAndTrimDms, seedStreaksAnd2026Parity, migratePerAppStoriesAndStrictStreaks, seedExpandedCommunity, seedRealSocialEmbeds, syncDownloadedLibraryToDb, DATA_DIR, UPLOADS_DIR, PROJECT_ROOT, uid } from './db/db.mjs';
+import { analyzePsychology, computeStaggeredDelaySeconds, computeUserEvaluation, domainLabel, patternLabel } from './ai/psych.mjs';
+import { detectLocalOmniRoute, generateNeutralWritingHelp, getActiveAiEngine, hasLocalOmniRouteAuth, isBridgeEnabled, launchLocalOmniRoute, OMNIROUTE_DEFAULT_BASE, OMNIROUTE_DEFAULT_MODEL, runOptionalBridge, testBridgeConnection, transcribeViaBridge } from './ai/llm_bridge.mjs';
+import { isValidTikTokId, streamTikTokVideo } from './media/tiktok_stream.mjs';
+import { runInteractiveFallbackTick, answerTakoQuestion } from './ai/interactive_ai.mjs';
+import { gatherLiveResearch, searchMusicNoLogin } from './ai/research_tools.mjs';
+import { evaluateAndBumpStreak, expireStaleStreaks, getDailyBubbleStats } from './db/streak_utils.mjs';
+import { getTrainingManualSummary } from './ai/agent_training.mjs';
+import { DEFAULT_PERSONAS, DEFAULT_USER_PROFILE } from './db/personas.mjs';
+
+const _threadBridgeTimers = new Map();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.join(PROJECT_ROOT, 'dist');
@@ -38,24 +43,11 @@ function getLanAddresses() {
   return candidates;
 }
 
+const _stickerCache = new Map();
+const GIPHY_PUBLIC_KEY = process.env.GIPHY_API_KEY || 'GlVGYHkr3WSBnllca54iNt0yFbjz7L65';
+
 function bumpThreadActivityAndStreak(db, thread, now) {
-  const today = new Date().toISOString().slice(0, 10);
-  const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
-  let nextStreak = Number(thread.streak_count || 0);
-  if (thread.streak_last_day === today) {
-    if (nextStreak === 0) nextStreak = 1;
-  } else if (thread.streak_last_day === yesterday) {
-    nextStreak += 1;
-  } else {
-    nextStreak = 1;
-  }
-  db.prepare('UPDATE chat_threads SET last_message_at = ?, streak_count = ?, streak_last_day = ? WHERE id = ?').run(
-    now,
-    nextStreak,
-    today,
-    thread.id
-  );
-  return nextStreak;
+  return evaluateAndBumpStreak(db, thread.id, now, broadcast).streak_count;
 }
 
 const ALLOWED_MEDIA_EXTS = new Set([
@@ -750,6 +742,10 @@ function getOverviewState(db) {
     chat_theme: getSetting(db, 'chat_theme', 'default'),
     interactive_fallback: Boolean(getSetting(db, 'interactive_fallback', true)),
     ai_engine: getActiveAiEngine(db),
+    custom_agent_rules: (() => {
+      const r = getSetting(db, 'custom_agent_rules', []);
+      return Array.isArray(r) ? r : [];
+    })(),
     spoiler_tags: getSetting(db, 'spoiler_tags', true),
     sound_enabled: getSetting(db, 'sound_enabled', false),
     onboarding_done: Boolean(getSetting(db, 'onboarding_done', false)),
@@ -798,7 +794,10 @@ app.get('/api/events', (req, res) => {
   let catchup_delivered = 0;
   try {
     const db = getDb();
-    catchup_delivered = runInteractiveFallbackTick(db, broadcast) + runDeliveryTick(db);
+    catchup_delivered = runDeliveryTick(db);
+    runInteractiveFallbackTick(db, broadcast)
+      .then((n) => { if (n > 0) runDeliveryTick(db); })
+      .catch(() => {});
   } catch {}
   res.write(`data: ${JSON.stringify({ type: 'connected', catchup_delivered, ts: Date.now() })}\n\n`);
   sseClients.add(res);
@@ -831,14 +830,83 @@ app.get('/api/network-info', (_req, res) => {
 app.get('/api/bootstrap', (_req, res) => {
   const db = getDb();
   try {
-    runInteractiveFallbackTick(db, broadcast);
+    expireStaleStreaks(db);
     runDeliveryTick(db);
+    runInteractiveFallbackTick(db, broadcast)
+      .then((n) => { if (n > 0) runDeliveryTick(db); })
+      .catch(() => {});
   } catch {}
   const personas = db.prepare('SELECT * FROM personas ORDER BY category, display_name').all();
   res.json({
     state: getOverviewState(db),
     personas,
   });
+});
+
+// Complete Agent Training & Book Guide manual
+app.get('/api/training-guide', (_req, res) => {
+  const db = getDb();
+  const customRules = getSetting(db, 'custom_agent_rules', []);
+  res.json(getTrainingManualSummary(Array.isArray(customRules) ? customRules : []));
+});
+
+// Zero-login live research (journals, World Bank macro, news, Wikipedia)
+app.get('/api/research', async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  if (!q) return res.json({ query: '', intent: { wantsResearch: false, wantsMusic: false }, journals: [], macro_data: [], news_and_web: [], music_tracks: [] });
+  try {
+    const out = await gatherLiveResearch(q);
+    res.json({ ok: true, ...out });
+  } catch (err) {
+    res.status(502).json({ ok: false, error: err?.message || 'Gagal mencari referensi.' });
+  }
+});
+
+// Zero-login music search (Apple iTunes preview + constructed Spotify search link)
+app.get('/api/music/search', async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  const limit = Math.min(10, Math.max(1, Number(req.query.limit || 4)));
+  if (!q) return res.json({ ok: true, tracks: [] });
+  try {
+    const tracks = await searchMusicNoLogin(q, limit);
+    res.json({ ok: true, tracks });
+  } catch (err) {
+    res.status(502).json({ ok: false, tracks: [], error: err?.message || 'Gagal mencari lagu.' });
+  }
+});
+
+// Live animated TikTok/GIPHY sticker search (30-min cache, max 18 WebP stickers)
+app.get('/api/stickers/search', async (req, res) => {
+  const q = String(req.query.q || 'funny').trim().slice(0, 60) || 'funny';
+  const cacheKey = q.toLowerCase();
+  const hit = _stickerCache.get(cacheKey);
+  if (hit && Date.now() - hit.ts < 30 * 60_000) {
+    return res.json({ ok: true, stickers: hit.items, cached: true });
+  }
+  try {
+    const url = `https://api.giphy.com/v1/stickers/search?api_key=${encodeURIComponent(GIPHY_PUBLIC_KEY)}&q=${encodeURIComponent(q)}&limit=18&rating=pg-13&lang=id`;
+    const r = await fetch(url, { signal: AbortSignal.timeout(5000) });
+    if (!r.ok) return res.status(502).json({ ok: false, stickers: [], error: `Sticker API HTTP ${r.status}` });
+    const data = await r.json();
+    const items = (data?.data || [])
+      .filter((s) => s?.id)
+      .slice(0, 18)
+      .map((s) => ({
+        id: `giphy:${s.id}`,
+        giphyId: String(s.id),
+        label: String(s.title || q).slice(0, 40),
+        url: `https://media.giphy.com/media/${s.id}/200w.webp`,
+        category: 'online',
+      }));
+    if (_stickerCache.size > 80) {
+      const oldest = _stickerCache.keys().next().value;
+      if (oldest) _stickerCache.delete(oldest);
+    }
+    _stickerCache.set(cacheKey, { ts: Date.now(), items });
+    res.json({ ok: true, stickers: items, cached: false });
+  } catch (err) {
+    res.status(502).json({ ok: false, stickers: [], error: err?.message || 'Gagal mencari stiker.' });
+  }
 });
 
 // Settings
@@ -865,6 +933,13 @@ app.patch('/api/settings', (req, res) => {
   }
   if (typeof body.onboarding_done === 'boolean') {
     setSetting(db, 'onboarding_done', body.onboarding_done);
+  }
+  if (Array.isArray(body.custom_agent_rules)) {
+    const cleanedRules = body.custom_agent_rules
+      .map((r) => String(r || '').trim().slice(0, 240))
+      .filter(Boolean)
+      .slice(0, 20);
+    setSetting(db, 'custom_agent_rules', cleanedRules);
   }
   if (body.user_profile && typeof body.user_profile === 'object') {
     const cur = getSetting(db, 'user_profile', DEFAULT_USER_PROFILE);
@@ -1340,25 +1415,33 @@ app.post('/api/posts/:id/interact', (req, res) => {
           ) VALUES (?, ?, 'user', NULL, ?, 'post_ref', ?, 'delivered', 'delivered', ?, ?, ?)
         `).run(msgId, thread.id, msgBody, post.id, now, now, now);
         bumpThreadActivityAndStreak(db, thread, now);
+        const shareQId = uid('mcpq');
+        const shareApp = thread.app || 'chatarsis';
+        const sharePayload = {
+          thread_id: thread.id,
+          app: shareApp,
+          thread_title: thread.title,
+          persona_id: thread.persona_id,
+          members: safeParseJson(thread.member_ids_json, []),
+          shared_post_id: post.id,
+          shared_post_app: post.app,
+          shared_post_caption: post.caption,
+          note,
+        };
         db.prepare(`
           INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at)
-          VALUES (?, 'post_shared', 'chatarsis', ?, ?, ?, 'pending', ?)
+          VALUES (?, 'post_shared', ?, ?, ?, ?, 'pending', ?)
         `).run(
-          uid('mcpq'),
+          shareQId,
+          shareApp,
           msgId,
           thread.id,
-          JSON.stringify({
-            thread_id: thread.id,
-            thread_title: thread.title,
-            persona_id: thread.persona_id,
-            members: safeParseJson(thread.member_ids_json, []),
-            shared_post_id: post.id,
-            shared_post_app: post.app,
-            shared_post_caption: post.caption,
-            note,
-          }),
+          JSON.stringify(sharePayload),
           now
         );
+        if (isBridgeEnabled(db)) {
+          runOptionalBridge(db, { id: shareQId, event_type: 'post_shared', app: shareApp, target_id: msgId, thread_id: thread.id, created_at: now }, sharePayload, broadcast).catch(() => {});
+        }
         broadcast({ type: 'chat_updated', thread_id: thread.id });
       }
     }
@@ -1442,6 +1525,40 @@ app.post('/api/comments/:id/like', (req, res) => {
   res.json({ post: updated });
 });
 
+app.delete('/api/comments/:id', (req, res) => {
+  const db = getDb();
+  const c = db.prepare('SELECT * FROM comments WHERE id = ?').get(req.params.id);
+  if (!c) return res.status(404).json({ error: 'Komentar tidak ditemukan' });
+  if (c.author_type !== 'user') return res.status(403).json({ error: 'Hanya komentar sendiri yang dapat dihapus' });
+  db.prepare('DELETE FROM comments WHERE id = ? OR parent_id = ?').run(c.id, c.id);
+  const postRow = db.prepare('SELECT * FROM posts WHERE id = ?').get(c.post_id);
+  const updated = postRow ? enrichPost(db, postRow, getPersonaMap(db)) : null;
+  if (updated) broadcast({ type: 'post_updated', post: updated });
+  res.json({ ok: true, post: updated });
+});
+
+app.post('/api/comments/:id/repost', (req, res) => {
+  const db = getDb();
+  const c = db.prepare('SELECT * FROM comments WHERE id = ?').get(req.params.id);
+  if (!c) return res.status(404).json({ error: 'Komentar tidak ditemukan' });
+  const postRow = db.prepare('SELECT * FROM posts WHERE id = ?').get(c.post_id);
+  if (!postRow) return res.status(404).json({ error: 'Post tidak ditemukan' });
+  const note = String(c.body || '').slice(0, 240);
+  db.prepare(`
+    INSERT INTO reposts (id, target_type, target_id, app, author_type, author_persona_id, note, likes_count, user_liked, created_at)
+    VALUES (?, 'post', ?, ?, 'user', NULL, ?, 0, 0, ?)
+  `).run(uid('rp'), c.post_id, postRow.app, note, Date.now());
+  if (!postRow.user_reposted) {
+    db.prepare('UPDATE posts SET user_reposted = 1, reposts_count = reposts_count + 1 WHERE id = ?').run(postRow.id);
+  } else {
+    db.prepare('UPDATE posts SET reposts_count = reposts_count + 1 WHERE id = ?').run(postRow.id);
+  }
+  const updated = enrichPost(db, db.prepare('SELECT * FROM posts WHERE id = ?').get(postRow.id), getPersonaMap(db));
+  broadcast({ type: 'post_updated', post: updated });
+  broadcast({ type: 'reposts_updated' });
+  res.json({ ok: true, post: updated });
+});
+
 // Direct inline TikTok video stream proxy (supports Range requests on Laptop & Android LAN)
 app.get('/api/tiktok/stream/:videoId', async (req, res) => {
   const videoId = String(req.params.videoId || '').trim();
@@ -1465,24 +1582,31 @@ app.get('/api/tiktok/stream/:videoId', async (req, res) => {
   await streamTikTokVideo(req, res, { videoId, rawUrl, forceRefresh });
 });
 
-// Stories (Miragram & Chatarsis Status)
-app.get('/api/stories', (_req, res) => {
+// Stories (Miragram, TikToxin & Chatarsis Status — strictly separated per app)
+app.get('/api/stories', (req, res) => {
   const db = getDb();
   const pMap = getPersonaMap(db);
+  const appFilter = String(req.query.app || '').toLowerCase();
   const now = Date.now();
   const activeCount = db.prepare('SELECT COUNT(*) as c FROM stories WHERE expires_at > ?').get(now).c;
   if (activeCount < 4) {
     db.prepare(`UPDATE stories SET expires_at = ? WHERE id LIKE 'seed_st_%'`).run(now + 24 * 3_600_000);
   }
-  const rows = db
-    .prepare('SELECT * FROM stories WHERE expires_at > ? ORDER BY created_at DESC')
-    .all(now)
-    .map((s) => ({ ...s, persona: s.author_persona_id ? pMap[s.author_persona_id] || null : null }));
+  const sql =
+    ['tiktoxin', 'miragram', 'chatarsis'].includes(appFilter)
+      ? 'SELECT * FROM stories WHERE expires_at > ? AND app = ? ORDER BY created_at DESC'
+      : 'SELECT * FROM stories WHERE expires_at > ? ORDER BY created_at DESC';
+  const rows = (
+    ['tiktoxin', 'miragram', 'chatarsis'].includes(appFilter)
+      ? db.prepare(sql).all(now, appFilter)
+      : db.prepare(sql).all(now)
+  ).map((s) => ({ ...s, persona: s.author_persona_id ? pMap[s.author_persona_id] || null : null }));
   res.json({ stories: rows });
 });
 
 app.post('/api/stories', (req, res) => {
   const db = getDb();
+  const targetApp = ['tiktoxin', 'miragram', 'chatarsis'].includes(req.body?.app) ? req.body.app : 'miragram';
   const text = String(req.body?.caption || req.body?.text || '').trim();
   const mediaUrl = req.body?.media_url ? String(req.body.media_url).trim() : null;
   if (mediaUrl && (/^https?:\/\//i.test(mediaUrl) || parseEmbedServer(mediaUrl))) {
@@ -1503,11 +1627,12 @@ app.post('/api/stories', (req, res) => {
   const id = uid('st');
   db.prepare(`
     INSERT INTO stories (
-      id, author_type, author_persona_id, media_type, media_url, text, caption, music_title, music_url,
+      id, app, author_type, author_persona_id, media_type, media_url, text, caption, music_title, music_url,
       bg_gradient, views_count, seen_by_user, close_friends, expires_at, created_at
-    ) VALUES (?, 'user', NULL, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?)
+    ) VALUES (?, ?, 'user', NULL, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?)
   `).run(
     id,
+    targetApp,
     mediaType,
     mediaUrl,
     text,
@@ -1521,10 +1646,11 @@ app.post('/api/stories', (req, res) => {
   );
 
   // Also queue newly uploaded Story directly into mcp_queue so MCP immediately sees it!
-  const analysis = analyzePsychology(text, { app: 'miragram', mediaType });
+  const analysis = analyzePsychology(text, { app: targetApp, mediaType });
   const queueId = uid('mcpq');
   const stPayload = {
     story_id: id,
+    app: targetApp,
     media_type: mediaType,
     text,
     caption: text,
@@ -1537,11 +1663,11 @@ app.post('/api/stories', (req, res) => {
   };
   db.prepare(`
     INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at)
-    VALUES (?, 'story_created', 'miragram', ?, NULL, ?, 'pending', ?)
-  `).run(queueId, id, JSON.stringify(stPayload), now);
+    VALUES (?, 'story_created', ?, ?, NULL, ?, 'pending', ?)
+  `).run(queueId, targetApp, id, JSON.stringify(stPayload), now);
 
   if (isBridgeEnabled(db)) {
-    runOptionalBridge(db, { id: queueId, event_type: 'story_created', app: 'miragram', target_id: id, created_at: now }, stPayload, broadcast).catch(() => {});
+    runOptionalBridge(db, { id: queueId, event_type: 'story_created', app: targetApp, target_id: id, created_at: now }, stPayload, broadcast).catch(() => {});
   }
 
   broadcast({ type: 'stories_updated' });
@@ -1640,12 +1766,13 @@ app.post('/api/stories/:id/repost', (req, res) => {
   const newId = uid('st_rp');
   db.prepare(`
     INSERT INTO stories (
-      id, author_type, author_persona_id, media_type, media_url, text, caption, music_title, music_url,
+      id, app, author_type, author_persona_id, media_type, media_url, text, caption, music_title, music_url,
       bg_gradient, views_count, seen_by_user, likes_count, user_liked, reposts_count, user_reposted,
       repost_of_id, expires_at, created_at
-    ) VALUES (?, 'user', NULL, ?, ?, ?, ?, ?, ?, ?, 1, 1, 0, 0, 0, 0, ?, ?, ?)
+    ) VALUES (?, ?, 'user', NULL, ?, ?, ?, ?, ?, ?, ?, 1, 1, 0, 0, 0, 0, ?, ?, ?)
   `).run(
     newId,
+    story.app || 'miragram',
     story.media_type,
     story.media_url,
     cap,
@@ -1675,12 +1802,13 @@ app.post('/api/posts/:id/repost-to-status', (req, res) => {
   const id = uid('st_post');
   db.prepare(`
     INSERT INTO stories (
-      id, author_type, author_persona_id, media_type, media_url, text, caption, music_title, music_url,
+      id, app, author_type, author_persona_id, media_type, media_url, text, caption, music_title, music_url,
       bg_gradient, views_count, seen_by_user, likes_count, user_liked, reposts_count, user_reposted,
       repost_of_id, expires_at, created_at
-    ) VALUES (?, 'user', NULL, ?, ?, ?, ?, ?, ?, ?, 1, 1, 0, 0, 0, 0, ?, ?, ?)
+    ) VALUES (?, ?, 'user', NULL, ?, ?, ?, ?, ?, ?, ?, 1, 1, 0, 0, 0, 0, ?, ?, ?)
   `).run(
     id,
+    post.app || 'miragram',
     mediaType,
     urls[0] || null,
     cap,
@@ -1704,8 +1832,10 @@ app.post('/api/stories/:id/reply', (req, res) => {
   if (!story) return res.status(404).json({ error: 'Story tidak ditemukan' });
   const text = String(req.body?.body || '').trim();
   if (!text) return res.status(400).json({ error: 'Pesan kosong' });
+  const targetApp = ['tiktoxin', 'miragram', 'chatarsis'].includes(story.app) ? story.app : 'chatarsis';
+  const prefix = targetApp === 'tiktoxin' ? 'tt_thread_' : targetApp === 'miragram' ? 'ig_thread_' : 'thread_';
   const targetPersona = story.author_persona_id || 'antigravity';
-  const threadId = `thread_${targetPersona}`;
+  const threadId = `${prefix}${targetPersona}`;
   let thread = db.prepare('SELECT * FROM chat_threads WHERE id = ?').get(threadId);
   if (!thread) {
     const p = db.prepare('SELECT * FROM personas WHERE id = ?').get(targetPersona);
@@ -1714,8 +1844,8 @@ app.post('/api/stories/:id/reply', (req, res) => {
       INSERT OR IGNORE INTO chat_threads (
         id, app, kind, title, description, persona_id, member_ids_json, avatar_gradient, initials,
         pinned, archived, unread_count, last_message_at, created_at
-      ) VALUES (?, 'chatarsis', 'direct', ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?)
-    `).run(threadId, p.display_name, p.bio || '', p.id, JSON.stringify([p.id]), p.avatar_gradient, p.initials, Date.now(), Date.now());
+      ) VALUES (?, ?, 'direct', ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?)
+    `).run(threadId, targetApp, p.display_name, p.bio || '', p.id, JSON.stringify([p.id]), p.avatar_gradient, p.initials, Date.now(), Date.now());
     thread = db.prepare('SELECT * FROM chat_threads WHERE id = ?').get(threadId);
   }
   const now = Date.now();
@@ -1728,23 +1858,36 @@ app.post('/api/stories/:id/reply', (req, res) => {
   `).run(msgId, thread.id, `[Balas Story: "${story.text.slice(0, 50)}"] ${text}`, now, now, now);
   bumpThreadActivityAndStreak(db, thread, now);
   const srQId = uid('mcpq');
-  const srPayload = { story_id: story.id, story_text: story.text, reply: text, persona_id: targetPersona };
+  const ownerPersona = story.author_persona_id
+    ? db.prepare('SELECT display_name FROM personas WHERE id = ?').get(story.author_persona_id)
+    : null;
+  const srPayload = {
+    story_id: story.id,
+    app: targetApp,
+    story_text: story.text,
+    story_owner_type: story.author_type,
+    story_owner_persona_id: story.author_persona_id || null,
+    story_owner_name: story.author_type === 'user' ? 'User' : (ownerPersona?.display_name || targetPersona),
+    reply: text,
+    persona_id: targetPersona,
+  };
   db.prepare(`
     INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at)
-    VALUES (?, 'story_reply', 'chatarsis', ?, ?, ?, 'pending', ?)
-  `).run(srQId, msgId, thread.id, JSON.stringify(srPayload), now);
+    VALUES (?, 'story_reply', ?, ?, ?, ?, 'pending', ?)
+  `).run(srQId, targetApp, msgId, thread.id, JSON.stringify(srPayload), now);
 
   if (isBridgeEnabled(db)) {
-    runOptionalBridge(db, { id: srQId, event_type: 'story_reply', app: 'chatarsis', target_id: msgId, thread_id: thread.id, created_at: now }, srPayload, broadcast).catch(() => {});
+    runOptionalBridge(db, { id: srQId, event_type: 'story_reply', app: targetApp, target_id: msgId, thread_id: thread.id, created_at: now }, srPayload, broadcast).catch(() => {});
   }
 
   broadcast({ type: 'chat_updated', thread_id: thread.id });
-  res.json({ ok: true, thread_id: thread.id });
+  res.json({ ok: true, thread_id: thread.id, app: targetApp });
 });
 
 // Chatarsis (WhatsApp)
 app.get('/api/chats', (req, res) => {
   const db = getDb();
+  expireStaleStreaks(db);
   const pMap = getPersonaMap(db);
   const appFilter = req.query.app;
   let sql = 'SELECT * FROM chat_threads';
@@ -1774,6 +1917,7 @@ app.get('/api/chats', (req, res) => {
         .get(t.id);
       return {
         ...t,
+        daily_bubbles_today: getDailyBubbleStats(db, t.id).total,
         member_ids: safeParseJson(t.member_ids_json, []),
         persona: t.persona_id ? pMap[t.persona_id] || null : null,
         last_message: last
@@ -1884,6 +2028,7 @@ app.get('/api/chats/:threadId/messages', (req, res) => {
     .all(thread.id)
     .map((m) => ({
       ...m,
+      meta: safeParseJson(m.meta_json, {}),
       reactions: safeParseJson(m.reactions_json, []),
       persona: m.persona_id ? pMap[m.persona_id] || null : null,
       ref_post: m.ref_post_id
@@ -1894,11 +2039,19 @@ app.get('/api/chats/:threadId/messages', (req, res) => {
   const scheduled = db
     .prepare(
       `SELECT id, persona_id, deliver_at FROM chat_messages
-       WHERE thread_id = ? AND status = 'scheduled'
+       WHERE thread_id = ? AND status = 'scheduled' AND sender_type = 'persona'
        ORDER BY deliver_at ASC`
     )
     .all(thread.id)
     .map((s) => ({ ...s, persona: s.persona_id ? pMap[s.persona_id] || null : null }));
+
+  const userScheduled = db
+    .prepare(
+      `SELECT id, body, media_type, deliver_at FROM chat_messages
+       WHERE thread_id = ? AND status = 'scheduled' AND sender_type = 'user'
+       ORDER BY deliver_at ASC`
+    )
+    .all(thread.id);
 
   const pendingMcp = db
     .prepare(`SELECT COUNT(*) as c FROM mcp_queue WHERE thread_id = ? AND status = 'pending'`)
@@ -1912,6 +2065,7 @@ app.get('/api/chats/:threadId/messages', (req, res) => {
     },
     messages,
     scheduled,
+    user_scheduled: userScheduled,
     pending_mcp: pendingMcp,
   });
 });
@@ -1929,16 +2083,60 @@ app.post('/api/chats/:threadId/messages', async (req, res) => {
   const text = isVoiceNote
     ? (transcript ? `[Suara] ${transcript}` : rawText || '[Suara — menunggu transkrip]')
     : rawText;
-  if (!text && !mediaUrl) return res.status(400).json({ error: 'Pesan kosong' });
+  const metaObj = req.body?.meta && typeof req.body.meta === 'object' ? req.body.meta : {};
+  const isHd = req.body?.is_hd ? 1 : 0;
+  const viewOnce = req.body?.view_once ? 1 : 0;
+  const scheduleAt = Number(req.body?.schedule_at || 0);
+  if (!text && !mediaUrl && !['poll', 'event', 'location', 'contact'].includes(mediaType)) {
+    return res.status(400).json({ error: 'Pesan kosong' });
+  }
 
   const now = Date.now();
   const msgId = uid('msg');
+  const isUserScheduled = Number.isFinite(scheduleAt) && scheduleAt > now + 5000;
+  const isSelf = thread.thread_type === 'self' || thread.id === 'thread_self';
+  const isAi = thread.thread_type === 'ai' || thread.id === 'thread_dopamind_ai';
+  const metaJson = JSON.stringify(isUserScheduled ? { ...metaObj, scheduled_by_user: true } : metaObj);
+
   db.prepare(`
     INSERT INTO chat_messages (
       id, thread_id, sender_type, persona_id, body, media_type, media_url,
-      reply_to_id, reactions_json, psych_tag, tick_status, status, deliver_at, delivered_at, created_at
-    ) VALUES (?, ?, 'user', NULL, ?, ?, ?, ?, '[]', '', 'sent', 'delivered', ?, ?, ?)
-  `).run(msgId, thread.id, text, mediaType, mediaUrl, req.body?.reply_to_id || null, now, now, now);
+      reply_to_id, reactions_json, psych_tag, tick_status, status, deliver_at, delivered_at, created_at,
+      is_hd, view_once, meta_json
+    ) VALUES (?, ?, 'user', NULL, ?, ?, ?, ?, '[]', '', ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    msgId,
+    thread.id,
+    text,
+    mediaType,
+    mediaUrl,
+    req.body?.reply_to_id || null,
+    isSelf ? 'read' : 'sent',
+    isUserScheduled ? 'scheduled' : 'delivered',
+    isUserScheduled ? scheduleAt : now,
+    isUserScheduled ? null : now,
+    now,
+    isHd,
+    viewOnce,
+    metaJson
+  );
+
+  if (isUserScheduled) {
+    broadcast({ type: 'chat_updated', thread_id: thread.id });
+    return res.status(201).json({
+      message: { ...db.prepare('SELECT * FROM chat_messages WHERE id = ?').get(msgId), meta: safeParseJson(metaJson, {}) },
+      scheduled: true,
+    });
+  }
+
+  if (isSelf || thread.thread_type === 'channel') {
+    db.prepare('UPDATE chat_threads SET last_message_at = ? WHERE id = ?').run(now, thread.id);
+    broadcast({ type: 'chat_updated', thread_id: thread.id });
+    return res.status(201).json({
+      message: { ...db.prepare('SELECT * FROM chat_messages WHERE id = ?').get(msgId), meta: safeParseJson(metaJson, {}) },
+      self_note: true,
+    });
+  }
 
   bumpThreadActivityAndStreak(db, thread, now);
 
@@ -1973,25 +2171,32 @@ app.post('/api/chats/:threadId/messages', async (req, res) => {
       db.prepare(`UPDATE chat_messages SET tick_status = 'delivered' WHERE id = ? AND tick_status = 'sent'`).run(msgId);
       broadcast({ type: 'chat_updated', thread_id: thread.id });
     } catch {}
-  }, 1500);
+  }, isAi ? 150 : 1500);
 
   if (isBridgeEnabled(db)) {
     const appName = thread.app || 'chatarsis';
     let memberIds = [];
     try { memberIds = JSON.parse(thread.member_ids_json || '[]'); } catch {}
-    runOptionalBridge(
-      db,
-      { id: queueId, event_type: 'chat_message', app: appName, target_id: msgId, thread_id: thread.id, created_at: now },
-      { ...payload, app: appName, thread_kind: thread.kind, persona_id: thread.persona_id || null, member_ids: memberIds },
-      broadcast
-    ).catch((err) => {
-      console.error('[llm_bridge] chat failed:', err.message);
-    });
+    const prevTimer = _threadBridgeTimers.get(thread.id);
+    if (prevTimer) clearTimeout(prevTimer);
+    const bridgeEvent = { id: queueId, event_type: 'chat_message', app: appName, target_id: msgId, thread_id: thread.id, created_at: now };
+    const bridgeCtx = { ...payload, app: appName, thread_kind: thread.kind, persona_id: thread.persona_id || null, member_ids: memberIds };
+    const timer = setTimeout(() => {
+      _threadBridgeTimers.delete(thread.id);
+      if (!isBridgeEnabled(db)) return;
+      runOptionalBridge(db, bridgeEvent, bridgeCtx, broadcast).catch((err) => {
+        console.error('[llm_bridge] chat failed:', err.message);
+        if (isAi) runInteractiveFallbackTick(db, broadcast, { force: true }).catch(() => {});
+      });
+    }, isAi ? 150 : 2500);
+    _threadBridgeTimers.set(thread.id, timer);
+  } else if (isAi) {
+    setTimeout(() => runInteractiveFallbackTick(db, broadcast, { force: true }).catch(() => {}), 80);
   }
 
   broadcast({ type: 'chat_updated', thread_id: thread.id });
   res.status(201).json({
-    message: db.prepare('SELECT * FROM chat_messages WHERE id = ?').get(msgId),
+    message: { ...db.prepare('SELECT * FROM chat_messages WHERE id = ?').get(msgId), meta: safeParseJson(metaJson, {}) },
     analysis,
     queue_id: queueId,
   });
@@ -2096,10 +2301,10 @@ app.post('/api/messages/:id/forward', (req, res) => {
     const mtype = m.media_url && (m.media_type === 'image' || m.media_type === 'video') ? m.media_type : 'text';
     db.prepare(`
       INSERT INTO stories (
-        id, author_type, author_persona_id, media_type, media_url, text, caption, music_title, music_url,
+        id, app, author_type, author_persona_id, media_type, media_url, text, caption, music_title, music_url,
         bg_gradient, views_count, seen_by_user, likes_count, user_liked, reposts_count, user_reposted,
         repost_of_id, expires_at, created_at
-      ) VALUES (?, 'user', NULL, ?, ?, ?, ?, '', NULL, 'from-emerald-950 via-teal-950 to-black', 1, 1, 0, 0, 0, 0, ?, ?, ?)
+      ) VALUES (?, 'chatarsis', 'user', NULL, ?, ?, ?, ?, '', NULL, 'from-emerald-950 via-teal-950 to-black', 1, 1, 0, 0, 0, 0, ?, ?, ?)
     `).run(sid, mtype, mtype === 'text' ? null : m.media_url, cap, cap, m.id, now + 24 * 3_600_000, now);
     broadcast({ type: 'stories_updated' });
     return res.status(201).json({ ok: true, story_id: sid });
@@ -2144,6 +2349,315 @@ app.get('/api/voice-notes', (_req, res) => {
     persona: m.persona_id ? pMap[m.persona_id] || null : null,
   }));
   res.json({ voice_notes: rows });
+});
+
+// Chatarsis 2026: Favorite, Disappearing, Clear, Delete, Read-All, Bulk-Delete, Poll Vote, View-Once, Schedule Cancel
+app.post('/api/chats/:threadId/favorite', (req, res) => {
+  const db = getDb();
+  const t = db.prepare('SELECT * FROM chat_threads WHERE id = ?').get(req.params.threadId);
+  if (!t) return res.status(404).json({ error: 'Thread tidak ditemukan' });
+  const next = t.is_favorite ? 0 : 1;
+  db.prepare('UPDATE chat_threads SET is_favorite = ? WHERE id = ?').run(next, t.id);
+  broadcast({ type: 'chat_updated', thread_id: t.id });
+  res.json({ ok: true, is_favorite: Boolean(next) });
+});
+
+app.patch('/api/chats/:threadId/disappearing', (req, res) => {
+  const db = getDb();
+  const t = db.prepare('SELECT * FROM chat_threads WHERE id = ?').get(req.params.threadId);
+  if (!t) return res.status(404).json({ error: 'Thread tidak ditemukan' });
+  const allowed = new Set([0, 86400, 604800, 7776000]);
+  const val = Number(req.body?.disappearing_sec || 0);
+  const next = allowed.has(val) ? val : 0;
+  db.prepare('UPDATE chat_threads SET disappearing_sec = ? WHERE id = ?').run(next, t.id);
+  broadcast({ type: 'chat_updated', thread_id: t.id });
+  res.json({ ok: true, disappearing_sec: next });
+});
+
+app.post('/api/chats/:threadId/clear', (req, res) => {
+  const db = getDb();
+  const t = db.prepare('SELECT * FROM chat_threads WHERE id = ?').get(req.params.threadId);
+  if (!t) return res.status(404).json({ error: 'Thread tidak ditemukan' });
+  const keepStarred = Boolean(req.body?.keep_starred);
+  if (keepStarred) {
+    db.prepare(`DELETE FROM chat_messages WHERE thread_id = ? AND starred = 0`).run(t.id);
+  } else {
+    db.prepare(`DELETE FROM chat_messages WHERE thread_id = ?`).run(t.id);
+  }
+  db.prepare(`DELETE FROM mcp_queue WHERE thread_id = ? AND status = 'pending'`).run(t.id);
+  db.prepare(`UPDATE chat_threads SET unread_count = 0 WHERE id = ?`).run(t.id);
+  broadcast({ type: 'chat_updated', thread_id: t.id });
+  res.json({ ok: true });
+});
+
+app.delete('/api/chats/:threadId', (req, res) => {
+  const db = getDb();
+  const t = db.prepare('SELECT * FROM chat_threads WHERE id = ?').get(req.params.threadId);
+  if (!t) return res.status(404).json({ error: 'Thread tidak ditemukan' });
+  if (t.id === 'thread_self' || t.id === 'thread_dopamind_ai' || t.id === 'thread_antigravity') {
+    db.prepare('DELETE FROM chat_messages WHERE thread_id = ?').run(t.id);
+    db.prepare(`UPDATE chat_threads SET unread_count = 0 WHERE id = ?`).run(t.id);
+    broadcast({ type: 'chat_updated', thread_id: t.id });
+    return res.json({ ok: true, cleared: true });
+  }
+  db.prepare('DELETE FROM mcp_queue WHERE thread_id = ?').run(t.id);
+  db.prepare('DELETE FROM chat_threads WHERE id = ?').run(t.id);
+  broadcast({ type: 'chat_updated', thread_id: t.id });
+  res.json({ ok: true, deleted: true });
+});
+
+app.post('/api/chats/read-all', (_req, res) => {
+  const db = getDb();
+  db.prepare(`UPDATE chat_threads SET unread_count = 0 WHERE app = 'chatarsis'`).run();
+  broadcast({ type: 'chat_updated' });
+  res.json({ ok: true });
+});
+
+app.post('/api/messages/bulk-delete', (req, res) => {
+  const db = getDb();
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids.filter(Boolean).slice(0, 100) : [];
+  if (ids.length === 0) return res.status(400).json({ error: 'Tidak ada pesan yang dipilih.' });
+  const forEveryone = Boolean(req.body?.for_everyone);
+  const touched = new Set();
+  for (const id of ids) {
+    const m = db.prepare('SELECT * FROM chat_messages WHERE id = ?').get(id);
+    if (!m) continue;
+    touched.add(m.thread_id);
+    if (forEveryone && m.sender_type === 'user') {
+      db.prepare(`UPDATE chat_messages SET deleted = 1, body = '', media_url = NULL, media_type = 'text' WHERE id = ?`).run(id);
+    } else {
+      db.prepare('DELETE FROM chat_messages WHERE id = ?').run(id);
+      db.prepare('DELETE FROM mcp_queue WHERE target_id = ?').run(id);
+    }
+  }
+  for (const tid of touched) broadcast({ type: 'chat_updated', thread_id: tid });
+  res.json({ ok: true, count: ids.length });
+});
+
+app.post('/api/messages/:id/vote', (req, res) => {
+  const db = getDb();
+  const m = db.prepare('SELECT * FROM chat_messages WHERE id = ?').get(req.params.id);
+  if (!m || m.media_type !== 'poll') return res.status(404).json({ error: 'Polling tidak ditemukan.' });
+  const idx = Number(req.body?.option_index);
+  const meta = safeParseJson(m.meta_json, {});
+  if (!Array.isArray(meta.options) || !meta.options[idx]) return res.status(400).json({ error: 'Pilihan tidak valid.' });
+  const votes = Array.isArray(meta.options[idx].votes) ? meta.options[idx].votes : [];
+  const hasUser = votes.includes('user');
+  meta.options[idx].votes = hasUser ? votes.filter((v) => v !== 'user') : [...votes, 'user'];
+  db.prepare('UPDATE chat_messages SET meta_json = ? WHERE id = ?').run(JSON.stringify(meta), m.id);
+  broadcast({ type: 'chat_updated', thread_id: m.thread_id });
+  res.json({ ok: true, meta });
+});
+
+app.post('/api/messages/:id/open-view-once', (req, res) => {
+  const db = getDb();
+  const m = db.prepare('SELECT * FROM chat_messages WHERE id = ?').get(req.params.id);
+  if (!m) return res.status(404).json({ error: 'Pesan tidak ditemukan' });
+  db.prepare('UPDATE chat_messages SET view_once_opened = 1 WHERE id = ?').run(m.id);
+  broadcast({ type: 'chat_updated', thread_id: m.thread_id });
+  res.json({ ok: true });
+});
+
+app.post('/api/messages/:id/cancel-schedule', (req, res) => {
+  const db = getDb();
+  const m = db.prepare(`SELECT * FROM chat_messages WHERE id = ? AND sender_type = 'user' AND status = 'scheduled'`).get(req.params.id);
+  if (!m) return res.status(404).json({ error: 'Pesan terjadwal tidak ditemukan' });
+  db.prepare('DELETE FROM chat_messages WHERE id = ?').run(m.id);
+  broadcast({ type: 'chat_updated', thread_id: m.thread_id });
+  res.json({ ok: true });
+});
+
+// Communities CRUD
+app.get('/api/communities', (_req, res) => {
+  const db = getDb();
+  const rows = db.prepare('SELECT * FROM communities WHERE active = 1 ORDER BY created_at DESC').all();
+  const communities = rows.map((c) => {
+    const groups = db
+      .prepare(`SELECT * FROM chat_threads WHERE community_id = ? ORDER BY CASE WHEN thread_type = 'community_announce' THEN 0 ELSE 1 END, last_message_at DESC`)
+      .all(c.id)
+      .map((g) => {
+        const last = db.prepare(`SELECT body, sender_type, created_at FROM chat_messages WHERE thread_id = ? AND status = 'delivered' ORDER BY created_at DESC LIMIT 1`).get(g.id);
+        return { ...g, member_ids: safeParseJson(g.member_ids_json, []), last_message: last || null };
+      });
+    return { ...c, groups };
+  });
+  res.json({ communities });
+});
+
+app.post('/api/communities', (req, res) => {
+  const db = getDb();
+  const name = String(req.body?.name || '').trim().slice(0, 100);
+  const description = String(req.body?.description || '').trim().slice(0, 2048);
+  if (!name) return res.status(400).json({ error: 'Nama komunitas wajib diisi.' });
+  const now = Date.now();
+  const cid = uid('comm');
+  const initials = name.split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || '').join('') || 'KM';
+  db.prepare(`
+    INSERT INTO communities (id, name, description, avatar_gradient, initials, active, allow_member_add, allow_member_groups, created_at)
+    VALUES (?, ?, ?, 'from-emerald-700 via-teal-800 to-zinc-950', ?, 1, 0, 1, ?)
+  `).run(cid, name, description || 'Ruang komunitas untuk koordinasi grup dan pengumuman.', initials, now);
+
+  const annId = uid('grp_ann');
+  const genId = uid('grp_gen');
+  const insT = db.prepare(`
+    INSERT INTO chat_threads (
+      id, app, kind, thread_type, community_id, title, description, persona_id, member_ids_json,
+      avatar_gradient, initials, pinned, archived, unread_count, streak_count, last_message_at, created_at
+    ) VALUES (?, 'chatarsis', 'group', ?, ?, ?, ?, NULL, '[]', ?, ?, 0, 0, 0, 0, ?, ?)
+  `);
+  insT.run(annId, 'community_announce', cid, 'Pengumuman', `Saluran pengumuman komunitas ${name}.`, 'from-emerald-700 via-emerald-900 to-zinc-950', 'PG', now, now);
+  insT.run(genId, 'community_group', cid, 'Umum', `Grup diskusi umum komunitas ${name}.`, 'from-zinc-700 via-slate-800 to-zinc-950', 'UM', now - 1000, now - 1000);
+
+  const insSys = db.prepare(`
+    INSERT INTO chat_messages (
+      id, thread_id, sender_type, persona_id, body, media_type, reactions_json, psych_tag, tick_status, status, deliver_at, delivered_at, created_at
+    ) VALUES (?, ?, 'system', NULL, ?, 'text', '[]', '', 'read', 'delivered', ?, ?, ?)
+  `);
+  insSys.run(uid('msg'), annId, `Selamat datang di komunitas "${name}". Gunakan ruang ini untuk mengirim pengumuman penting.`, now, now, now);
+  insSys.run(uid('msg'), genId, `Selamat datang di grup Umum (${name}). Semua anggota dapat berdiskusi di sini.`, now, now, now);
+
+  broadcast({ type: 'chat_updated' });
+  res.status(201).json({ ok: true, id: cid, announce_thread_id: annId, general_thread_id: genId });
+});
+
+app.patch('/api/communities/:id', (req, res) => {
+  const db = getDb();
+  const c = db.prepare('SELECT * FROM communities WHERE id = ?').get(req.params.id);
+  if (!c) return res.status(404).json({ error: 'Komunitas tidak ditemukan.' });
+  const name = req.body?.name !== undefined ? String(req.body.name).trim().slice(0, 100) : c.name;
+  const desc = req.body?.description !== undefined ? String(req.body.description).trim().slice(0, 2048) : c.description;
+  const allowAdd = req.body?.allow_member_add !== undefined ? (req.body.allow_member_add ? 1 : 0) : c.allow_member_add;
+  const allowGroups = req.body?.allow_member_groups !== undefined ? (req.body.allow_member_groups ? 1 : 0) : c.allow_member_groups;
+  db.prepare(`UPDATE communities SET name = ?, description = ?, allow_member_add = ?, allow_member_groups = ? WHERE id = ?`)
+    .run(name, desc, allowAdd, allowGroups, c.id);
+  if (allowAdd !== c.allow_member_add || allowGroups !== c.allow_member_groups) {
+    const ann = db.prepare(`SELECT id FROM chat_threads WHERE community_id = ? AND thread_type = 'community_announce' LIMIT 1`).get(c.id);
+    if (ann) {
+      const now = Date.now();
+      const note = `Anda mengubah pengaturan komunitas (${allowAdd ? 'semua anggota boleh menambah anggota' : 'hanya admin yang boleh menambah anggota'}).`;
+      db.prepare(`
+        INSERT INTO chat_messages (
+          id, thread_id, sender_type, persona_id, body, media_type, reactions_json, psych_tag, tick_status, status, deliver_at, delivered_at, created_at
+        ) VALUES (?, ?, 'system', NULL, ?, 'text', '[]', '', 'read', 'delivered', ?, ?, ?)
+      `).run(uid('msg'), ann.id, note, now, now, now);
+      db.prepare('UPDATE chat_threads SET last_message_at = ? WHERE id = ?').run(now, ann.id);
+    }
+  }
+  broadcast({ type: 'chat_updated' });
+  res.json({ ok: true, community: db.prepare('SELECT * FROM communities WHERE id = ?').get(c.id) });
+});
+
+app.post('/api/communities/:id/groups', (req, res) => {
+  const db = getDb();
+  const c = db.prepare('SELECT * FROM communities WHERE id = ?').get(req.params.id);
+  if (!c) return res.status(404).json({ error: 'Komunitas tidak ditemukan.' });
+  const existingId = String(req.body?.thread_id || '').trim();
+  if (existingId) {
+    const t = db.prepare('SELECT * FROM chat_threads WHERE id = ?').get(existingId);
+    if (!t) return res.status(404).json({ error: 'Grup tidak ditemukan.' });
+    db.prepare('UPDATE chat_threads SET community_id = ? WHERE id = ?').run(c.id, t.id);
+    broadcast({ type: 'chat_updated' });
+    return res.json({ ok: true, thread_id: t.id });
+  }
+  const title = String(req.body?.title || '').trim();
+  if (!title) return res.status(400).json({ error: 'Nama grup wajib diisi.' });
+  const memberIds = Array.isArray(req.body?.member_ids) ? req.body.member_ids.filter(Boolean) : [];
+  const now = Date.now();
+  const tid = uid('grp');
+  db.prepare(`
+    INSERT INTO chat_threads (
+      id, app, kind, thread_type, community_id, title, description, persona_id, member_ids_json,
+      avatar_gradient, initials, pinned, archived, unread_count, streak_count, last_message_at, created_at
+    ) VALUES (?, 'chatarsis', 'group', 'community_group', ?, ?, ?, NULL, ?, 'from-teal-700 via-emerald-900 to-zinc-950', ?, 0, 0, 0, 0, ?, ?)
+  `).run(tid, c.id, title, `Bagian dari komunitas ${c.name}.`, JSON.stringify(memberIds), title.slice(0, 2).toUpperCase(), now, now);
+  broadcast({ type: 'chat_updated' });
+  res.status(201).json({ ok: true, thread_id: tid });
+});
+
+app.delete('/api/communities/:id/groups/:threadId', (req, res) => {
+  const db = getDb();
+  const c = db.prepare('SELECT * FROM communities WHERE id = ?').get(req.params.id);
+  const t = db.prepare('SELECT * FROM chat_threads WHERE id = ? AND community_id = ?').get(req.params.threadId, req.params.id);
+  if (!c || !t) return res.status(404).json({ error: 'Grup tidak ditemukan di komunitas ini.' });
+  db.prepare(`UPDATE chat_threads SET community_id = NULL, thread_type = 'chat' WHERE id = ?`).run(t.id);
+  const ann = db.prepare(`SELECT id FROM chat_threads WHERE community_id = ? AND thread_type = 'community_announce' LIMIT 1`).get(c.id);
+  if (ann) {
+    const now = Date.now();
+    db.prepare(`
+      INSERT INTO chat_messages (
+        id, thread_id, sender_type, persona_id, body, media_type, reactions_json, psych_tag, tick_status, status, deliver_at, delivered_at, created_at
+      ) VALUES (?, ?, 'system', NULL, ?, 'text', '[]', '', 'read', 'delivered', ?, ?, ?)
+    `).run(uid('msg'), ann.id, `Anda menonaktifkan grup "${t.title}".`, now, now, now);
+    db.prepare('UPDATE chat_threads SET last_message_at = ? WHERE id = ?').run(now, ann.id);
+  }
+  broadcast({ type: 'chat_updated' });
+  res.json({ ok: true });
+});
+
+app.post('/api/communities/:id/deactivate', (req, res) => {
+  const db = getDb();
+  const c = db.prepare('SELECT * FROM communities WHERE id = ?').get(req.params.id);
+  if (!c) return res.status(404).json({ error: 'Komunitas tidak ditemukan.' });
+  const now = Date.now();
+  const groups = db.prepare('SELECT id FROM chat_threads WHERE community_id = ?').all(c.id);
+  db.prepare('UPDATE communities SET active = 0 WHERE id = ?').run(c.id);
+  for (const g of groups) {
+    db.prepare(`UPDATE chat_threads SET community_id = NULL, thread_type = 'chat', last_message_at = ? WHERE id = ?`).run(now, g.id);
+    db.prepare(`
+      INSERT INTO chat_messages (
+        id, thread_id, sender_type, persona_id, body, media_type, reactions_json, psych_tag, tick_status, status, deliver_at, delivered_at, created_at
+      ) VALUES (?, ?, 'system', NULL, ?, 'text', '[]', '', 'read', 'delivered', ?, ?, ?)
+    `).run(uid('msg'), g.id, `Anda menonaktifkan komunitas "${c.name}".`, now, now, now);
+  }
+  broadcast({ type: 'chat_updated' });
+  res.json({ ok: true });
+});
+
+// Calls CRUD
+app.get('/api/calls', (_req, res) => {
+  const db = getDb();
+  res.json({ calls: db.prepare('SELECT * FROM call_logs ORDER BY created_at DESC LIMIT 60').all() });
+});
+
+app.post('/api/calls', (req, res) => {
+  const db = getDb();
+  const displayName = String(req.body?.display_name || 'Kontak').trim();
+  const callType = req.body?.call_type === 'video' ? 'video' : 'voice';
+  const direction = req.body?.direction === 'incoming' ? 'incoming' : 'outgoing';
+  const status = ['answered', 'missed', 'scheduled'].includes(req.body?.status) ? req.body.status : 'answered';
+  const now = Date.now();
+  const id = uid('call');
+  db.prepare(`
+    INSERT INTO call_logs (id, thread_id, persona_id, display_name, initials, avatar_gradient, call_type, direction, status, duration_sec, scheduled_at, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    id,
+    req.body?.thread_id || null,
+    req.body?.persona_id || null,
+    displayName,
+    String(req.body?.initials || displayName.slice(0, 2).toUpperCase()),
+    String(req.body?.avatar_gradient || 'from-emerald-700 to-teal-950'),
+    callType,
+    direction,
+    status,
+    Math.max(0, Number(req.body?.duration_sec || 0)),
+    req.body?.scheduled_at ? Number(req.body.scheduled_at) : null,
+    now
+  );
+  res.status(201).json({ ok: true, call: db.prepare('SELECT * FROM call_logs WHERE id = ?').get(id) });
+});
+
+app.delete('/api/calls', (_req, res) => {
+  const db = getDb();
+  db.prepare('DELETE FROM call_logs').run();
+  res.json({ ok: true });
+});
+
+// Dopamind AI Neutral Writing Help
+app.post('/api/dopamind-ai/writing-help', async (req, res) => {
+  const db = getDb();
+  const out = await generateNeutralWritingHelp(db, String(req.body?.draft || ''));
+  res.json(out);
 });
 
 // Notifications
@@ -2291,6 +2805,7 @@ app.post('/api/reset-seed', requireLoopback, (_req, res) => {
   seedPerAppThreadsAndReposts(db);
   upgradeMetricsDiversityAndTrimDms(db);
   seedStreaksAnd2026Parity(db);
+  migratePerAppStoriesAndStrictStreaks(db);
   seedExpandedCommunity(db);
   seedRealSocialEmbeds(db);
   syncDownloadedLibraryToDb(db);
@@ -2331,7 +2846,7 @@ app.get('/api/weekly-wrapped', (_req, res) => {
         (SELECT COUNT(*) FROM comments c WHERE c.persona_id = p.id AND c.status = 'delivered') +
         (SELECT COUNT(*) FROM chat_messages m WHERE m.persona_id = p.id AND m.status = 'delivered') as count
       FROM personas p
-      WHERE p.id != 'antigravity'
+      WHERE p.id NOT IN ('antigravity', 'dopamind_ai')
       ORDER BY count DESC
       LIMIT 4
     `)
@@ -2478,7 +2993,7 @@ export function runDeliveryTick(db = getDb()) {
 
   // 3) Flip user messages to 'read' (blue ticks) when a persona starts typing (within 25s of reply delivery!)
   const soonTyping = db
-    .prepare(`SELECT DISTINCT thread_id FROM chat_messages WHERE status = 'scheduled' AND deliver_at > ? AND deliver_at <= ?`)
+    .prepare(`SELECT DISTINCT thread_id FROM chat_messages WHERE sender_type = 'persona' AND status = 'scheduled' AND deliver_at > ? AND deliver_at <= ?`)
     .all(now, now + 25_000);
   for (const st of soonTyping) {
     const upd = db
@@ -2487,16 +3002,53 @@ export function runDeliveryTick(db = getDb()) {
     if (upd.changes > 0) touchedThreads.add(st.thread_id);
   }
 
-  // 4) Deliver scheduled messages with authentic mid-offline timestamp (effectiveTs = Math.min(now, deliver_at))
+  // 4) Deliver scheduled messages (supports both user-scheduled messages and authentic mid-offline persona replies)
   const dueMessages = db
     .prepare(`SELECT * FROM chat_messages WHERE status = 'scheduled' AND deliver_at <= ?`)
     .all(now);
   for (const m of dueMessages) {
     const effectiveTs = Math.min(now, Number(m.deliver_at) || now);
+    if (m.sender_type === 'user') {
+      db.prepare(`UPDATE chat_messages SET status = 'delivered', delivered_at = ?, created_at = ?, tick_status = 'delivered' WHERE id = ?`).run(effectiveTs, effectiveTs, m.id);
+      const th = db.prepare('SELECT * FROM chat_threads WHERE id = ?').get(m.thread_id);
+      if (th) {
+        db.prepare('UPDATE chat_threads SET last_message_at = MAX(last_message_at, ?) WHERE id = ?').run(effectiveTs, th.id);
+        if (th.thread_type !== 'self' && th.id !== 'thread_self' && th.thread_type !== 'channel') {
+          const analysis = analyzePsychology(m.body || '', { app: th.app || 'chatarsis', mediaType: m.media_type });
+          const queueId = uid('mcpq');
+          const payload = {
+            thread_id: th.id,
+            thread_kind: th.kind,
+            thread_title: th.title,
+            persona_id: th.persona_id,
+            member_ids: safeParseJson(th.member_ids_json, []),
+            user_message_id: m.id,
+            user_message: m.body,
+            media_url: m.media_url,
+            media_type: m.media_type,
+            domain: analysis.domain,
+            patterns: analysis.patterns,
+            ego_heat: analysis.ego_heat,
+            app: th.app || 'chatarsis',
+          };
+          db.prepare(`
+            INSERT INTO mcp_queue (id, event_type, app, target_id, thread_id, payload_json, status, created_at)
+            VALUES (?, 'chat_message', ?, ?, ?, ?, 'pending', ?)
+          `).run(queueId, th.app || 'chatarsis', m.id, th.id, JSON.stringify(payload), effectiveTs);
+          if (isBridgeEnabled(db)) {
+            runOptionalBridge(db, { id: queueId, event_type: 'chat_message', app: th.app || 'chatarsis', target_id: m.id, thread_id: th.id, created_at: effectiveTs }, payload, broadcast).catch(() => {});
+          }
+        }
+      }
+      touchedThreads.add(m.thread_id);
+      changed++;
+      continue;
+    }
     db.prepare(`UPDATE chat_messages SET status = 'delivered', delivered_at = ?, created_at = ?, tick_status = 'read' WHERE id = ?`).run(effectiveTs, effectiveTs, m.id);
-    db.prepare(`UPDATE chat_threads SET last_message_at = MAX(last_message_at, ?), unread_count = unread_count + 1 WHERE id = ?`).run(effectiveTs, m.thread_id);
+    db.prepare(`UPDATE chat_threads SET unread_count = unread_count + 1 WHERE id = ?`).run(m.thread_id);
+    const th = db.prepare('SELECT app, thread_type FROM chat_threads WHERE id = ?').get(m.thread_id);
+    if (th?.thread_type !== 'ai') evaluateAndBumpStreak(db, m.thread_id, effectiveTs, broadcast);
     db.prepare(`UPDATE chat_messages SET tick_status = 'read' WHERE thread_id = ? AND sender_type = 'user'`).run(m.thread_id);
-    const th = db.prepare('SELECT app FROM chat_threads WHERE id = ?').get(m.thread_id);
     const p = db.prepare('SELECT display_name FROM personas WHERE id = ?').get(m.persona_id);
     db.prepare(`
       INSERT INTO notifications (id, app, type, actor_persona_id, target_type, target_id, preview, read, created_at)
@@ -2556,16 +3108,21 @@ app.use((err, _req, res, _next) => {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const initDb = getDb();
   try {
-    runInteractiveFallbackTick(initDb, broadcast);
     runDeliveryTick(initDb);
+    runInteractiveFallbackTick(initDb, broadcast)
+      .then((n) => { if (n > 0) runDeliveryTick(initDb); })
+      .catch((err) => console.error('[startup catch-up]', err.message));
   } catch (err) {
     console.error('[startup catch-up]', err.message);
   }
   setInterval(() => {
     try {
       const db = getDb();
-      runInteractiveFallbackTick(db, broadcast);
+      expireStaleStreaks(db);
       runDeliveryTick(db);
+      runInteractiveFallbackTick(db, broadcast)
+        .then((n) => { if (n > 0) runDeliveryTick(db); })
+        .catch((err) => console.error('[ticker]', err.message));
     } catch (err) {
       console.error('[ticker]', err.message);
     }

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Mic, Square, Send, Trash2, Volume2, Loader2 } from 'lucide-react';
-import { uploadMediaFile, api } from '../lib/api';
+import { uploadMediaFile, api } from '../../lib/api';
 
 export interface VoiceNotePayload {
   url: string;

@@ -3,11 +3,11 @@ import {
   Home, LayoutGrid, Activity, Sparkles, Cpu, Settings, Search,
   Play, ShieldCheck, Mic, Film, MessageCircle, Camera, Sun, Moon, ArrowRight, UserPen, HardDrive, Wifi, Copy, Check,
 } from 'lucide-react';
-import type { AiEngine, AppKey, AppStateOverview, ChatThread, NotificationItem, Post } from '../lib/types';
+import type { AiEngine, AppKey, AppStateOverview, ChatThread, NotificationItem, Post } from '../../lib/types';
 import { DopamindLogo } from './DopamindLogo';
 import { Avatar } from './Avatar';
-import { heatColor, heatLabel, timeAgo } from '../lib/api';
-import { copyTextSafe, isAndroidClient, openAndroidServerSettings, useIsMobile } from '../lib/platform';
+import { heatColor, heatLabel, timeAgo } from '../../lib/api';
+import { copyTextSafe, isAndroidClient, openAndroidServerSettings, useIsMobile } from '../../lib/platform';
 
 interface LauncherHubProps {
   state: AppStateOverview;
